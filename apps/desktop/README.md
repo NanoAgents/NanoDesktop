@@ -26,12 +26,14 @@ through [`src/host-api/transport.ts`](src/host-api/transport.ts) to the UI Lab h
 JSON shapes, error codes and event channels. It simulates native turns and orchestration runs with timers and never
 runs an agent, touches a file or makes a network request. Choose a scenario with `?lab=`:
 
-- `demo` (default): four projects, twelve chats on all five harnesses (one paused on an approval, one on an MCP
-  form request, one streaming), saved agent systems, schedules and runs that succeeded, failed, are running or await
-  approval;
+- `demo` (default): six projects, chats on all five harnesses (one paused on an approval, one on an MCP form
+  request, one streaming), saved agent systems, schedules and runs that succeeded, failed, are running or await
+  approval, plus `pagination-test` (13 chats) and `five-chats` (5 chats);
 - `empty`: first run — only the host-owned Chats workspace and harness setup states;
 - `safe`: the demo after a restart in safe mode (runtime actions refused, interrupted runs need reconciliation);
-- `long`: one ~3,000-block transcript for performance work.
+- `long`: one ~3,000-block transcript for performance work;
+- `many`: sidebar pagination fixture — `alpha-many` (27 chats), `beta-many` (12), personal Chats (7),
+  `exactly-five` (5) and `two-chats` (2).
 
 Add `&claude=signed-out` to any scenario to see Claude Code without a subscription login: the new-chat composer's
 sign-in status and a saved "Claude check" system whose run fails before it starts.

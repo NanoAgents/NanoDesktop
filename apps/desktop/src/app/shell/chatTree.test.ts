@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WorkspaceSession } from '../../../../../contracts/workspace-v15';
-import { chatTree } from './chatTree';
+import { CHATS_PER_PAGE, chatPage, chatTree } from './chatTree';
 
 const chat = (id: string): WorkspaceSession => ({ id, workspaceId: 'w', harness: 'codex', title: id, status: 'idle', updatedAt: '2026-10-22T00:00:00Z' });
 
@@ -22,5 +22,29 @@ describe('chatTree', () => {
       ['a', ['b']],
       ['c', []],
     ]);
+  });
+});
+
+describe('chatPage', () => {
+  const items = Array.from({ length: 12 }, (_, index) => chatTree([chat(`s${index}`)], () => undefined)[0]!);
+
+  it('shows the first page and has more while chats remain', () => {
+    const page = chatPage(items, CHATS_PER_PAGE, undefined);
+    expect(page.visible.map((item) => item.session.id)).toEqual(['s0', 's1', 's2', 's3', 's4']);
+    expect(page.hasMore).toBe(true);
+  });
+
+  it('hides "Show more" once every chat fits', () => {
+    const page = chatPage(items.slice(0, 5), CHATS_PER_PAGE, undefined);
+    expect(page.visible).toHaveLength(5);
+    expect(page.hasMore).toBe(false);
+  });
+
+  it('keeps the current chat in view, including a nested one', () => {
+    const lead = { session: chat('lead'), children: [chat('sidekick')] };
+    const nested = chatPage([...items.slice(0, 6), lead, ...items.slice(6)], CHATS_PER_PAGE, 'sidekick');
+    expect(nested.visible).toHaveLength(7);
+    expect(nested.visible[6]).toBe(lead);
+    expect(nested.hasMore).toBe(true);
   });
 });

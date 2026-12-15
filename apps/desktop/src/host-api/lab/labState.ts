@@ -13,10 +13,10 @@ import type { LabRun } from './orchestration/runEngine';
 import { apiFailure } from './labErrors';
 import type { LabIdSource } from './labRandom';
 
-export type LabScenarioName = 'demo' | 'empty' | 'safe' | 'long';
+export type LabScenarioName = 'demo' | 'empty' | 'safe' | 'long' | 'many';
 /** Native catalog probes: `slow` answers after seconds, `no-resources` degrades resource discovery. */
 export type LabCatalogBehavior = 'normal' | 'slow' | 'no-resources';
-export const LAB_SCENARIOS: readonly LabScenarioName[] = ['demo', 'empty', 'safe', 'long'];
+export const LAB_SCENARIOS: readonly LabScenarioName[] = ['demo', 'empty', 'safe', 'long', 'many'];
 
 /** A registered folder. The personal Chats workspace is host-owned and always trusted. */
 export interface LabProject {

@@ -33,7 +33,7 @@
   import { isPinned, type ProjectDialogRequest } from '../projects/projectActions';
   import { useWorkspace } from './context';
   import { fusionMembership } from '../fusion/fusionMembership.svelte';
-  import { chatTree } from './chatTree';
+  import { CHATS_PER_PAGE, chatPage, chatTree } from './chatTree';
   import { dictationSource } from '../nano/dictationSource.svelte';
   import { nanoAccount } from '../nano/nanoAccount.svelte';
   import { isNativeWorkHarness, nanoWorkRecovery } from '../nano/nanoWorkRecovery.svelte';
@@ -238,6 +238,11 @@
   }
 
   const route = $derived(store.route);
+  /** Top-level chats shown per project; "Show more" raises it by one page. */
+  let chatLimits = $state<Record<string, number>>({});
+  function showMoreChats(workspaceId: string, shown: number): void {
+    chatLimits = { ...chatLimits, [workspaceId]: shown + CHATS_PER_PAGE };
+  }
 
   // Where dictation goes: a local settings read after first paint, never a network call.
   $effect(() => dictationSource.startLater());
@@ -379,6 +384,7 @@
 {#snippet project(workspace: WorkspaceSummary, Icon: typeof Folder, name: string)}
   {@const collapsed = store.collapsedProjects.includes(workspace.id)}
   {@const sessions = store.sessionsFor(workspace.id)}
+  {@const page = chatPage(chatTree(sessions, parentOf), chatLimits[workspace.id] ?? CHATS_PER_PAGE, store.selectedSessionId)}
   {@const projectMark = marks.project(workspace.id)}
   <div class="project" role="listitem">
     <div class="project__row" class:project__row--current={workspace.id === store.selectedWorkspaceId}>
@@ -449,7 +455,7 @@
     </div>
     {#if !collapsed}
       <ul class="chats">
-        {#each chatTree(sessions, parentOf) as item (item.session.id)}
+        {#each page.visible as item (item.session.id)}
           {@const open = item.children.length > 0 && expandedLeads.includes(item.session.id)}
           <li>
             {@render chat(item.session, item.children.length > 0 && !open ? item.children : [])}
@@ -478,6 +484,13 @@
         {/each}
         {#if sessions.length === 0}
           <li class="chats__empty">{$t('No chats yet')}</li>
+        {/if}
+        {#if page.hasMore}
+          <li>
+            <button type="button" class="chats__more" onclick={() => showMoreChats(workspace.id, page.visible.length)}>
+              {$t('Show more')}
+            </button>
+          </li>
         {/if}
       </ul>
     {/if}
@@ -792,6 +805,22 @@
     padding: 0 var(--piui-space-2);
     color: var(--piui-text-faint);
     font-size: var(--piui-text-sm);
+  }
+  .chats__more {
+    display: block;
+    width: 100%;
+    height: 26px;
+    padding: 0 var(--piui-space-2);
+    border: 0;
+    border-radius: var(--piui-radius-sm);
+    background: transparent;
+    color: var(--piui-text-muted);
+    font-size: var(--piui-text-sm);
+    text-align: left;
+  }
+  .chats__more:hover {
+    background: var(--piui-hover);
+    color: var(--piui-text);
   }
   .hint {
     padding: var(--piui-space-2);

@@ -115,6 +115,7 @@ export const shellRu: Readonly<Record<string, string>> = {
   "New line in a message": "Новая строка в сообщении",
   "No agent harness is ready yet.": "Пока ни один агент не готов.",
   "No chats yet": "Чатов пока нет",
+  "Show more": "Показать ещё",
   "No harness available": "Нет доступного агента",
   "No models found": "Модели не найдены",
   "No native restrictions — use with care": "Без ограничений агента — осторожно",

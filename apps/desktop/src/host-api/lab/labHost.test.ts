@@ -19,7 +19,7 @@ describe('UI Lab host scenarios', () => {
     vi.useRealTimers();
   });
 
-  it('seeds the demo: four projects, fifteen chats on all harnesses and linked run sessions', async () => {
+  it('seeds the demo: six projects, chats on all harnesses, pagination fixtures and linked run sessions', async () => {
     const catalog = await catalogOf('demo');
     expect(catalog.protocol).toBe(15);
     expect(catalog.safeMode).toBe(false);
@@ -28,10 +28,16 @@ describe('UI Lab host scenarios', () => {
       ['piui', 'trusted', false],
       ['video-studio', 'trusted', false],
       ['legacy-repo', 'restricted', false],
+      ['pagination-test', 'trusted', false],
+      ['five-chats', 'trusted', false],
     ]);
     const chats = catalog.sessions.filter((session) => session.runId === undefined);
-    // Fourteen seeded chats plus the worktree chat of the session tools fake.
-    expect(chats).toHaveLength(15);
+    // Fourteen seeded demo chats, the worktree chat of the session tools fake and 18 pagination chats.
+    expect(chats).toHaveLength(33);
+    const pagination = catalog.workspaces.find((workspace) => workspace.name === 'pagination-test');
+    const five = catalog.workspaces.find((workspace) => workspace.name === 'five-chats');
+    expect(chats.filter((session) => session.workspaceId === pagination?.id)).toHaveLength(13);
+    expect(chats.filter((session) => session.workspaceId === five?.id)).toHaveLength(5);
     expect(chats.some((session) => session.title === 'Cache sizing')).toBe(true);
     expect(chats.some((session) => session.title === 'Try a denser review layout')).toBe(true);
     expect(new Set(chats.map((session) => session.harness))).toEqual(new Set(['pi', 'prime-agent', 'codex', 'hermes', 'claude-code']));
@@ -71,6 +77,19 @@ describe('UI Lab host scenarios', () => {
     expect(catalog.sessions.every((session) => session.status === 'closed')).toBe(true);
   });
 
+  it('seeds sidebar pagination projects: 27, 12, 7, 5 and 2 chats', async () => {
+    const catalog = await catalogOf('many');
+    expect(catalog.workspaces.map((workspace) => workspace.name)).toEqual([
+      'Chats', 'alpha-many', 'beta-many', 'exactly-five', 'two-chats',
+    ]);
+    const counts = new Map<string, number>();
+    for (const session of catalog.sessions) counts.set(session.workspaceId, (counts.get(session.workspaceId) ?? 0) + 1);
+    const byName = Object.fromEntries(catalog.workspaces.map((workspace) => [workspace.name, counts.get(workspace.id)]));
+    expect(byName).toEqual({
+      Chats: 7, 'alpha-many': 27, 'beta-many': 12, 'exactly-five': 5, 'two-chats': 2,
+    });
+  });
+
   it('seeds one ~3,000-block session for performance work', async () => {
     const host = labHost('long');
     const catalog = await catalogOf('long');
@@ -96,6 +115,7 @@ describe('UI Lab host scenarios', () => {
   it('selects the scenario from ?lab= and falls back to the demo', () => {
     expect(scenarioFromSearch('?lab=empty')).toBe('empty');
     expect(scenarioFromSearch('?view=classic&lab=long')).toBe('long');
+    expect(scenarioFromSearch('?lab=many')).toBe('many');
     expect(scenarioFromSearch('?lab=unknown')).toBe('demo');
     expect(scenarioFromSearch('')).toBe('demo');
   });
@@ -115,7 +135,9 @@ describe('UI Lab host scenarios', () => {
     const host = labHost('demo');
     const bootstrap = await host.invoke<AppSnapshot>('bootstrap_v10');
     expect(bootstrap.safeMode).toBe(false);
-    expect(bootstrap.projects.map((project) => project.name)).toEqual(['piui', 'video-studio', 'legacy-repo']);
+    expect(bootstrap.projects.map((project) => project.name)).toEqual([
+      'piui', 'video-studio', 'legacy-repo', 'pagination-test', 'five-chats',
+    ]);
     const preferences: Preferences = { theme: 'dark', density: 'compact', reducedMotion: 'reduce', fontSize: 'large', chatWidth: 'focused' };
     expect(await host.invoke('update_preferences_v8', { ...preferences })).toEqual(preferences);
     expect((await host.invoke<AppSnapshot>('bootstrap_v10')).preferences).toEqual(preferences);
