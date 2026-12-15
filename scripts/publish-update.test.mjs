@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { PublishError, checkChecksums, checkFeedPlatforms, publishOptions, publishPlan, releaseFiles } from './publish-update.mjs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PublishError, buildFeed, checkChecksums, checkFeedPlatforms, publishOptions, publishPlan, releaseFiles } from './publish-update.mjs';
 
 const BUILT = [
   'NanoDesktop_0.3.6_x64-setup.exe',
@@ -70,4 +73,45 @@ test('the plan tags new releases at this commit and always refreshes the update 
   assert.deepEqual(fresh.at(-1).slice(-2), ['--clobber', 'latest.json']);
   const again = publishPlan({ version: '0.3.6', files, repository: 'o/r', channel: 'updater', notesFile: 'notes.md', commit: COMMIT, releaseExists: true, channelExists: true });
   assert.deepEqual(again.map((command) => command[1]), ['upload', 'upload']);
+});
+
+function publishRoot({ english = '# Changelog\n\n## [0.3.6] - 2026-12-01\n\n- Faster runs.\n', russian = '# Журнал изменений\n\n## [0.3.6] - 2026-12-01\n\n- Запуски быстрее.\n' } = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'piui-publish-feed-'));
+  const directory = join(root, 'artifacts');
+  mkdirSync(directory);
+  writeFileSync(join(directory, 'NanoDesktop_0.3.6_x64-setup.exe.sig'), 'signature\n');
+  if (english !== null) writeFileSync(join(root, 'CHANGELOG.md'), english);
+  if (russian !== null) writeFileSync(join(root, 'CHANGELOG.ru.md'), russian);
+  return { root, directory };
+}
+
+const feedInput = (root, directory) => ({ root, directory, files: releaseFiles(BUILT, '0.3.6'), version: '0.3.6', repository: 'o/r', pubDate: '2026-12-01T00:00:00Z' });
+
+test('the update feed carries the English and the Russian notes, the release page only the English section', () => {
+  const { root, directory } = publishRoot();
+  try {
+    const { feed, changelog } = buildFeed(feedInput(root, directory));
+    assert.equal(feed.notes, '- Faster runs.');
+    assert.equal(feed.notes_ru, '- Запуски быстрее.');
+    assert.deepEqual(Object.keys(feed.platforms), ['windows-x86_64', 'windows-x86_64-nsis']);
+    assert.equal(changelog, '- Faster runs.');
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('publishing stops, with the file named, when a changelog lacks the version', () => {
+  const problems = [
+    [{ russian: '# Журнал изменений\n\n## [0.3.5] - 2026-11-01\n\n- Старое.\n' }, /^CHANGELOG\.ru\.md has no section for 0\.3\.6\.$/],
+    [{ russian: null }, /^CHANGELOG\.ru\.md is missing\.$/],
+    [{ english: '# Changelog\n\n## [0.3.5] - 2026-11-01\n\n- Old.\n' }, /^CHANGELOG\.md has no section for 0\.3\.6\.$/],
+  ];
+  for (const [contents, message] of problems) {
+    const { root, directory } = publishRoot(contents);
+    try {
+      assert.throws(() => buildFeed(feedInput(root, directory)), (error) => error instanceof PublishError && message.test(error.message));
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  }
 });

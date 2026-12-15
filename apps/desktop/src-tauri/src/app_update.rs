@@ -235,6 +235,8 @@ pub struct AppUpdateAvailableV1 {
     pub date: Option<String>,
     /// Plain text; never rendered as HTML.
     pub notes: Option<String>,
+    /// The feed's `notes_ru`: the same notes in Russian, plain text.
+    pub notes_ru: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -451,16 +453,16 @@ fn summarize(update: &Update) -> AppUpdateAvailableV1 {
             date.with_timezone(&chrono::Utc)
                 .to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
         });
-    let notes = update
-        .body
-        .as_deref()
-        .map(plain_notes)
-        .filter(|notes| !notes.is_empty());
     AppUpdateAvailableV1 {
         version: update.version.clone(),
         date,
-        notes,
+        notes: bounded_notes(update.body.as_deref()),
+        notes_ru: bounded_notes(update.raw_json.get("notes_ru").and_then(Value::as_str)),
     }
+}
+
+fn bounded_notes(text: Option<&str>) -> Option<String> {
+    text.map(plain_notes).filter(|notes| !notes.is_empty())
 }
 
 fn plain_notes(text: &str) -> String {

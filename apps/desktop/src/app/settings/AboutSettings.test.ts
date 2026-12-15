@@ -18,6 +18,11 @@ function html(updates: AppUpdates, safeMode = false): string {
   return render(AboutSettings, { props: { safeMode, updates } }).body;
 }
 
+/** The text of the release-notes box (its class carries the component's scope hash). */
+function notesOf(body: string): string | undefined {
+  return /<div class="notes[^"]*">([^]*?)<\/div>/.exec(body)?.[1];
+}
+
 afterEach(() => {
   setLanguage('en');
   vi.useRealTimers();
@@ -51,6 +56,7 @@ describe('Settings → About', () => {
     expect(body).toContain('Nano Desktop 0.2.1 is available.');
     expect(body).toContain('aria-labelledby="about-offer-title"');
     expect(body).toContain('- Runs: the step panel keeps its width after a restart.');
+    expect(body).not.toContain('Запуски: панель шагов');
     expect(body).toContain('Download and restart');
     expect(body).toContain('aria-checked="true"');
     // The confirmation opens only after the person asks for it.
@@ -104,7 +110,7 @@ describe('Settings → About', () => {
     expect(body).not.toContain('Download and restart');
   });
 
-  it('renders Russian copy without translating the version or the notes', async () => {
+  it('renders Russian copy and the Russian release notes without translating the version', async () => {
     setLanguage('ru');
     const body = html(await loaded('available'));
     expect(body).toContain('Обновления');
@@ -113,6 +119,55 @@ describe('Settings → About', () => {
     expect(body).toContain('Загрузить и перезапустить');
     expect(body).not.toContain('Nano Desktop устанавливает обновление, только если');
     expect(body).not.toContain('Всё локально: без телеметрии.');
-    expect(body).toContain('- Runs: the step panel keeps its width after a restart.');
+    expect(body).toContain('- Запуски: панель шагов сохраняет ширину после перезапуска.');
+    expect(body).not.toContain('Runs: the step panel keeps its width after a restart.');
+  });
+
+  describe('release notes by interface language', () => {
+    const offered = (available: Record<string, unknown>): AppUpdates => {
+      const status = {
+        protocol: 1, configured: true, currentVersion: '0.2.0', feedHost: 'github.com', autoCheck: false, phase: 'idle',
+        lastCheck: { at: '2026-09-27T09:30:00Z', automatic: false, outcome: 'available', error: null },
+        available: { version: '0.2.1', date: null, ...available },
+      };
+      return new AppUpdates(createAppUpdateClient(async <T>() => status as T, async () => () => undefined));
+    };
+
+    it('shows the English notes when the feed has no Russian ones', async () => {
+      for (const available of [{ notes: 'English only.' }, { notes: 'English only.', notesRu: null }, { notes: 'English only.', notesRu: '' }]) {
+        const updates = offered(available);
+        await updates.load();
+        setLanguage('ru');
+        expect(notesOf(html(updates))).toBe('English only.');
+        setLanguage('en');
+      }
+    });
+
+    it('keeps the English interface on the English notes', async () => {
+      const updates = offered({ notes: 'English notes.', notesRu: 'Русские заметки.' });
+      await updates.load();
+      const body = html(updates);
+      expect(notesOf(body)).toBe('English notes.');
+      expect(body).not.toContain('Русские заметки.');
+    });
+
+    it('shows Russian notes even when the English notes are missing, and no box without notes', async () => {
+      const russianOnly = offered({ notes: null, notesRu: 'Только по-русски.' });
+      await russianOnly.load();
+      setLanguage('ru');
+      expect(notesOf(html(russianOnly))).toBe('Только по-русски.');
+      setLanguage('en');
+      expect(notesOf(html(russianOnly))).toBeUndefined();
+    });
+
+    it('never renders Russian notes as markup', async () => {
+      const updates = offered({ notes: 'Notes.', notesRu: '<img src=x onerror="alert(1)"> **жирный**' });
+      await updates.load();
+      setLanguage('ru');
+      const body = html(updates);
+      expect(body).toContain('&lt;img src=x onerror="alert(1)"> **жирный**');
+      expect(body).not.toContain('<img');
+      expect(body).not.toContain('<strong>жирный</strong>');
+    });
   });
 });

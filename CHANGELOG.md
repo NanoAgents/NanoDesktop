@@ -6,6 +6,10 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
+### Fixed
+
+- The update description in Settings → About is shown in the interface language.
+
 ## [0.3.22] - 2026-12-09
 
 ### Fixed

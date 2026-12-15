@@ -159,6 +159,12 @@ fn release_notes_are_bounded_plain_text() {
             .count(),
         MAX_NOTES_CHARS
     );
+    assert_eq!(bounded_notes(None), None);
+    assert_eq!(bounded_notes(Some(" \r\n\u{7}\n")), None);
+    assert_eq!(
+        bounded_notes(Some("Исправлено.\r\n\u{1b}- Быстрее.\n")),
+        Some("Исправлено.\n- Быстрее.".into())
+    );
     assert!(valid_version_text("0.2.1"));
     assert!(valid_version_text("1.0.0-beta.2+build.7"));
     for version in ["", "0.2.1 ", "../0.2.1", "0.2.1;rm", &"1".repeat(65)] {
@@ -200,6 +206,7 @@ fn contract_shapes_match_the_public_fixture() {
             version: "0.2.1".into(),
             date: Some("2026-09-26T18:00:00Z".into()),
             notes: Some("Fixes the sidebar.\n\n- Faster runs view.".into()),
+            notes_ru: Some("Исправлена боковая панель.\n\n- Быстрее раздел запусков.".into()),
         }),
         ..not_configured.clone()
     };
@@ -236,6 +243,7 @@ fn contract_shapes_match_the_public_fixture() {
             version: "0.2.1".into(),
             date: None,
             notes: None,
+            notes_ru: None,
         }),
         ..not_configured.clone()
     };

@@ -21,7 +21,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { changelogSection, plainNotes, updaterFeed } from './release-feed.mjs';
+import { CHANGELOG_FILE, CHANGELOG_RU_FILE, changelogSection, feedNotes, readChangelog, updaterFeed } from './release-feed.mjs';
 
 const DEFAULT_REPOSITORY = 'CrazyAngelm/PiUI';
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -87,6 +87,37 @@ export function checkChecksums(sums, files, hashOf) {
   }
 }
 
+/**
+ * The update feed for the files this run uploads, with the English and Russian
+ * in-app notes of `version`, and the English section for the release page.
+ * A missing changelog file or version section stops publishing.
+ */
+export function buildFeed({ root, directory, files, version, repository, pubDate }) {
+  let changelog;
+  let notes;
+  let notesRu;
+  try {
+    const english = readChangelog(root, CHANGELOG_FILE);
+    changelog = changelogSection(english, version, CHANGELOG_FILE);
+    ({ notes, notesRu } = feedNotes({ changelog: english, changelogRu: readChangelog(root, CHANGELOG_RU_FILE), version }));
+  } catch (error) {
+    throw new PublishError(error instanceof Error ? error.message : String(error));
+  }
+  // The feed lists only what this run uploads, so every address in it exists on the release.
+  const feed = updaterFeed({
+    files: files.filter((name) => name !== 'latest.json'),
+    signature: (name) => readFileSync(join(directory, `${name}.sig`), 'utf8'),
+    version,
+    tag: `v${version}`,
+    repository,
+    notes,
+    notesRu,
+    pubDate,
+  });
+  if (feed === null) throw new PublishError('No update signature matched an installer: latest.json was not written.');
+  return { feed, changelog };
+}
+
 /** A feed for one build replaces the channel's feed only when it keeps every platform that feed serves. */
 export function checkFeedPlatforms(current, next, dropPlatforms) {
   if (!current || typeof current.platforms !== 'object' || current.platforms === null) return;
@@ -146,18 +177,14 @@ function main(argv) {
   checkChecksums(readFileSync(join(directory, 'SHA256SUMS.txt'), 'utf8'), files, (name) => createHash('sha256').update(readFileSync(join(directory, name))).digest('hex'));
 
   const tag = `v${version}`;
-  const changelog = changelogSection(readFileSync(join(root, 'CHANGELOG.md'), 'utf8'), version);
-  // The feed lists only what this run uploads, so every address in it exists on the release.
-  const feed = updaterFeed({
-    files: files.filter((name) => name !== 'latest.json'),
-    signature: (name) => readFileSync(join(directory, `${name}.sig`), 'utf8'),
+  const { feed, changelog } = buildFeed({
+    root,
+    directory,
+    files,
     version,
-    tag,
     repository: options.repository,
-    notes: plainNotes(changelog),
     pubDate: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
   });
-  if (feed === null) throw new PublishError('No update signature matched an installer: latest.json was not written.');
   writeFileSync(join(directory, 'latest.json'), `${JSON.stringify(feed, null, 2)}\n`);
   const notesFile = join(directory, 'release-notes.md');
   writeFileSync(notesFile, `${changelog}\n`);

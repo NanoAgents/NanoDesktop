@@ -22,7 +22,7 @@ the Windows build is code-signed.
 
 | Job | Runner | Produces |
 | --- | --- | --- |
-| `verify` | Ubuntu | Fails unless the tag equals every declared version (`scripts/check-version.mjs --tag`) and `CHANGELOG.md` has a section for it. |
+| `verify` | Ubuntu | Fails unless the tag equals every declared version (`scripts/check-version.mjs --tag`) and `CHANGELOG.md` and `CHANGELOG.ru.md` have a section for it. |
 | `windows` | Windows | All quality gates (repo audit, spec, `pnpm check`, tests, contract tests, rustfmt, clippy, `cargo test --workspace`), then `NanoDesktop_X.Y.Z_x64-setup.exe` (NSIS, per-user install) and `NanoDesktop_X.Y.Z_windows_x86_64.exe` (portable). Authenticode-signed when a certificate is configured; `…-setup.exe.sig` when update signing is configured. |
 | `linux` | Ubuntu 22.04 | `NanoDesktop_X.Y.Z_amd64.deb` and `NanoDesktop_X.Y.Z_amd64.AppImage`, plus `.sig` files when update signing is configured. |
 | `macos` | macOS | Experimental `NanoDesktop_X.Y.Z_universal.dmg` (Apple Silicon and Intel), plus `NanoDesktop_X.Y.Z_universal.app.tar.gz` and its `.sig` when update signing is configured. A failure here never blocks the release. |
@@ -179,8 +179,9 @@ notarization are not wired into the workflow yet.
    follows) and the client versions in `crates/piui-runtime/bridge/codex.mjs`,
    `hermes.mjs` and `acp.mjs`. Contract and protocol versions are separate; do not bump
    them for a release.
-2. Add `## [X.Y.Z] - YYYY-MM-DD` to `CHANGELOG.md` (the release notes and the
-   in-app notes come from this section) and update the compare links.
+2. Add `## [X.Y.Z] - YYYY-MM-DD` to `CHANGELOG.md` and to `CHANGELOG.ru.md`
+   (the release notes and the in-app notes come from these sections) and
+   update the compare links.
 3. Run `pnpm repo:check`; it names every declaration that disagrees.
 4. Commit, push to `master` and wait for CI to pass.
 5. On the release computer, from that commit: `node scripts/release-build.mjs windows`,

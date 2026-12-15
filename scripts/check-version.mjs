@@ -1,11 +1,13 @@
-// Every place that declares the Nano Desktop release version must agree, and the
-// changelog must describe it. Protocol and contract versions are separate and
-// never checked here. `--tag vX.Y.Z` also requires a release tag to match.
+// Every place that declares the Nano Desktop release version must agree, and
+// both changelogs (CHANGELOG.md and CHANGELOG.ru.md) must describe it. Protocol
+// and contract versions are separate and never checked here. `--tag vX.Y.Z`
+// also requires a release tag to match.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+const CHANGELOG_FILES = ['CHANGELOG.md', 'CHANGELOG.ru.md'];
 
 function read(root, path) {
   return readFileSync(join(root, path), 'utf8');
@@ -104,7 +106,11 @@ export function versionProblems(root, { tag } = {}) {
   }
   if (expected !== undefined) {
     const heading = new RegExp(`^## \\[${expected.replaceAll('.', '\\.')}\\](?: - \\d{4}-\\d{2}-\\d{2})?\\s*$`, 'm');
-    if (!heading.test(read(root, 'CHANGELOG.md'))) problems.push(`CHANGELOG.md: no "## [${expected}]" section`);
+    // The release notes and the in-app update notes need the version in both languages.
+    for (const file of CHANGELOG_FILES) {
+      if (!existsSync(join(root, file))) problems.push(`${file}: file is missing`);
+      else if (!heading.test(read(root, file))) problems.push(`${file}: no "## [${expected}]" section`);
+    }
     if (tag !== undefined && tag !== `v${expected}`) problems.push(`tag ${tag} does not match version ${expected} (expected v${expected})`);
   }
   return { version: expected, problems };
