@@ -31,17 +31,59 @@ export function chatTree(sessions: readonly WorkspaceSession[], parentOf: (sessi
 }
 
 /**
- * Slices the tree to the visible page. The current chat is always in view,
- * even when it sits past the page.
+ * Splits top-level chat groups into active and archived projects. A nested
+ * chat stays with its root, and archived roots leave the active list. Pinned
+ * active roots come first in the stable order of `pinnedIds`, followed by the
+ * remaining roots in their existing order. `pinnedCount` is the number of
+ * leading pinned groups in `active` (used by `chatPage`).
+ */
+export function projectChats(
+  items: readonly ChatTreeItem[],
+  pinnedIds: readonly string[],
+  isArchived: (id: string) => boolean,
+): { active: ChatTreeItem[]; archived: ChatTreeItem[]; pinnedCount: number } {
+  const active: ChatTreeItem[] = [];
+  const archived: ChatTreeItem[] = [];
+  for (const item of items) {
+    if (isArchived(item.session.id)) archived.push(item);
+    else active.push(item);
+  }
+  const pinnedPosition = new Map<string, number>();
+  for (let index = 0; index < pinnedIds.length; index += 1) {
+    const id = pinnedIds[index];
+    if (id !== undefined && !pinnedPosition.has(id)) pinnedPosition.set(id, index);
+  }
+  const pinned: ChatTreeItem[] = [];
+  const others: ChatTreeItem[] = [];
+  for (const item of active) {
+    if (pinnedPosition.has(item.session.id)) pinned.push(item);
+    else others.push(item);
+  }
+  pinned.sort((left, right) => (pinnedPosition.get(left.session.id) ?? 0) - (pinnedPosition.get(right.session.id) ?? 0));
+  return { active: [...pinned, ...others], archived, pinnedCount: pinned.length };
+}
+
+/**
+ * Slices the tree to the visible page. Pinned groups (the first `pinnedCount`
+ * items) stay visible, and a current chat past the page replaces the last
+ * unpinned slot instead of expanding the whole list. When every visible slot
+ * is pinned, the current group is appended after them.
  */
 export function chatPage(
   items: readonly ChatTreeItem[],
   limit: number,
   currentId: string | undefined,
+  pinnedCountRaw = 0,
 ): { visible: ChatTreeItem[]; hasMore: boolean } {
+  const pinnedCount = Math.max(0, Math.min(items.length, Math.floor(pinnedCountRaw)));
+  const baseCount = Math.min(items.length, Math.max(0, Math.floor(limit), pinnedCount));
   const current = currentId === undefined
     ? -1
     : items.findIndex((item) => item.session.id === currentId || item.children.some((child) => child.id === currentId));
-  const count = Math.min(items.length, Math.max(limit, current + 1));
-  return { visible: items.slice(0, count), hasMore: count < items.length };
+  if (current < baseCount) {
+    return { visible: items.slice(0, baseCount), hasMore: baseCount < items.length };
+  }
+  const visible = items.slice(0, baseCount > pinnedCount ? baseCount - 1 : baseCount);
+  visible.push(items[current]!);
+  return { visible, hasMore: items.length > visible.length };
 }

@@ -101,6 +101,7 @@ const ROUTE_KEY = 'piui.shell.route.v1';
 const SELECTION_KEY = 'piui.shell.workspace.v1';
 const DRAFTS_KEY = 'piui.shell.drafts.v1';
 const COLLAPSED_KEY = 'piui.shell.collapsed.v1';
+const CHAT_PREFS_KEY = 'piui.shell.chatPrefs.v1';
 
 export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'The workspace operation could not be completed.';
@@ -121,6 +122,19 @@ function writeJson(key: string, value: unknown): void {
   } catch {
     // UI metadata is optional; native sessions stay host-owned.
   }
+}
+
+/** Stored chat preferences are optional local UI metadata; a bad shape is ignored, never thrown. */
+function stringList(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'string' || entry === '' || seen.has(entry)) continue;
+    seen.add(entry);
+    result.push(entry);
+  }
+  return result;
 }
 
 /**
@@ -206,6 +220,10 @@ export class WorkspaceStore {
   /** Pending composer images per draft key (session id or the new-chat key). */
   attachmentDrafts = $state.raw<Record<string, ComposerImage[]>>({});
   collapsedProjects = $state.raw<string[]>([]);
+  /** Chats pinned in the sidebar, in the order they were pinned. */
+  pinnedChatIds = $state.raw<string[]>([]);
+  /** Chats hidden from the active list in the sidebar. */
+  archivedChatIds = $state.raw<string[]>([]);
   preferences = $state.raw<Preferences>(DEFAULT_PREFERENCES);
   /** Registry rows (agent kind, pin) that the v15 workspace catalog does not carry. */
   projectSummaries = $state.raw<ProjectSummary[]>([]);
@@ -240,6 +258,10 @@ export class WorkspaceStore {
   private unlistenRegistry: (() => void) | undefined;
   private disposed = false;
   private preferencesRequest = 0;
+
+  constructor() {
+    this.restoreChatPreferences();
+  }
 
   // ---- derived views -------------------------------------------------------
 
@@ -454,6 +476,63 @@ export class WorkspaceStore {
       ? this.collapsedProjects.filter((value) => value !== id)
       : [...this.collapsedProjects, id];
     writeJson(COLLAPSED_KEY, this.collapsedProjects);
+  }
+
+  // ---- chat preferences (local UI metadata) ---------------------------------
+
+  isChatPinned(id: string): boolean {
+    return this.pinnedChatIds.includes(id);
+  }
+
+  /** Pins a chat at the end of the stable pin order, or unpins it without reordering the rest. */
+  toggleChatPin(id: string): void {
+    if (this.isChatArchived(id)) return;
+    this.pinnedChatIds = this.pinnedChatIds.includes(id)
+      ? this.pinnedChatIds.filter((value) => value !== id)
+      : [...this.pinnedChatIds, id];
+    this.persistChatPreferences();
+  }
+
+  private readonly archivedSet = $derived(new Set(this.archivedChatIds));
+
+  isChatArchived(id: string): boolean {
+    return this.archivedSet.has(id);
+  }
+
+  /** Archiving removes a pin; unarchiving does not restore it. */
+  toggleChatArchive(id: string): void {
+    if (this.archivedChatIds.includes(id)) {
+      this.archivedChatIds = this.archivedChatIds.filter((value) => value !== id);
+    } else {
+      this.archivedChatIds = [...this.archivedChatIds, id];
+      if (this.pinnedChatIds.includes(id)) {
+        this.pinnedChatIds = this.pinnedChatIds.filter((value) => value !== id);
+      }
+    }
+    this.persistChatPreferences();
+  }
+
+  private restoreChatPreferences(): void {
+    const stored = readJson<unknown>(CHAT_PREFS_KEY);
+    if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) return;
+    const record = stored as Record<string, unknown>;
+    const archived = stringList(record.archived);
+    const archivedSet = new Set(archived);
+    this.archivedChatIds = archived;
+    this.pinnedChatIds = stringList(record.pinned).filter((id) => !archivedSet.has(id));
+  }
+
+  private persistChatPreferences(): void {
+    writeJson(CHAT_PREFS_KEY, { pinned: this.pinnedChatIds, archived: this.archivedChatIds });
+  }
+
+  private forgetChatPreferences(id: string): void {
+    const pinned = this.pinnedChatIds.filter((value) => value !== id);
+    const archived = this.archivedChatIds.filter((value) => value !== id);
+    if (pinned.length === this.pinnedChatIds.length && archived.length === this.archivedChatIds.length) return;
+    this.pinnedChatIds = pinned;
+    this.archivedChatIds = archived;
+    this.persistChatPreferences();
   }
 
   // ---- drafts ---------------------------------------------------------------
@@ -1100,6 +1179,7 @@ export class WorkspaceStore {
     lazyPipelines.code?.chatPipelines.cancelAutomatic(sessionId);
     await deleteWorkspaceSession(sessionId);
     this.deleted.add(sessionId);
+    this.forgetChatPreferences(sessionId);
     marks.forgetSession(sessionId);
     // A deleted lead takes its pair with it: its sidekick chats are asked about again.
     fusionMembership.forgetLead(sessionId);

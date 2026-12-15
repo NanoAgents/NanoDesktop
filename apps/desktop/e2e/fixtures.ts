@@ -7,7 +7,7 @@ import { windowsBrowserProfile } from './persistent-browser';
  * seed. Locators are semantic (role + accessible name) so the specs survive
  * restyling; add an accessible name to a component instead of a CSS selector.
  */
-export type LabScenario = 'demo' | 'empty' | 'safe' | 'long';
+export type LabScenario = 'demo' | 'empty' | 'safe' | 'long' | 'many';
 
 /** Lazy views load their chunks on first use; a cold dev server transforms them first. */
 const LAZY_VIEW_MS = 30_000;
@@ -59,6 +59,11 @@ export class Lab {
     if (label === 'Settings') return this.sidebar.getByRole('button', { name: /^Settings Ctrl\+\S+$/ });
     // The inbox name carries its count ("Inbox 1 waiting").
     return this.rail.getByRole('button', { name: new RegExp(`^${label}(?: \\d+ waiting)?$`) });
+  }
+
+  async showMoreChats(projectName: string): Promise<void> {
+    const project = this.sidebar.locator('.project').filter({ has: this.page.getByRole('button', { name: projectName, exact: true }) });
+    await project.getByRole('button', { name: 'Show more' }).click();
   }
 
   /** A chat row in the sidebar project tree. */

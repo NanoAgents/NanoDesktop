@@ -2,6 +2,10 @@
   import PanelRight from '@lucide/svelte/icons/panel-right';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import Pencil from '@lucide/svelte/icons/pencil';
+  import Pin from '@lucide/svelte/icons/pin';
+  import PinOff from '@lucide/svelte/icons/pin-off';
+  import Archive from '@lucide/svelte/icons/archive';
+  import ArchiveRestore from '@lucide/svelte/icons/archive-restore';
   import Square from '@lucide/svelte/icons/square';
   import Trash from '@lucide/svelte/icons/trash-2';
   import SmilePlus from '@lucide/svelte/icons/smile-plus';
@@ -206,6 +210,12 @@
     untrack(() => void sessionLinks.load(id));
   });
   const hasLinks = $derived((sessionLinks.peek(sessionId)?.length ?? 0) > 0);
+  // Pin and archive are local presentation preferences for ordinary top-level chats.
+  const linkedChild = $derived(sessionLinks.parentOf(sessionId) !== undefined);
+  const canOrganizeChat = $derived(!session?.runId && !isSidekick && !linkedChild);
+  const chatPinned = $derived(store.isChatPinned(sessionId));
+  const chatArchived = $derived(store.isChatArchived(sessionId));
+  const archiveBlocked = $derived(running || (snapshot?.approvals.length ?? 0) > 0);
   let linkDialog = $state<'link' | 'send' | undefined>(undefined);
   // Only the sidekick in use is the broker's: a retired one's chat may be deleted.
   const currentSidekick = $derived(fusionMembership.isCurrentSidekick(sessionId));
@@ -436,6 +446,23 @@
             align="end"
             items={[
               { label: $t('Rename'), icon: Pencil, onSelect: beginRename },
+              ...(canOrganizeChat
+                ? (chatArchived
+                    ? [{ label: $t('Restore chat'), icon: ArchiveRestore, onSelect: () => void store.toggleChatArchive(session.id) }]
+                    : [
+                        {
+                          label: chatPinned ? $t('Unpin chat') : $t('Pin chat'),
+                          icon: chatPinned ? PinOff : Pin,
+                          onSelect: () => void store.toggleChatPin(session.id),
+                        },
+                        {
+                          label: $t('Archive chat'),
+                          icon: Archive,
+                          disabled: archiveBlocked,
+                          onSelect: () => void store.toggleChatArchive(session.id),
+                        },
+                      ])
+                : []),
               { label: $t('Mark…'), icon: SmilePlus, onSelect: () => (marking = true) },
               ...((computerUse?.available || computerUse?.enabled) && !isSidekick
                 ? [{ label: computerUse.enabled ? $t('Turn off Computer Use') : $t('Allow Computer Use in this chat'), icon: Monitor, disabled: computerUseBusy, onSelect: () => void toggleComputerUse() }]

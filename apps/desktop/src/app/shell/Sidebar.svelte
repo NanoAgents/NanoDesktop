@@ -27,13 +27,19 @@
   import type { BoardRegistry } from '../board/boardStore.svelte';
   import { t, language } from '../../features/locale/language';
   import { placements } from '../worktrees/placements.svelte';
-  import { IconButton, Kbd, Menu, StatusDot, Skeleton, toasts, type MenuEntry, type Status } from '../../lib/ui';
+  import { ContextMenu, IconButton, Kbd, Menu, StatusDot, Skeleton, toasts, type MenuEntry, type Status } from '../../lib/ui';
   import type { WorkspaceSession, WorkspaceSummary } from '../../../../../contracts/workspace-v15';
-  import { relativeTime } from '../format';
   import { isPinned, type ProjectDialogRequest } from '../projects/projectActions';
   import { useWorkspace } from './context';
   import { fusionMembership } from '../fusion/fusionMembership.svelte';
-  import { CHATS_PER_PAGE, chatPage, chatTree } from './chatTree';
+  import { CHATS_PER_PAGE, chatPage, chatTree, projectChats } from './chatTree';
+  import ArchiveBox from '@lucide/svelte/icons/archive';
+  import ArchiveRestore from '@lucide/svelte/icons/archive-restore';
+  import ArrowLeft from '@lucide/svelte/icons/arrow-left';
+  import Clock3 from '@lucide/svelte/icons/clock-3';
+  import Sparkles from '@lucide/svelte/icons/sparkles';
+  import HarnessMark from './HarnessMark.svelte';
+  import { harnessMeta } from '../harnessMeta';
   import { dictationSource } from '../nano/dictationSource.svelte';
   import { nanoAccount } from '../nano/nanoAccount.svelte';
   import { isNativeWorkHarness, nanoWorkRecovery } from '../nano/nanoWorkRecovery.svelte';
@@ -189,10 +195,148 @@
   let projectDialog = $state<ProjectDialogRequest | undefined>();
   // Both are loaded on first use, like the project dialogs.
   let markTarget = $state<{ kind: 'project' | 'session'; id: string } | undefined>();
-  let renaming = $state<WorkspaceSession | undefined>();
-  /** Rename, mark and delete for one chat; a sidekick in use and a pipeline member cannot be deleted here. */
-  function chatItems(session: WorkspaceSession): MenuEntry[] {
+  let renamingId = $state<string | undefined>();
+  let renameDraft = $state('');
+  let renameError = $state('');
+  let renameBusy = $state(false);
+  let renameInput = $state<HTMLInputElement | null>(null);
+  let renameFocusTimer: ReturnType<typeof setTimeout> | undefined;
+  let chatTooltip = $state<{ sessionId: string; clipped: boolean; left: number; top: number } | undefined>();
+  let tooltipTimer: ReturnType<typeof setTimeout> | undefined;
+  let tooltipSourceId = '';
+
+  async function focusChatRow(sessionId: string): Promise<void> {
+    await tick();
+    treeElement?.querySelector<HTMLElement>(`.chat[data-chat-id="${CSS.escape(sessionId)}"]`)?.focus();
+  }
+
+  async function startRename(session: WorkspaceSession): Promise<void> {
+    if (renameBusy) return;
+    stopChatTooltip();
+    renamingId = session.id;
+    renameDraft = session.title;
+    renameError = '';
+    await tick();
+    const focusInput = (): void => {
+      if (renamingId !== session.id || !renameInput) return;
+      renameInput.focus();
+      renameInput.select();
+    };
+    focusInput();
+    clearTimeout(renameFocusTimer);
+    renameFocusTimer = setTimeout(focusInput, 0);
+  }
+
+  function cancelRename(sessionId: string, restoreFocus: boolean): void {
+    if (renamingId !== sessionId) return;
+    clearTimeout(renameFocusTimer);
+    renamingId = undefined;
+    renameError = '';
+    if (restoreFocus) void focusChatRow(sessionId);
+  }
+
+  async function saveRename(session: WorkspaceSession): Promise<void> {
+    if (renameBusy || renamingId !== session.id) return;
+    if (renameDraft.trim() === session.title) {
+      cancelRename(session.id, true);
+      return;
+    }
+    renameBusy = true;
+    renameError = '';
+    const failure = await store.renameChat(session.id, renameDraft);
+    renameBusy = false;
+    if (renamingId !== session.id) return;
+    if (failure === undefined) {
+      clearTimeout(renameFocusTimer);
+      renamingId = undefined;
+      renameError = '';
+      void focusChatRow(session.id);
+    } else {
+      renameError = failure;
+      await tick();
+      if (renameInput && renamingId === session.id) {
+        renameInput.focus();
+        renameInput.select();
+      }
+    }
+  }
+
+  function startChatTooltip(session: WorkspaceSession, event: PointerEvent | FocusEvent): void {
+    if ('pointerType' in event && event.pointerType === 'touch') return;
+    const row = event.currentTarget;
+    if (!(row instanceof HTMLElement)) return;
+    if (event instanceof FocusEvent && !row.matches(':focus-visible')) return;
+    clearTimeout(tooltipTimer);
+    tooltipSourceId = session.id;
+    tooltipTimer = setTimeout(() => {
+      if (tooltipSourceId !== session.id || !row.isConnected) return;
+      const box = row.getBoundingClientRect();
+      const title = row.querySelector<HTMLElement>('.chat__title');
+      chatTooltip = {
+        sessionId: session.id,
+        clipped: title !== null && title.scrollWidth > title.clientWidth + 1,
+        left: Math.min(box.right + 8, Math.max(8, window.innerWidth - 348)),
+        top: Math.min(Math.max(box.top + box.height / 2, 56), window.innerHeight - 56),
+      };
+    }, 500);
+  }
+
+  function stopChatTooltip(sessionId: string | undefined = undefined): void {
+    clearTimeout(tooltipTimer);
+    if (sessionId === undefined || tooltipSourceId === sessionId) tooltipSourceId = '';
+    if (chatTooltip && (sessionId === undefined || chatTooltip.sessionId === sessionId)) chatTooltip = undefined;
+  }
+
+  function updatedLabel(iso: string | undefined, locale: 'en' | 'ru', current: number): string {
+    if (!iso) return '';
+    const time = new Date(iso).getTime();
+    if (!Number.isFinite(time)) return '';
+    const tag = locale === 'ru' ? 'ru-RU' : 'en-US';
+    const absolute = new Intl.DateTimeFormat(tag, { dateStyle: 'medium', timeStyle: 'short' }).format(time);
+    const diff = time - current;
+    const abs = Math.abs(diff);
+    const relative = new Intl.RelativeTimeFormat(tag, { numeric: 'auto' });
+    let text: string;
+    if (abs < 60_000) text = relative.format(0, 'second');
+    else if (abs < 3_600_000) text = relative.format(Math.round(diff / 60_000), 'minute');
+    else if (abs < 86_400_000) text = relative.format(Math.round(diff / 3_600_000), 'hour');
+    else if (abs < 30 * 86_400_000) text = relative.format(Math.round(diff / 86_400_000), 'day');
+    else if (abs < 365 * 86_400_000) text = relative.format(Math.round(diff / (30 * 86_400_000)), 'month');
+    else text = relative.format(Math.round(diff / (365 * 86_400_000)), 'year');
+    return `${absolute} · ${text}`;
+  }
+
+  function withoutTabStop(props: Record<string, unknown>): Record<string, unknown> {
+    const rest = { ...props };
+    delete rest.tabindex;
+    return rest;
+  }
+
+  function rowKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Escape') stopChatTooltip();
+    if (event.key !== 'ContextMenu' && !(event.shiftKey && event.key === 'F10')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    stopChatTooltip();
+    const row = event.currentTarget;
+    if (!(row instanceof HTMLElement)) return;
+    const box = row.getBoundingClientRect();
+    row.dispatchEvent(new MouseEvent('contextmenu', {
+      bubbles: true,
+      cancelable: true,
+      clientX: box.left + 24,
+      clientY: box.top + box.height / 2,
+    }));
+  }
+
+  /** Rename, pin, archive, mark and delete for one chat; a sidekick in use and a pipeline member cannot be deleted here. */
+  function chatItems(session: WorkspaceSession, nested: boolean): MenuEntry[] {
     const running = ['starting', 'running', 'stopping'].includes(session.status);
+    const approval = approvalsBySession.has(session.id);
+    const child = nested || parentOf(session.id) !== undefined;
+    const canOrganize = !child && !session.runId;
+    const pinned = store.isChatPinned(session.id);
+    const archived = store.isChatArchived(session.id);
     const deletable = !session.runId && !fusionMembership.isCurrentSidekick(session.id) && !remoteMode;
     const project = projects.find((row) => row.id === session.workspaceId);
     const canMove = !remoteMode && !store.safeMode && nanoAccount.signedIn
@@ -202,7 +346,23 @@
       && (fusionMembership.peek(session.id)?.role === null || fusionMembership.isMovableLead(session.id)) && !linkParentOf?.(session.id)
       && project?.trust === 'trusted' && !project.missing;
     return [
-      { label: $t('Rename…'), icon: Pencil, onSelect: () => (renaming = session) },
+      { label: $t('Rename…'), icon: Pencil, onSelect: () => void startRename(session) },
+      ...(archived
+        ? [{ label: $t('Restore chat'), icon: ArchiveRestore, disabled: !canOrganize, onSelect: () => store.toggleChatArchive(session.id) }]
+        : [
+            {
+              label: pinned ? $t('Unpin chat') : $t('Pin chat'),
+              icon: pinned ? PinOff : Pin,
+              disabled: !canOrganize,
+              onSelect: () => store.toggleChatPin(session.id),
+            },
+            {
+              label: $t('Archive chat'),
+              icon: ArchiveBox,
+              disabled: !canOrganize || running || approval,
+              onSelect: () => store.toggleChatArchive(session.id),
+            },
+          ]),
       { label: $t('Mark…'), icon: SmilePlus, onSelect: () => (markTarget = { kind: 'session', id: session.id }) },
       ...(onOpenBeside ? [{ label: $t('Open to the side'), icon: Columns2, onSelect: () => onOpenBeside?.(session.id) }] : []),
       ...(canMove ? [{ label: $t('Move work to another device…'), icon: MonitorSmartphone,
@@ -240,6 +400,18 @@
   const route = $derived(store.route);
   /** Top-level chats shown per project; "Show more" raises it by one page. */
   let chatLimits = $state<Record<string, number>>({});
+  let archiveProject = $state<string>();
+  function archiveMenu(id: string, count: number): MenuEntry[] {
+    if (!count) return [];
+    return [{ label: $t('Archived chats'), icon: ArchiveBox, onSelect: () => {
+      archiveProject = id;
+      if (store.collapsedProjects.includes(id)) store.toggleProject(id);
+    } }];
+  }
+  $effect(() => {
+    const id = archiveProject;
+    if (id && !store.sessionsFor(id).some((session) => store.isChatArchived(session.id))) archiveProject = undefined;
+  });
   function showMoreChats(workspaceId: string, shown: number): void {
     chatLimits = { ...chatLimits, [workspaceId]: shown + CHATS_PER_PAGE };
   }
@@ -257,7 +429,11 @@
     clearTimeout(scrollTimer);
     scrollTimer = setTimeout(() => delete tree.dataset.scrolling, 700);
   }
-  $effect(() => () => clearTimeout(scrollTimer));
+  $effect(() => () => {
+    clearTimeout(scrollTimer);
+    clearTimeout(tooltipTimer);
+    clearTimeout(renameFocusTimer);
+  });
 </script>
 
 {#if projectDialog}
@@ -273,13 +449,6 @@
   {#await import('../marks/MarkPicker.svelte') then picker}
     {#key markTarget}
       <picker.default target={markTarget} onClose={() => (markTarget = undefined)} />
-    {/key}
-  {/await}
-{/if}
-{#if renaming}
-  {#await import('./SessionRenameDialog.svelte') then dialog}
-    {#key renaming}
-      <dialog.default sessionId={renaming.id} title={renaming.title} onClose={() => (renaming = undefined)} />
     {/key}
   {/await}
 {/if}
@@ -305,7 +474,7 @@
     {/if}
   </div>
 
-  <div class="tree" bind:this={treeElement} onscroll={markScrolling}>
+  <div class="tree" bind:this={treeElement} onscroll={() => { markScrolling(); stopChatTooltip(); }}>
     {#if store.catalogLoading}
       <div class="loading"><Skeleton lines={4} height="14px" /></div>
     {:else}
@@ -350,52 +519,168 @@
   {/if}
 </nav>
 
-{#snippet chat(session: WorkspaceSession, hidden: WorkspaceSession[])}
+{#if chatTooltip}
+  {@const tipSessionId = chatTooltip.sessionId}
+  {@const tipLeft = chatTooltip.left}
+  {@const tipTop = chatTooltip.top}
+  {@const tipClipped = chatTooltip.clipped}
+  {@const tipSession = store.catalog.sessions.find((item) => item.id === tipSessionId)}
+  {#if tipSession}
+    {@const tipWorktree = placements.get(tipSession.id)?.worktree}
+    {@const tipUpdated = updatedLabel(tipSession.updatedAt, $language, now)}
+    <div
+      class="chat-tooltip"
+      id="chat-tooltip"
+      role="tooltip"
+      style:left={`${tipLeft}px`}
+      style:top={`${tipTop}px`}
+    >
+      {#if tipClipped}<div class="chat-tooltip__title">{tipSession.title}</div>{/if}
+      {#if tipUpdated}
+        <div class="chat-tooltip__row">
+          <Clock3 size={12} aria-hidden="true" />
+          <time datetime={tipSession.updatedAt}>{tipUpdated}</time>
+        </div>
+      {/if}
+      <div class="chat-tooltip__row">
+        <HarnessMark kind={tipSession.harness} size={12} />
+        <span>{harnessMeta(tipSession.harness).label}</span>
+        {#if tipSession.model?.name}
+          <Sparkles size={12} aria-hidden="true" />
+          <span class="chat-tooltip__model">{tipSession.model.name}</span>
+        {/if}
+      </div>
+      {#if tipWorktree}
+        <div class="chat-tooltip__row">
+          <GitBranch size={12} aria-hidden="true" />
+          <span>{tipWorktree.branch}</span>
+        </div>
+      {/if}
+    </div>
+  {/if}
+{/if}
+
+{#snippet chat(session: WorkspaceSession, hidden: WorkspaceSession[], nested: boolean)}
   {@const status = sessionStatus(session) ?? hidden.map(sessionStatus).find((value) => value !== undefined)}
   {@const worktree = placements.get(session.id)?.worktree}
   {@const mark = marks.session(session.id)}
-  <button
-    type="button"
-    class="chat"
-    class:chat--current={store.selectedSessionId === session.id}
-    aria-current={store.selectedSessionId === session.id ? 'page' : undefined}
-    onclick={() => go(() => void store.openSession(session.id))}
-    title={worktree ? `${session.title} · ${worktree.branch}` : session.title}
-    draggable="true"
-    ondragstart={(event) => {
-      event.dataTransfer?.setData('application/x-piui-chat', session.id);
-      if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
-    }}
-  >
-    {#if worktree}
-      <span class="chat__worktree" class:chat__worktree--gone={worktree.state !== 'ready'}><GitBranch size={12} /></span>
+  {@const pinned = store.isChatPinned(session.id)}
+  {@const archived = store.isChatArchived(session.id)}
+  {@const child = nested || parentOf(session.id) !== undefined}
+  {@const canOrganize = !child && !session.runId}
+  {@const renamingThis = renamingId === session.id}
+  {#if renamingThis}
+    <div class="chat chat--renaming">
+      <input
+        bind:this={renameInput}
+        bind:value={renameDraft}
+        class="chat__rename-input"
+        aria-label={$t('Chat title')}
+        aria-invalid={renameError ? 'true' : undefined}
+        aria-describedby={renameError ? `chat-rename-error-${session.id}` : undefined}
+        maxlength="120"
+        disabled={renameBusy}
+        onkeydown={(event) => {
+          if (event.isComposing) return;
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.stopPropagation();
+            void saveRename(session);
+          } else if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            cancelRename(session.id, true);
+          }
+        }}
+        onblur={(event) => {
+          if (renameBusy) return;
+          const next = event.relatedTarget;
+          if (next instanceof Node && !(event.currentTarget.closest('li')?.contains(next))) cancelRename(session.id, false);
+        }}
+      />
+    </div>
+    {#if renameError}
+      <p class="chat__rename-error" id={`chat-rename-error-${session.id}`} role="alert">{$t(renameError)}</p>
     {/if}
-    {#if mark}<Mark {mark} size={13} />{/if}
-    <span class="chat__title">{session.title}</span>
-    {#if worktree}<span class="visually-hidden">{$t('in worktree {0}', [worktree.branch])}</span>{/if}
-    <span class="chat__end">
-      {#if status}
-        <StatusDot {status} label={status === 'waiting' ? $t('Needs your decision') : status === 'running' ? $t('Running') : $t('Failed')} />
-      {:else if attentionKind?.(session.id)}
-        <span class="chat__attention" role="img" aria-label={attentionLabel(attentionKind?.(session.id))}></span>
-      {:else}
-        <span class="chat__time">{relativeTime(session.updatedAt, $language, now)}</span>
-      {/if}
-    </span>
-  </button>
-  <div class="chat__menu">
-    <Menu align="end" items={chatItems(session)}>
-      {#snippet trigger(props)}
-        <button type="button" class="tiny-action" aria-label={$t('Options for {0}', [session.title])} {...props}><Ellipsis size={14} /></button>
+  {:else}
+    <ContextMenu items={chatItems(session, nested)}>
+      {#snippet target(menuProps)}
+        <button
+          {...withoutTabStop(menuProps)}
+          type="button"
+          class="chat"
+          class:chat--current={store.selectedSessionId === session.id}
+          data-chat-id={session.id}
+          aria-current={store.selectedSessionId === session.id ? 'page' : undefined}
+          aria-describedby={chatTooltip?.sessionId === session.id ? 'chat-tooltip' : undefined}
+          aria-keyshortcuts="Shift+F10"
+          draggable="true"
+          ondragstart={(event) => {
+            event.dataTransfer?.setData('application/x-piui-chat', session.id);
+            if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+          }}
+          onclick={() => {
+            stopChatTooltip();
+            go(() => void store.openSession(session.id));
+          }}
+          onkeydown={(event) => rowKeydown(event)}
+          onpointerenter={(event) => startChatTooltip(session, event)}
+          onpointerleave={() => stopChatTooltip(session.id)}
+          onpointerdowncapture={() => stopChatTooltip(session.id)}
+          oncontextmenucapture={() => stopChatTooltip(session.id)}
+          onfocus={(event) => startChatTooltip(session, event)}
+          onblur={() => stopChatTooltip(session.id)}
+        >
+          {#if worktree}
+            <span class="chat__worktree" class:chat__worktree--gone={worktree.state !== 'ready'}><GitBranch size={12} /></span>
+          {/if}
+          {#if mark}<Mark {mark} size={13} />{/if}
+          {#if pinned}<span class="chat__pin" aria-hidden="true"><Pin size={11} /></span>{/if}
+          <span class="chat__title">{session.title}</span>
+          {#if pinned}<span class="visually-hidden">{$t('Pinned')}</span>{/if}
+          {#if worktree}<span class="visually-hidden">{$t('in worktree {0}', [worktree.branch])}</span>{/if}
+          <span class="chat__end">
+            {#if status}
+              <StatusDot {status} label={status === 'waiting' ? $t('Needs your decision') : status === 'running' ? $t('Running') : $t('Failed')} />
+            {:else if attentionKind?.(session.id)}
+              <span class="chat__attention" role="img" aria-label={attentionLabel(attentionKind?.(session.id))}></span>
+            {/if}
+          </span>
+        </button>
       {/snippet}
-    </Menu>
-  </div>
+    </ContextMenu>
+    <div class="chat__actions">
+      <button
+        type="button"
+        class="tiny-action"
+        aria-label={pinned ? $t('Unpin chat') : $t('Pin chat')}
+        disabled={!canOrganize || archived}
+        onclick={() => {
+          stopChatTooltip();
+          store.toggleChatPin(session.id);
+        }}
+      >
+        {#if pinned}<PinOff size={13} />{:else}<Pin size={13} />{/if}
+      </button>
+      <button
+        type="button"
+        class="tiny-action"
+        aria-label={$t('Rename chat')}
+        onclick={() => void startRename(session)}
+      >
+        <Pencil size={13} />
+      </button>
+    </div>
+  {/if}
 {/snippet}
 
 {#snippet project(workspace: WorkspaceSummary, Icon: typeof Folder, name: string)}
   {@const collapsed = store.collapsedProjects.includes(workspace.id)}
   {@const sessions = store.sessionsFor(workspace.id)}
-  {@const page = chatPage(chatTree(sessions, parentOf), chatLimits[workspace.id] ?? CHATS_PER_PAGE, store.selectedSessionId)}
+  {@const groups = projectChats(chatTree(sessions, parentOf), store.pinnedChatIds, (id) => store.isChatArchived(id))}
+  {@const archived = archiveProject === workspace.id && groups.archived.length > 0}
+  {@const limitKey = archived ? `archive:${workspace.id}` : workspace.id}
+  {@const page = chatPage(archived ? groups.archived : groups.active, chatLimits[limitKey] ?? CHATS_PER_PAGE, store.selectedSessionId, archived ? 0 : groups.pinnedCount)}
   {@const projectMark = marks.project(workspace.id)}
   <div class="project" role="listitem">
     <div class="project__row" class:project__row--current={workspace.id === store.selectedWorkspaceId}>
@@ -426,6 +711,7 @@
               ...boardItems(workspace),
               { label: $t('Pipelines'), icon: Workflow, onSelect: () => go(() => { store.selectWorkspace(workspace.id); store.navigate({ name: 'pipelines', section: 'systems' }); }) },
               historyItem(workspace),
+              ...archiveMenu(workspace.id, groups.archived.length),
               ...manageItems(workspace),
             ]}
           >
@@ -438,6 +724,7 @@
             ...(!workspace.personal && workspace.trust === 'trusted' && hostSupports('board_command_v1', 'teammates_command_v1') ? boardItems(workspace) : []),
             ...(!workspace.personal && pipelineSectionAvailable('systems') ? [{ label: $t('Pipelines'), icon: Workflow, onSelect: () => go(() => { store.selectWorkspace(workspace.id); store.navigate({ name: 'pipelines', section: 'systems' }); }) }] : []),
             historyItem(workspace),
+            ...archiveMenu(workspace.id, groups.archived.length),
           ]}>
             {#snippet trigger(props)}
               <button type="button" class="tiny-action" aria-label={$t('Options for {0}', [name])} {...props}><Ellipsis size={14} /></button>
@@ -466,10 +753,15 @@
     </div>
     {#if !collapsed}
       <ul class="chats">
+        {#if archived}
+          <li><button type="button" class="chats__more archive-back" onclick={() => (archiveProject = undefined)}>
+            <ArrowLeft size={13} />{$t('Back to chats')}
+          </button></li>
+        {/if}
         {#each page.visible as item (item.session.id)}
           {@const open = item.children.length > 0 && expandedLeads.includes(item.session.id)}
           <li>
-            {@render chat(item.session, item.children.length > 0 && !open ? item.children : [])}
+            {@render chat(item.session, item.children.length > 0 && !open ? item.children : [], false)}
             {#if item.children.length > 0}
               <button
                 type="button"
@@ -487,18 +779,18 @@
             {#if open}
               <ul class="chats chats--nested">
                 {#each item.children as child (child.id)}
-                  <li>{@render chat(child, [])}</li>
+                  <li>{@render chat(child, [], true)}</li>
                 {/each}
               </ul>
             {/if}
           </li>
         {/each}
-        {#if sessions.length === 0}
+        {#if page.visible.length === 0}
           <li class="chats__empty">{$t('No chats yet')}</li>
         {/if}
         {#if page.hasMore}
           <li>
-            <button type="button" class="chats__more" onclick={() => showMoreChats(workspace.id, page.visible.length)}>
+            <button type="button" class="chats__more" onclick={() => showMoreChats(limitKey, page.visible.length)}>
               {$t('Show more')}
             </button>
           </li>
@@ -776,6 +1068,9 @@
     background: var(--piui-selected);
     color: var(--piui-text);
   }
+  .chat:focus-visible {
+    outline-offset: -2px;
+  }
   .chat__title {
     flex: 1;
     min-width: 0;
@@ -783,29 +1078,68 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .chat__pin {
+    display: inline-flex;
+    flex: none;
+    color: var(--piui-accent);
+  }
   .chat__end {
     display: inline-flex;
     align-items: center;
     flex: none;
   }
-  .chat__menu {
+  .chat__actions {
     position: absolute;
     top: 3px;
     right: 4px;
+    display: flex;
+    gap: 1px;
+    border-radius: var(--piui-radius-xs);
+    pointer-events: none;
     opacity: 0;
+    transition: opacity var(--piui-duration-fast) var(--piui-ease-out);
   }
-  .chats > li:has(> .chat__toggle) > .chat__menu {
+  .chat__end:empty {
+    display: none;
+  }
+  .chats > li:has(> .chat__toggle) > .chat__actions {
     right: 32px;
   }
-  .chats > li:hover:not(:has(> .chats:hover)) > .chat__menu,
-  .chats > li:focus-within:not(:has(> .chats:focus-within)) > .chat__menu,
-  .chat__menu:has([aria-expanded='true']) {
+  .chats > li:hover:not(:has(> .chats:hover)) > .chat__actions,
+  .chats > li:focus-within:not(:has(> .chats:focus-within)) > .chat__actions {
     opacity: 1;
+    pointer-events: auto;
   }
-  .chats > li:hover:not(:has(> .chats:hover)) > .chat > .chat__end,
-  .chats > li:focus-within:not(:has(> .chats:focus-within)) > .chat > .chat__end,
-  .chats > li:has(> .chat__menu [aria-expanded='true']) > .chat > .chat__end {
-    opacity: 0;
+  .chats > li:hover:not(:has(> .chats:hover)),
+  .chats > li:focus-within:not(:has(> .chats:focus-within)) {
+    --row-actions: 48px;
+  }
+  .chats > li > button.chat {
+    padding-right: calc(var(--piui-space-2) + var(--row-actions));
+  }
+  .chat--renaming {
+    padding: 0 4px;
+  }
+  .chats > li:has(> .chat__toggle) > .chat--renaming {
+    padding-right: 52px;
+  }
+  .chat__rename-input {
+    width: 100%;
+    height: 24px;
+    padding: 0 var(--piui-space-1);
+    border: 1px solid var(--piui-focus);
+    border-radius: var(--piui-radius-xs);
+    background: var(--piui-bg-raised);
+    color: var(--piui-text);
+    font: inherit;
+    outline: none;
+  }
+  .chat__rename-error {
+    margin: 2px 0;
+    padding: 0 var(--piui-space-2);
+    color: var(--piui-danger);
+    font-size: var(--piui-text-xs);
+    line-height: var(--piui-leading-tight);
   }
   .chat__attention {
     width: 7px;
@@ -813,11 +1147,6 @@
     border-radius: 50%;
     background: var(--piui-accent);
     flex: none;
-  }
-  .chat__time {
-    flex: none;
-    color: var(--piui-text-faint);
-    font-size: var(--piui-text-xs);
   }
   .chat__worktree {
     display: inline-flex;
@@ -828,10 +1157,11 @@
     color: var(--piui-text-faint);
   }
   .chats > li {
+    --row-actions: 0px;
     position: relative;
   }
-  .chats > li:has(> .chat__toggle) > .chat {
-    padding-right: 52px;
+  .chats > li:has(> .chat__toggle) > button.chat {
+    padding-right: calc(44px + var(--row-actions));
   }
   .chat__toggle {
     position: absolute;
@@ -879,8 +1209,56 @@
     font-size: var(--piui-text-sm);
     text-align: left;
   }
+  .chats__more.archive-back {
+    display: flex;
+    align-items: center;
+    gap: var(--piui-space-1);
+  }
   .chats__more:hover {
     background: var(--piui-hover);
+    color: var(--piui-text);
+  }
+  .chat-tooltip {
+    position: fixed;
+    z-index: var(--piui-z-tooltip);
+    display: grid;
+    gap: 4px;
+    max-width: min(340px, 100vw - 16px);
+    padding: 8px 10px;
+    border: 1px solid var(--piui-border);
+    border-radius: var(--piui-radius-md);
+    background: var(--piui-surface-3);
+    color: var(--piui-text);
+    box-shadow: var(--piui-shadow-2);
+    font-size: var(--piui-text-sm);
+    line-height: var(--piui-leading-tight);
+    transform: translateY(-50%);
+    pointer-events: none;
+    animation: piui-fade-in var(--piui-duration-fast) var(--piui-ease-out);
+  }
+  .chat-tooltip__title {
+    color: var(--piui-text);
+    font-weight: var(--piui-weight-medium);
+    overflow-wrap: anywhere;
+  }
+  .chat-tooltip__row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    color: var(--piui-text-muted);
+  }
+  .chat-tooltip__row :global(svg) {
+    flex: none;
+  }
+  .chat-tooltip__row span,
+  .chat-tooltip__row time {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .chat-tooltip__model {
     color: var(--piui-text);
   }
   .hint {

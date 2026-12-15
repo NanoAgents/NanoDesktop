@@ -47,7 +47,7 @@
     size="sm"
     onOpenChange={onDeleteOpenChange}
   >
-    <p class="dialog-text">{$t('The chat is removed from Nano Desktop. The harness keeps its own history.')}</p>
+    <p class="dialog-text">{$t('Nano Desktop will remove the chat from the list and delete its local draft. The harness keeps its own history.')}</p>
     {#if deleteHasWorktree}
       <p class="dialog-text">{$t('Its worktree and branch stay on disk.')}</p>
     {/if}

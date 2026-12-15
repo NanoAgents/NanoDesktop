@@ -9,11 +9,13 @@ test('use the keyboard to opt in, pair and move a Nano chat with approved files'
   await signIn.focus();
   await page.keyboard.press('Enter');
   await expect(lab.main.getByText('Synthetic Person', { exact: true })).toBeVisible();
-  await lab.chat('Route host calls through one transport').click();
+  const title = 'Route host calls through one transport';
+  await lab.showMoreChats('piui');
+  await lab.chat(title).click();
 
-  const options = lab.sidebar.getByRole('button', { name: 'Options for Route host calls through one transport', exact: true });
-  await options.focus();
-  await page.keyboard.press('Enter');
+  const row = lab.chat(title);
+  await row.focus();
+  await page.keyboard.press('Shift+F10');
   const moveAction = page.getByRole('menuitem', { name: 'Move work to another device…' });
   await moveAction.focus();
   await page.keyboard.press('Enter');
@@ -42,8 +44,8 @@ test('use the keyboard to opt in, pair and move a Nano chat with approved files'
   await expect(lab.main.getByText(paused, { exact: true })).toBeVisible();
   await expect(lab.main.getByRole('textbox', { name: 'Message' })).toHaveCount(0);
   await expect(lab.main.getByRole('button', { name: 'Resume', exact: true })).toHaveCount(0);
-  await options.focus();
-  await page.keyboard.press('Enter');
+  await row.focus();
+  await page.keyboard.press('Shift+F10');
   await moveAction.focus();
   await page.keyboard.press('Enter');
   await expect(dialog.getByRole('status')).toHaveText(paused);
@@ -84,11 +86,14 @@ test('receive work by keyboard and explicitly trust the exact received folder', 
 test('hand off a Codex conversation and wait for destination activation', async ({ lab, page }) => {
   await lab.open('demo', '&nano=signed-in&execution=on');
   const title = 'Investigate crash on startup';
+  await lab.showMoreChats('piui');
   await lab.chat(title).click();
-  await lab.sidebar.getByRole('button', { name: `Options for ${title}` }).focus();
-  await page.keyboard.press('Enter');
-  await page.getByRole('menuitem', { name: 'Move work to another device…' }).focus();
-  await page.keyboard.press('Enter');
+  const row = lab.chat(title);
+  await row.focus();
+  await page.keyboard.press('Shift+F10');
+  const moveAction = page.getByRole('menuitem', { name: 'Move work to another device…' });
+  await expect(moveAction).toBeEnabled();
+  await moveAction.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Move work' });
   const destination = dialog.getByRole('radio', { name: /Desktop PC/ });
   await destination.focus();
@@ -119,7 +124,8 @@ test('hide connected work when the server capability is unavailable', async ({ l
   await lab.main.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(lab.main.getByText('Synthetic Person', { exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Receive work…' })).toHaveCount(0);
-  await lab.sidebar.getByRole('button', { name: 'Options for Route host calls through one transport', exact: true }).click();
+  await lab.showMoreChats('piui');
+  await lab.chat('Route host calls through one transport').click({ button: 'right' });
   await expect(page.getByRole('menuitem', { name: 'Move work to another device…' })).toHaveCount(0);
 });
 
@@ -142,8 +148,10 @@ test('open a Nano Web offer and send a chat with a selected attachment by keyboa
   await press(page.getByRole('button', { name: 'Sign in for connected work' }));
   await expect(page.getByText('Synthetic Person', { exact: true }).first()).toBeVisible();
   const title = 'Route host calls through one transport';
+  await lab.showMoreChats('piui');
   await press(lab.chat(title));
-  await press(lab.sidebar.getByRole('button', { name: `Options for ${title}`, exact: true }));
+  await lab.chat(title).focus();
+  await page.keyboard.press('Shift+F10');
   await press(page.getByRole('menuitem', { name: 'Move work to another device…' }));
   const move = page.getByRole('dialog', { name: 'Move work', exact: true });
   await press(move.getByRole('button', { name: 'Continue in Nano Web', exact: true }));

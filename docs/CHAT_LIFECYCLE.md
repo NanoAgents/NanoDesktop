@@ -46,6 +46,19 @@ Codex `account/rateLimits/updated` notifications are account metadata, not
 transcript entries. They never create compatibility-view blocks. Actual turn
 errors (including quota failures) and unknown conversation events remain visible.
 
+The sidebar shows five top-level chats per project, with five more per click.
+Pinned chats stay first in pin order and count towards the five; all pins remain
+visible even when there are more than five. Linked children stay with their root.
+Hover or keyboard focus reveals pin and rename actions. The tooltip shows the
+full title only when clipped, plus update time, harness, model and branch when
+available. Right-click or Shift+F10 opens the chat menu.
+
+Pinning and archiving are local presentation preferences, not changes to native
+history. Archiving unpins a chat and hides its group from the ordinary sidebar.
+Project menu → Archived chats lists those groups for opening, restoring or
+removing. Archiving does not stop a process, erase a transcript or hide it from
+search, history or other devices.
+
 **Session details → Delete chat** opens a keyboard-accessible confirmation.
 Deletion removes the PiUI catalog entry and local UI draft; harness-owned history
 is retained, as the confirmation states. The additive `workspace_lifecycle_v13`

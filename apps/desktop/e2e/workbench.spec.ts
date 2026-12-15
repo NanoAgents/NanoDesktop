@@ -15,6 +15,14 @@ async function openChats(lab: Lab, titles: string[]): Promise<void> {
   }
 }
 
+async function tooltipText(lab: Lab, target: Locator): Promise<string> {
+  await lab.page.mouse.move(0, 0);
+  await target.hover();
+  const tooltip = lab.page.getByRole('tooltip');
+  await expect(tooltip).toBeVisible();
+  return tooltip.innerText();
+}
+
 const tab = (lab: Lab, title: string) => lab.page.getByRole('tab', { name: title });
 const pane = (lab: Lab, title: string) => lab.page.getByRole('region', { name: title });
 
@@ -141,12 +149,14 @@ test.describe('chat tabs', () => {
     await lab.open();
     const older = lab.chat(LIFETIMES);
     const newer = lab.chat(CACHE);
-    const time = await older.locator('.chat__time').innerText();
+    await expect(older.locator('.chat__time')).toHaveCount(0);
+    const time = await tooltipText(lab, older);
+    expect(time).toMatch(/\S/);
     expect((await box(newer)).y).toBeLessThan((await box(older)).y);
 
     await openChats(lab, [LIFETIMES]);
     await expect(pane(lab, LIFETIMES).getByRole('region', { name: 'Conversation messages' })).toBeVisible();
-    await expect(older.locator('.chat__time')).toHaveText(time);
+    expect(await tooltipText(lab, older)).toBe(time);
     expect((await box(newer)).y).toBeLessThan((await box(older)).y);
   });
 
@@ -285,6 +295,7 @@ test.describe('split panes', () => {
 
   test('a fifth chat is refused with a message', async ({ lab, page }) => {
     await lab.open();
+    await lab.showMoreChats('piui');
     // The last chat opened is in the single pane; three more join it, and the first one has no room.
     await openChats(lab, [LISBON, CACHE, LIFETIMES, TRANSPORT, CRASH]);
     await openFromTab(lab, CACHE, 'Open to the right');
@@ -296,7 +307,7 @@ test.describe('split panes', () => {
     await tab(lab, LISBON).click({ button: 'right' });
     await expect(page.getByRole('menuitem', { name: 'Open to the right' })).toBeDisabled();
     await page.keyboard.press('Escape');
-    await lab.sidebar.getByRole('button', { name: `Options for ${LISBON}` }).click();
+    await lab.chat(LISBON).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Open to the side' }).click();
     await expect(lab.toast('Four chats are on screen. Close one first.')).toBeVisible();
     await expect(lab.page.getByRole('button', { name: 'Close pane' })).toHaveCount(4);

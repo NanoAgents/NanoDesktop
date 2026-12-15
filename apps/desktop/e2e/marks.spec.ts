@@ -5,19 +5,28 @@ const CHAT = 'Plan a weekend in Lisbon';
 test.describe('chat menu and marks in the sidebar', () => {
   test('a chat is renamed from its sidebar menu', async ({ lab, page }) => {
     await lab.open();
-    await lab.sidebar.getByRole('button', { name: `Options for ${CHAT}` }).click();
+    await lab.chat(CHAT).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Rename…' }).click();
-    const dialog = page.getByRole('dialog', { name: 'Rename chat' });
-    await dialog.getByRole('textbox', { name: 'Chat title' }).fill('Lisbon in three days');
-    await dialog.getByRole('button', { name: 'Save name' }).click();
-    await expect(dialog).toBeHidden();
+    const cancelled = lab.sidebar.getByRole('textbox');
+    await cancelled.fill('Lisbon in three days');
+    await page.keyboard.press('Escape');
+    await expect(cancelled).toBeHidden();
+    await expect(lab.chat(CHAT)).toBeVisible();
+    await expect(lab.chat('Lisbon in three days')).toHaveCount(0);
+
+    await lab.chat(CHAT).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Rename…' }).click();
+    const input = lab.sidebar.getByRole('textbox');
+    await input.fill('Lisbon in three days');
+    await page.keyboard.press('Enter');
+    await expect(input).toBeHidden();
     await expect(lab.chat('Lisbon in three days')).toBeVisible();
     await expect(lab.chat(CHAT)).toHaveCount(0);
   });
 
   test('deleting from the sidebar menu asks for confirmation first', async ({ lab, page }) => {
     await lab.open();
-    await lab.sidebar.getByRole('button', { name: `Options for ${CHAT}` }).click();
+    await lab.chat(CHAT).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Delete chat…' }).click();
     const confirm = page.getByRole('dialog', { name: 'Delete chat?' });
     await expect(confirm).toBeVisible();
@@ -26,17 +35,16 @@ test.describe('chat menu and marks in the sidebar', () => {
     await expect(lab.chat(CHAT)).toBeVisible();
   });
 
-  test('the menu trigger is reachable by keyboard and visible on focus', async ({ lab, page }) => {
+  test('the chat menu is reachable by keyboard from the focused chat', async ({ lab, page }) => {
     await lab.open();
-    await lab.chat(CHAT).focus();
-    await page.keyboard.press('Tab');
-    const trigger = lab.sidebar.getByRole('button', { name: `Options for ${CHAT}` });
-    await expect(trigger).toBeFocused();
-    await expect(trigger).toHaveCSS('opacity', '1');
-    await page.keyboard.press('Enter');
+    await expect(lab.sidebar.getByRole('button', { name: `Options for ${CHAT}` })).toHaveCount(0);
+    const row = lab.chat(CHAT);
+    await row.focus();
+    await expect(row).toBeFocused();
+    await page.keyboard.press('Shift+F10');
     await expect(page.getByRole('menuitem', { name: 'Mark…' })).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(trigger).toBeFocused();
+    await expect(row).toBeFocused();
   });
 
   test('a shape on a chat and an emoji on a project survive a reload', async ({ lab, page }) => {
@@ -44,7 +52,7 @@ test.describe('chat menu and marks in the sidebar', () => {
     const project = lab.sidebar.getByRole('button', { name: 'piui', exact: true });
 
     // A color alone only waits for a shape; the shape applies it and closes the dialog.
-    await lab.sidebar.getByRole('button', { name: `Options for ${CHAT}` }).click();
+    await lab.chat(CHAT).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Mark…' }).click();
     const picker = page.getByRole('dialog', { name: 'Mark' });
     await picker.getByRole('radio', { name: 'Green' }).click();
@@ -78,7 +86,7 @@ test.describe('chat menu and marks in the sidebar', () => {
 
   test('the picker is operated by keyboard: arrows move, Space chooses', async ({ lab, page }) => {
     await lab.open();
-    await lab.sidebar.getByRole('button', { name: `Options for ${CHAT}` }).click();
+    await lab.chat(CHAT).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Mark…' }).click();
     const picker = page.getByRole('dialog', { name: 'Mark' });
     await picker.getByRole('radio', { name: 'Blue' }).focus();
