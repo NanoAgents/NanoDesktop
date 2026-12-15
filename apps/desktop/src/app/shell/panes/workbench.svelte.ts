@@ -15,6 +15,7 @@ function browserStorage(): StorageLike | undefined {
 
 interface Persisted {
   tabs: string[];
+  pinnedCount: number;
   layout: PaneNode | undefined;
   activePaneId: string;
 }
@@ -29,12 +30,14 @@ function parsePersisted(raw: string | null): Persisted | undefined {
     return undefined;
   }
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
-  const { tabs, layout, activePaneId } = value as Record<string, unknown>;
+  const { tabs, pinnedCount = 0, layout, activePaneId } = value as Record<string, unknown>;
   if (!Array.isArray(tabs) || !tabs.every((id) => typeof id === 'string' && id !== '')) return undefined;
   if (typeof activePaneId !== 'string') return undefined;
   const parsed = layout === null || layout === undefined ? undefined : parseLayout(layout);
   if (layout !== null && layout !== undefined && !parsed) return undefined;
-  return { tabs: [...new Set(tabs as string[])].slice(-MAX_TABS), layout: parsed, activePaneId };
+  const unique = [...new Set(tabs as string[])];
+  if (typeof pinnedCount !== 'number' || !Number.isInteger(pinnedCount) || pinnedCount < 0 || pinnedCount > Math.min(unique.length, MAX_TABS)) return undefined;
+  return { tabs: unique, pinnedCount, layout: parsed, activePaneId };
 }
 
 /**
@@ -44,6 +47,7 @@ function parsePersisted(raw: string | null): Persisted | undefined {
 export class Workbench {
   /** Open chats, in strip order. */
   tabs = $state.raw<readonly string[]>([]);
+  pinnedCount = $state(0);
   layout = $state.raw<PaneNode | undefined>(undefined);
   activePaneId = $state('');
   private storage: StorageLike | undefined;
@@ -62,7 +66,9 @@ export class Workbench {
     // Every chat in a pane has its tab.
     const tabs = [...stored.tabs];
     for (const leaf of panes(stored.layout)) if (!tabs.includes(leaf.sessionId)) tabs.push(leaf.sessionId);
+    this.pinnedCount = stored.pinnedCount;
     this.tabs = tabs;
+    this.trimTabs();
     this.settle();
   }
 
@@ -168,6 +174,7 @@ export class Workbench {
     const onScreen = new Set(this.shown);
     const candidates = [...this.tabs.slice(index + 1), ...this.tabs.slice(0, Math.max(index, 0)).reverse()];
     const replacement = candidates.find((id) => id !== sessionId && !onScreen.has(id));
+    if (index >= 0 && index < this.pinnedCount) this.pinnedCount -= 1;
     if (index >= 0) this.tabs = this.tabs.filter((id) => id !== sessionId);
     if (pane && this.layout) {
       if (replacement) this.layout = withSession(this.layout, pane.id, replacement);
@@ -186,10 +193,28 @@ export class Workbench {
     return this.activeSessionId;
   }
 
-  /** Keeps chats that are on screen. */
+  isPinned(sessionId: string): boolean {
+    const index = this.tabs.indexOf(sessionId);
+    return index >= 0 && index < this.pinnedCount;
+  }
+
+  /** Pins form a prefix. Both actions move the tab to the group boundary. */
+  togglePin(sessionId: string): void {
+    const index = this.tabs.indexOf(sessionId);
+    if (index < 0) return;
+    const pinned = index < this.pinnedCount;
+    if (!pinned && this.pinnedCount >= MAX_TABS) return;
+    const tabs = this.tabs.filter((id) => id !== sessionId);
+    tabs.splice(this.pinnedCount - (pinned ? 1 : 0), 0, sessionId);
+    this.pinnedCount += pinned ? -1 : 1;
+    this.tabs = tabs;
+    this.save();
+  }
+
+  /** Keeps pinned chats and chats that are on screen. */
   closeOthers(sessionId: string): void {
     const onScreen = new Set(this.shown);
-    this.tabs = this.tabs.filter((id) => id === sessionId || onScreen.has(id));
+    this.tabs = this.tabs.filter((id, index) => index < this.pinnedCount || id === sessionId || onScreen.has(id));
     this.save();
   }
 
@@ -197,7 +222,8 @@ export class Workbench {
     const from = this.tabs.indexOf(sessionId);
     if (from < 0) return;
     const rest = this.tabs.filter((id) => id !== sessionId);
-    const to = Math.min(Math.max(Math.trunc(toIndex), 0), rest.length);
+    const pinned = from < this.pinnedCount;
+    const to = Math.min(Math.max(Math.trunc(toIndex), pinned ? 0 : this.pinnedCount), pinned ? this.pinnedCount - 1 : rest.length);
     if (to === from) return;
     rest.splice(to, 0, sessionId);
     this.tabs = rest;
@@ -221,22 +247,31 @@ export class Workbench {
       if (!exists(leaf.sessionId) && layout) layout = closePane(layout, leaf.id);
     }
     if (!tabsChanged && layout === this.layout) return;
-    if (tabsChanged) this.tabs = tabs;
+    if (tabsChanged) {
+      this.pinnedCount = tabs.filter((id) => this.isPinned(id)).length;
+      this.tabs = tabs;
+    }
     if (layout !== this.layout) this.layout = layout;
     this.settle();
     this.save();
   }
 
-  /** The tab of a chat that is added: a 13th drops the oldest tab that is not on screen. */
   private addTab(sessionId: string): void {
     if (this.tabs.includes(sessionId)) return;
-    let tabs = [...this.tabs, sessionId];
-    if (tabs.length > MAX_TABS) {
-      const onScreen = new Set(this.shown);
-      const drop = tabs.find((id) => id !== sessionId && !onScreen.has(id));
-      if (drop) tabs = tabs.filter((id) => id !== drop);
-    }
-    this.tabs = tabs;
+    this.tabs = [...this.tabs, sessionId];
+    this.trimTabs(sessionId);
+  }
+
+  /** Prefer evicting background tabs before a pane changes; retry afterwards if all were protected. */
+  private trimTabs(opening?: string): void {
+    let excess = this.tabs.length - MAX_TABS;
+    if (excess <= 0) return;
+    const onScreen = new Set(this.shown);
+    this.tabs = this.tabs.filter((id, index) => {
+      if (excess <= 0 || index < this.pinnedCount || id === opening || onScreen.has(id)) return true;
+      excess -= 1;
+      return false;
+    });
   }
 
   /** The active pane always exists while there is a layout. */
@@ -250,8 +285,9 @@ export class Workbench {
   }
 
   private save(): void {
+    this.trimTabs();
     try {
-      this.storage?.setItem(WORKBENCH_STORAGE_KEY, JSON.stringify({ tabs: this.tabs, layout: this.layout ?? null, activePaneId: this.activePaneId }));
+      this.storage?.setItem(WORKBENCH_STORAGE_KEY, JSON.stringify({ tabs: this.tabs, pinnedCount: this.pinnedCount, layout: this.layout ?? null, activePaneId: this.activePaneId }));
     } catch {
       // UI metadata is optional; chats stay host-owned.
     }

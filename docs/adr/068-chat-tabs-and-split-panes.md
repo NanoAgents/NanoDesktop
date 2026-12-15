@@ -42,13 +42,18 @@ host call, no contract, no native history format changes.
 
 ### Limits
 
-- At most **4 panes** and **12 tabs**. A 13th tab drops the oldest tab that is
-  not on screen. A fifth pane is refused (a menu entry is disabled, the
+- Pin or unpin a tab from its context menu. Pinned tabs stay first, reorder
+  within their group, and show a pin instead of a close button. Explicit close
+  removes the pin; Close other tabs and automatic eviction keep pinned tabs.
+- At most **4 panes** and normally **12 tabs** (up to 12 pins). A 13th tab drops
+  the oldest unpinned background tab. Only pins and visible panes can exceed
+  the limit. A fifth pane is refused (a menu entry is disabled, the
   sidebar action explains in a message).
 
 ### Persistence
 
-- `piui.shell.workbench.v1`: `{ tabs, layout, activePaneId }`, written on every
+- `piui.shell.workbench.v1`: `{ tabs, pinnedCount, layout, activePaneId }` (the first
+  `pinnedCount` tabs are pinned; missing means zero), written on every
   change and read once. The layout is validated strictly (shape, at most four
   panes, unique pane and chat ids, finite ratio, clamped). A broken value is
   ignored as a whole; nothing is repaired halfway.
@@ -124,7 +129,7 @@ as seen.
   focuses or moves its pane.
 - Panes for **non-chat views** (settings, pipelines, inbox). They are routes,
   not chats, and keep the whole area.
-- Tab groups, pinning, tabs across windows and arbitrary-depth layouts beyond
+- Tab groups, tabs across windows and arbitrary-depth layouts beyond
   four panes.
 
 ## Consequences

@@ -4,6 +4,8 @@ export const workbenchRu: Readonly<Record<string, string>> = {
   'Another chat action is still in progress. Try again in a moment.': 'Другое действие с чатом ещё выполняется. Повторите через мгновение.',
   'Close tab': 'Закрыть вкладку',
   'Close tab {0}': 'Закрыть вкладку {0}',
+  'Pin tab': 'Закрепить вкладку',
+  'Unpin tab': 'Открепить вкладку',
   'Close other tabs': 'Закрыть остальные вкладки',
   'Open to the right': 'Открыть справа',
   'Open below': 'Открыть снизу',

@@ -2,6 +2,8 @@
   import { tick, untrack } from 'svelte';
   import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
   import Columns2 from '@lucide/svelte/icons/columns-2';
+  import Pin from '@lucide/svelte/icons/pin';
+  import PinOff from '@lucide/svelte/icons/pin-off';
   import Plus from '@lucide/svelte/icons/plus';
   import Rows2 from '@lucide/svelte/icons/rows-2';
   import X from '@lucide/svelte/icons/x';
@@ -15,7 +17,7 @@
   import HarnessMark from '../HarnessMark.svelte';
   import { CHAT_DRAG_TYPE } from './dragType';
   import { panes, type PaneEdge } from './paneLayout';
-  import { workbench } from './workbench.svelte';
+  import { MAX_TABS, workbench } from './workbench.svelte';
 
   const store = useWorkspace();
   let strip = $state<HTMLElement | null>(null);
@@ -80,6 +82,7 @@
     // A chat cannot sit beside itself, and a fifth chat has no room.
     // A narrow window shows the selected chat only, so it has no panes to open.
     const narrow = window.matchMedia('(max-width: 760px)').matches;
+    const pinned = workbench.isPinned(id);
     const unavailable = workbench.activeSessionId === id || (workbench.full && !onScreen.has(id)) || narrow;
     return [
       { label: $t('Open to the right'), icon: Columns2, disabled: unavailable, onSelect: () => openBeside(id, 'right') },
@@ -90,8 +93,15 @@
         },
       }] : []),
       { type: 'separator' },
+      {
+        label: pinned ? $t('Unpin tab') : $t('Pin tab'),
+        icon: pinned ? PinOff : Pin,
+        disabled: !pinned && workbench.pinnedCount >= MAX_TABS,
+        onSelect: () => workbench.togglePin(id),
+      },
+      { type: 'separator' },
       { label: $t('Close tab'), icon: X, onSelect: () => closeTab(id) },
-      { label: $t('Close other tabs'), disabled: tabs.length < 2, onSelect: () => workbench.closeOthers(id) },
+      { label: $t('Close other tabs'), disabled: !tabs.some((tab) => tab !== id && !onScreen.has(tab) && !workbench.isPinned(tab)), onSelect: () => workbench.closeOthers(id) },
     ];
   }
 
@@ -204,6 +214,7 @@
         {@const session = sessions.get(id)}
         {#if session}
           {@const isSelected = id === selected}
+          {@const pinned = workbench.isPinned(id)}
           {@const mark = marks.session(id)}
           {@const kind = attention.kind(id)}
           <ContextMenu items={menuItems(id)}>
@@ -257,10 +268,16 @@
                   {:else if kind}
                     <span class="tab__attention" role="img" aria-label={attentionLabel(kind)}></span>
                   {/if}
+                  {#if pinned}
+                    <span class="tab__pin" aria-hidden="true"><Pin size={12} /></span>
+                    <span class="visually-hidden">{$t('Pinned')}</span>
+                  {/if}
                 </button>
-                <button type="button" class="tab__close" tabindex="-1" aria-hidden="true" aria-label={$t('Close tab {0}', [session.title])} onclick={() => closeTab(id)}>
-                  <X size={12} />
-                </button>
+                {#if !pinned}
+                  <button type="button" class="tab__close" tabindex="-1" aria-hidden="true" aria-label={$t('Close tab {0}', [session.title])} onclick={() => closeTab(id)}>
+                    <X size={12} />
+                  </button>
+                {/if}
               </div>
             {/snippet}
           </ContextMenu>
@@ -364,6 +381,7 @@
     background: var(--piui-accent);
     flex: none;
   }
+  .tab__pin,
   .tab__close {
     position: absolute;
     top: 50%;
@@ -378,8 +396,10 @@
     border-radius: var(--piui-radius-xs);
     background: transparent;
     color: var(--piui-text-muted);
-    opacity: 0;
     transform: translateY(-50%);
+  }
+  .tab__close {
+    opacity: 0;
   }
   .tab:hover .tab__close,
   .tab:focus-within .tab__close,

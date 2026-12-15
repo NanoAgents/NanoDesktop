@@ -40,6 +40,24 @@ async function openFromTab(lab: Lab, title: string, item: 'Open to the right' | 
 }
 
 test.describe('chat tabs', () => {
+  test('pinning a tab keeps it first and protects it from Close other tabs', async ({ lab, page }) => {
+    await lab.open();
+    await openChats(lab, [LISBON, CACHE, LIFETIMES]);
+    const cache = tab(lab, CACHE);
+    await cache.click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Pin tab', exact: true }).click();
+    await expect(cache).toHaveAccessibleName(/Pinned/);
+    await expect(page.getByRole('tablist', { name: 'Open chats' }).getByRole('tab').first()).toHaveAttribute('title', CACHE);
+    await tab(lab, LIFETIMES).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Close other tabs' }).click();
+    await expect(tab(lab, LISBON)).toHaveCount(0);
+    await cache.focus();
+    await page.keyboard.press('Shift+F10');
+    await page.getByRole('menuitem', { name: 'Unpin tab' }).focus();
+    await page.keyboard.press('Enter');
+    await expect(cache).toHaveAccessibleName(CACHE);
+  });
+
   test('a failed Pi chat can open an empty Nano draft in the same project', async ({ lab, page }) => {
     await lab.open('demo', '&nano=signed-in');
     await openChats(lab, [LISBON]);

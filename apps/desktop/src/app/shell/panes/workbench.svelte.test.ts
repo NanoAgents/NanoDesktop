@@ -240,6 +240,56 @@ describe('closeOthers', () => {
   });
 });
 
+describe('pinned tabs', () => {
+  it('keeps pins first across reordering, closing others and reload without selecting them', () => {
+    const storage = memoryStorage();
+    const bench = make(storage);
+    for (const id of ['A', 'B', 'C', 'D']) bench.show(id);
+    bench.togglePin('C');
+    bench.togglePin('B');
+    bench.moveTab('A', 0);
+    bench.moveTab('C', 99);
+    expect(bench.tabs).toEqual(['B', 'C', 'A', 'D']);
+    bench.closeOthers('D');
+    const restored = make(storage);
+    expect(restored.tabs).toEqual(['B', 'C', 'D']);
+    expect(restored.activeSessionId).toBe('D');
+    restored.togglePin('B');
+    restored.closeOthers('D');
+    expect(restored.tabs).toEqual(['C', 'D']);
+  });
+
+  it('does not transfer a removed pin to another chat', () => {
+    const bench = withChats('A', 'B', 'C');
+    bench.togglePin('missing');
+    bench.togglePin('A');
+    bench.togglePin('B');
+    bench.prune((id) => id !== 'A');
+    expect(bench.isPinned('B')).toBe(true);
+    expect(bench.isPinned('C')).toBe(false);
+    bench.closeTab('B');
+    expect(bench.pinnedCount).toBe(0);
+  });
+
+  it('keeps a full strip of pins and still opens new chats', () => {
+    const storage = memoryStorage();
+    const bench = make(storage);
+    for (let i = 0; i < MAX_TABS; i++) {
+      bench.show(`chat${i}`);
+      bench.togglePin(`chat${i}`);
+    }
+    bench.show('next');
+    bench.togglePin('next');
+    bench.show('last');
+    const restored = make(storage);
+    expect(restored.pinnedCount).toBe(MAX_TABS);
+    expect(restored.tabs).toHaveLength(MAX_TABS + 1);
+    expect(restored.tabs).not.toContain('next');
+    expect(restored.isPinned('chat0')).toBe(true);
+    expect(restored.activeSessionId).toBe('last');
+  });
+});
+
 describe('moveTab', () => {
   it('reorders tabs and clamps the index', () => {
     const bench = withChats('A', 'B', 'C');
