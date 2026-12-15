@@ -30,14 +30,24 @@ describe('UI Lab host scenarios', () => {
       ['legacy-repo', 'restricted', false],
       ['pagination-test', 'trusted', false],
       ['five-chats', 'trusted', false],
+      ['scroll-test', 'trusted', false],
+      ['scroll-test-2', 'trusted', false],
+      ['scroll-test-3', 'trusted', false],
+      ['scroll-long', 'trusted', false],
     ]);
     const chats = catalog.sessions.filter((session) => session.runId === undefined);
-    // Fourteen seeded demo chats, the worktree chat of the session tools fake and 18 pagination chats.
-    expect(chats).toHaveLength(33);
+    // Fourteen seeded demo chats, the worktree chat of the session tools fake, 18 pagination chats and 28 scroll chats.
+    expect(chats).toHaveLength(61);
     const pagination = catalog.workspaces.find((workspace) => workspace.name === 'pagination-test');
     const five = catalog.workspaces.find((workspace) => workspace.name === 'five-chats');
     expect(chats.filter((session) => session.workspaceId === pagination?.id)).toHaveLength(13);
     expect(chats.filter((session) => session.workspaceId === five?.id)).toHaveLength(5);
+    const scrollNames = ['scroll-test', 'scroll-test-2', 'scroll-test-3', 'scroll-long'];
+    const scrollCounts = scrollNames.map((name) => {
+      const workspace = catalog.workspaces.find((item) => item.name === name);
+      return chats.filter((session) => session.workspaceId === workspace?.id).length;
+    });
+    expect(scrollCounts).toEqual([5, 5, 5, 13]);
     expect(chats.some((session) => session.title === 'Cache sizing')).toBe(true);
     expect(chats.some((session) => session.title === 'Try a denser review layout')).toBe(true);
     expect(new Set(chats.map((session) => session.harness))).toEqual(new Set(['pi', 'prime-agent', 'codex', 'hermes', 'claude-code']));
@@ -137,6 +147,7 @@ describe('UI Lab host scenarios', () => {
     expect(bootstrap.safeMode).toBe(false);
     expect(bootstrap.projects.map((project) => project.name)).toEqual([
       'piui', 'video-studio', 'legacy-repo', 'pagination-test', 'five-chats',
+      'scroll-test', 'scroll-test-2', 'scroll-test-3', 'scroll-long',
     ]);
     const preferences: Preferences = { theme: 'dark', density: 'compact', reducedMotion: 'reduce', fontSize: 'large', chatWidth: 'focused' };
     expect(await host.invoke('update_preferences_v8', { ...preferences })).toEqual(preferences);

@@ -83,18 +83,30 @@ export function manyChatsSeed(): LabSeed {
   };
 }
 
-/** Extra projects in the default demo so a plain `?lab=demo` shows pagination too. */
+/** Extra projects in the default demo so a plain `?lab=demo` shows pagination and sidebar scrolling. */
 export function paginationDemoFixture(): { projects: LabProject[]; sessions: LabSeed['sessions'] } {
   const many = labUuid('demo-pagination:project:many');
   const exact = labUuid('demo-pagination:project:five');
+  const scroll = [
+    { id: labUuid('demo-scroll:project:one'), name: 'scroll-test', chats: 5 },
+    { id: labUuid('demo-scroll:project:two'), name: 'scroll-test-2', chats: 5 },
+    { id: labUuid('demo-scroll:project:three'), name: 'scroll-test-3', chats: 5 },
+    { id: labUuid('demo-scroll:project:long'), name: 'scroll-long', chats: 13 },
+  ];
   return {
     projects: [
       project(many, 'pagination-test', '~/lab/pagination-test', { pinned: false, lastOpenedAt: seededIso(-25 * MINUTE) }),
       project(exact, 'five-chats', '~/lab/five-chats', { lastOpenedAt: seededIso(-3 * 60 * MINUTE) }),
+      ...scroll.map((item, index) =>
+        project(item.id, item.name, `~/lab/${item.name}`, { lastOpenedAt: seededIso(-(4 + index) * 60 * MINUTE) }),
+      ),
     ],
     sessions: [
       ...Array.from({ length: 13 }, (_, index) => chat(many, 'demo-many', index, 5 + index * 25)),
       ...Array.from({ length: 5 }, (_, index) => chat(exact, 'demo-five', index, 10 + index * 30)),
+      ...scroll.flatMap((item) =>
+        Array.from({ length: item.chats }, (_, index) => chat(item.id, `demo-${item.name}`, index, index * 65 + 15)),
+      ),
     ],
   };
 }

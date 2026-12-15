@@ -28,7 +28,8 @@ runs an agent, touches a file or makes a network request. Choose a scenario with
 
 - `demo` (default): six projects, chats on all five harnesses (one paused on an approval, one on an MCP form
   request, one streaming), saved agent systems, schedules and runs that succeeded, failed, are running or await
-  approval, plus `pagination-test` (13 chats) and `five-chats` (5 chats);
+  approval, plus `pagination-test` (13 chats), `five-chats` (5 chats) and scroll fixtures
+  `scroll-test`, `scroll-test-2`, `scroll-test-3` (5 chats each) and `scroll-long` (13 chats);
 - `empty`: first run — only the host-owned Chats workspace and harness setup states;
 - `safe`: the demo after a restart in safe mode (runtime actions refused, interrupted runs need reconciliation);
 - `long`: one ~3,000-block transcript for performance work;

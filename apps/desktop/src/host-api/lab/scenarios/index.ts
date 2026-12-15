@@ -14,7 +14,8 @@ export type { LabSeed, SeedActivity } from './seedTypes';
 /**
  * `demo`: six projects, chats on all five harnesses, two saved agent systems,
  *   schedules and runs (succeeded, failed, running, awaiting approval), plus
- *   pagination-test (13 chats) and five-chats (5).
+ *   pagination-test (13 chats), five-chats (5) and scroll fixtures
+ *   (scroll-test, scroll-test-2, scroll-test-3 with 5 chats each, scroll-long with 13).
  * `empty`: first run — only the host-owned Chats workspace, nothing saved.
  * `safe`: the demo after a restart in safe mode: every runtime closed,
  *   interrupted runs restored to "needs reconciliation", actions refused.

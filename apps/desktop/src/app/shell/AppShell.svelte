@@ -520,6 +520,10 @@
   .sidebar-slot {
     min-height: 0;
   }
+  /* Only the drawer has no splitter beside it; the splitter draws the open sidebar's edge. */
+  .sidebar-slot--drawer :global(.sidebar) {
+    border-right: 1px solid var(--piui-border-subtle);
+  }
   .sidebar-slot--drawer {
     position: absolute;
     inset: 0 auto 0 var(--piui-rail-width);

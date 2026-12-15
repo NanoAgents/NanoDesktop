@@ -247,6 +247,17 @@
   // Where dictation goes: a local settings read after first paint, never a network call.
   $effect(() => dictationSource.startLater());
   const nanoChip = $derived(chipFor(nanoAccount.status));
+  // The scrollbar thumb appears only while scrolling; hover/path rules are in CSS.
+  let treeElement = $state<HTMLDivElement | null>(null);
+  let scrollTimer: ReturnType<typeof setTimeout> | undefined;
+  function markScrolling(): void {
+    const tree = treeElement;
+    if (!tree) return;
+    tree.dataset.scrolling = 'true';
+    clearTimeout(scrollTimer);
+    scrollTimer = setTimeout(() => delete tree.dataset.scrolling, 700);
+  }
+  $effect(() => () => clearTimeout(scrollTimer));
 </script>
 
 {#if projectDialog}
@@ -294,7 +305,7 @@
     {/if}
   </div>
 
-  <div class="tree">
+  <div class="tree" bind:this={treeElement} onscroll={markScrolling}>
     {#if store.catalogLoading}
       <div class="loading"><Skeleton lines={4} height="14px" /></div>
     {:else}
@@ -505,7 +516,6 @@
     min-height: 0;
     padding: 0 var(--piui-space-2);
     background: var(--piui-bg-raised);
-    border-right: 1px solid var(--piui-border-subtle);
   }
   .footer {
     display: grid;
@@ -607,8 +617,55 @@
     min-height: 0;
     overflow-x: hidden;
     overflow-y: auto;
+    /* The scrollbar sits at the sidebar edge, next to the splitter, without a gap. */
+    margin-right: calc(-1 * var(--piui-space-2));
+    padding-right: var(--piui-space-2);
     padding-bottom: var(--piui-space-3);
+    scrollbar-gutter: stable;
+    /* Fallback for engines without scrollbar pseudo-elements. */
     scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    .sidebar:hover .tree,
+    .tree[data-scrolling] {
+      scrollbar-color: color-mix(in srgb, var(--piui-border-strong) 28%, transparent) transparent;
+    }
+  }
+  @supports selector(::-webkit-scrollbar) {
+    /* Reset the global thin rule so the custom thumb below applies. */
+    .tree {
+      scrollbar-width: auto;
+      scrollbar-color: auto;
+    }
+    .tree::-webkit-scrollbar {
+      width: 8px;
+    }
+    .tree::-webkit-scrollbar-track,
+    .tree::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+    .tree::-webkit-scrollbar-thumb {
+      border-radius: var(--piui-radius-full);
+      background-color: transparent;
+    }
+    /* A faint hint while the list scrolls without the pointer in the menu. */
+    .tree[data-scrolling]::-webkit-scrollbar-thumb {
+      background-color: color-mix(in srgb, var(--piui-border-strong) 28%, transparent);
+    }
+    /* Pointer anywhere in the menu: the same quiet presence as a hovered thumb. */
+    .sidebar:hover .tree::-webkit-scrollbar-thumb {
+      background-color: color-mix(in srgb, var(--piui-border-strong) 62%, transparent);
+    }
+    .sidebar:hover .tree::-webkit-scrollbar-thumb:hover {
+      background-color: color-mix(in srgb, var(--piui-border-strong) 78%, transparent);
+    }
+    /* Pressed or dragged: strongest, independent of hover so it never vanishes mid-drag. */
+    .tree::-webkit-scrollbar-thumb:active,
+    .sidebar .tree::-webkit-scrollbar-thumb:active,
+    .sidebar:hover .tree::-webkit-scrollbar-thumb:active {
+      background-color: var(--piui-border-strong);
+    }
   }
   .loading {
     padding: var(--piui-space-2);
