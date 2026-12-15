@@ -646,6 +646,10 @@
       background: transparent;
     }
     .tree::-webkit-scrollbar-thumb {
+      /* Keep the 8px drag target, with a 5px thumb clear of the splitter. */
+      border-left: 1px solid transparent;
+      border-right: 2px solid transparent;
+      background-clip: padding-box;
       border-radius: var(--piui-radius-full);
       background-color: transparent;
     }
