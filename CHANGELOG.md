@@ -8,6 +8,13 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 No changes yet.
 
+## [0.3.24] - 2026-12-16
+
+### Fixed
+
+- On Linux, the chat list scrollbar now appears when the pointer enters the sidebar and hides again when it leaves.
+- On Linux, running agents still show a pulsing ring, but the animation uses less CPU.
+
 ## [0.3.23] - 2026-12-16
 
 ### Added
@@ -538,7 +545,8 @@ PiUI is now a desktop workbench for native agent harnesses and multi-agent pipel
 - Added cache-first session discovery, bounded transcript rendering, explicit project trust, personal chats, and typed local Pi RPC streaming.
 - Added safe rebuildable indexing, versioned host contracts, extension manifest validation, fake runtime scenarios, and platform/security foundations.
 
-[Unreleased]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.23...HEAD
+[Unreleased]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.24...HEAD
+[0.3.24]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.23...v0.3.24
 [0.3.23]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.22...v0.3.23
 [0.3.22]: https://github.com/CrazyAngelm/PiUI/compare/v0.3.21...v0.3.22
 [0.3.21]: https://github.com/CrazyAngelm/PiUI/compare/v0.3.20...v0.3.21
