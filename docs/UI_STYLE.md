@@ -42,7 +42,10 @@ gauges, current selection and popovers, never a whole screen of glow.
   a narrow window the rail stays and only the list becomes a drawer. On wide
   windows, drag the list's right edge or use its arrow keys to resize it.
   The width is remembered. Home on the separator or a double click restores
-  the default width.
+  the default width. On Linux, reveal the native chat scrollbar through a
+  pointer-transparent cover rather than repainting its thumb on hover. On
+  Linux, use 16 steps per 1.6-second status ring pulse to reduce WebKitGTK
+  repaints. Reduced motion leaves the solid status dot without the ring.
 - Show one contextual inspector. Chat details belong to chats; agent settings
   belong to the selected graph node. Do not stack unrelated inspectors.
 - Projects have folder icons, consistent rows, hover and selection. Chats use

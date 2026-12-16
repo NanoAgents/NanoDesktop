@@ -17,6 +17,7 @@
   import UserRound from '@lucide/svelte/icons/user-round';
   import type { BoardRegistry } from '../board/boardStore.svelte';
   import { t, language } from '../../features/locale/language';
+  import { isLinux } from '../../lib/ui/platform';
   import { placements } from '../worktrees/placements.svelte';
   import { IconButton, Kbd, StatusDot, Skeleton, type Status } from '../../lib/ui';
   import type { WorkspaceSession, WorkspaceSummary } from '../../../../../contracts/workspace-v15';
@@ -254,7 +255,7 @@
   // Where dictation goes: a local settings read after first paint, never a network call.
   $effect(() => dictationSource.startLater());
   const nanoChip = $derived(chipFor(nanoAccount.status));
-  // The scrollbar thumb appears only while scrolling; hover/path rules are in CSS.
+  const linux = isLinux();
   let treeElement = $state<HTMLDivElement | null>(null);
   let scrollTimer: ReturnType<typeof setTimeout> | undefined;
   function markScrolling(): void {
@@ -308,25 +309,27 @@
     {/if}
   </div>
 
-  <div class="tree" bind:this={treeElement} onscroll={() => { markScrolling(); stopChatTooltip(); }}>
-    {#if store.catalogLoading}
-      <div class="loading"><Skeleton lines={4} height="14px" /></div>
-    {:else}
-      <!-- The list holds project rows only; the empty-state hint stays outside it. -->
-      {#if projects.length > 0 || personal}
-        <div role="list">
-          {#each projects as workspace (workspace.id)}
-            {@render project(workspace, Folder, workspace.name)}
-          {/each}
-          {#if personal}{@render project(personal, MessagesSquare, $t('Personal chats'))}{/if}
-        </div>
+  <div class="tree-frame" class:linux>
+    <div class="tree" bind:this={treeElement} onscroll={() => { markScrolling(); stopChatTooltip(); }}>
+      {#if store.catalogLoading}
+        <div class="loading"><Skeleton lines={4} height="14px" /></div>
+      {:else}
+        <!-- The list holds project rows only; the empty-state hint stays outside it. -->
+        {#if projects.length > 0 || personal}
+          <div role="list">
+            {#each projects as workspace (workspace.id)}
+              {@render project(workspace, Folder, workspace.name)}
+            {/each}
+            {#if personal}{@render project(personal, MessagesSquare, $t('Personal chats'))}{/if}
+          </div>
+        {/if}
+        {#if projects.length === 0 && !remoteMode}
+          <div class="hint">
+            <button type="button" class="link" onclick={() => void store.addProject()}>{$t('Add project…')}</button>
+          </div>
+        {/if}
       {/if}
-      {#if projects.length === 0 && !remoteMode}
-        <div class="hint">
-          <button type="button" class="link" onclick={() => void store.addProject()}>{$t('Add project…')}</button>
-        </div>
-      {/if}
-    {/if}
+    </div>
   </div>
 
   {#if !remoteMode}
@@ -690,13 +693,16 @@
     background: var(--piui-hover);
     color: var(--piui-text);
   }
-  .tree {
+  .tree-frame {
+    position: relative;
     flex: 1;
     min-height: 0;
+    margin-right: calc(-1 * var(--piui-space-2));
+  }
+  .tree {
+    height: 100%;
     overflow-x: hidden;
     overflow-y: auto;
-    /* The scrollbar sits at the sidebar edge, next to the splitter, without a gap. */
-    margin-right: calc(-1 * var(--piui-space-2));
     padding-right: var(--piui-space-2);
     padding-bottom: var(--piui-space-3);
     scrollbar-gutter: stable;
@@ -731,6 +737,21 @@
       border-radius: var(--piui-radius-full);
       background-color: transparent;
     }
+    /* WebKitGTK can leave the native thumb in its previous hover state. Keep
+       its paint constant and reveal it through a non-interactive DOM cover. */
+    .tree-frame.linux .tree::-webkit-scrollbar-thumb {
+      background-color: color-mix(in srgb, var(--piui-border-strong) 62%, transparent) !important;
+    }
+    .linux::after {
+      content: '';
+      position: absolute;
+      inset: 0 0 0 auto;
+      width: 8px;
+      background: var(--piui-bg-raised);
+      pointer-events: none;
+    }
+    .linux:has(.tree[data-scrolling])::after { opacity: 0.55; }
+    .sidebar:hover .linux::after, .sidebar .linux:active::after { opacity: 0; }
     /* A faint hint while the list scrolls without the pointer in the menu. */
     .tree[data-scrolling]::-webkit-scrollbar-thumb {
       background-color: color-mix(in srgb, var(--piui-border-strong) 28%, transparent);
@@ -743,10 +764,8 @@
       background-color: color-mix(in srgb, var(--piui-border-strong) 78%, transparent);
     }
     /* Pressed or dragged: strongest, independent of hover so it never vanishes mid-drag. */
-    .tree::-webkit-scrollbar-thumb:active,
-    .sidebar .tree::-webkit-scrollbar-thumb:active,
-    .sidebar:hover .tree::-webkit-scrollbar-thumb:active {
-      background-color: var(--piui-border-strong);
+    .tree::-webkit-scrollbar-thumb:active {
+      background-color: var(--piui-border-strong) !important;
     }
   }
   .loading {

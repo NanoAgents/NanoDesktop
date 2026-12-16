@@ -3,15 +3,19 @@
 </script>
 
 <script lang="ts">
+  import { isLinux } from './platform';
+
   interface Props {
     status: Status;
     label?: string;
   }
   let { status, label }: Props = $props();
+  const linux = isLinux();
 </script>
 
 <span
   class="dot dot--{status}"
+  class:dot--linux={linux}
   role={label ? 'img' : undefined}
   aria-label={label}
   aria-hidden={label ? undefined : 'true'}
@@ -61,6 +65,10 @@
       transform: scale(1.5);
       opacity: 0;
     }
+  }
+  /* Limit WebKitGTK repaints to ten distinct ring frames per second. */
+  .dot--linux::after {
+    animation-timing-function: steps(16);
   }
   :global(:root[data-reduced-motion='reduce']) .dot--running::after {
     animation: none;
