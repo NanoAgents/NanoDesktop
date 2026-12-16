@@ -6,6 +6,19 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
+No changes yet.
+
+## [0.3.23] - 2026-12-16
+
+### Added
+
+- Pin chat tabs from their context menu. Pinned tabs stay on the left, survive a restart and stay open when you close other tabs.
+- Pin, archive or quickly rename chats in the project sidebar.
+
+### Changed
+
+- The sidebar loads long chat lists in pages and uses a slimmer scrollbar.
+
 ### Fixed
 
 - The update description in Settings → About is shown in the interface language.
@@ -525,7 +538,8 @@ PiUI is now a desktop workbench for native agent harnesses and multi-agent pipel
 - Added cache-first session discovery, bounded transcript rendering, explicit project trust, personal chats, and typed local Pi RPC streaming.
 - Added safe rebuildable indexing, versioned host contracts, extension manifest validation, fake runtime scenarios, and platform/security foundations.
 
-[Unreleased]: https://github.com/CrazyAngelm/PiUI/compare/v0.3.22...HEAD
+[Unreleased]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.23...HEAD
+[0.3.23]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.22...v0.3.23
 [0.3.22]: https://github.com/CrazyAngelm/PiUI/compare/v0.3.21...v0.3.22
 [0.3.21]: https://github.com/CrazyAngelm/PiUI/compare/v0.3.20...v0.3.21
 [0.3.20]: https://github.com/CrazyAngelm/PiUI/compare/v0.3.19...v0.3.20
