@@ -257,7 +257,10 @@ checks follow the host-saved `autoCheck` preference (off by default) and never
 install. `app_update_install_v1` names the exact version the last check found;
 the updater verifies the minisign signature before anything is written or run.
 Refusals are typed `{code}` values (`not-configured`, `signature-invalid`, …);
-requests reject unknown fields. `fixtures/app-update-v1.json` is checked by the
+requests reject unknown fields. `available.notesRu` (the feed's `notes_ru`,
+Russian plain text next to the English `notes`) is an optional field added
+within v1: a status without it stays valid, and the feed keeps `notes` for
+earlier installed builds. `fixtures/app-update-v1.json` is checked by the
 Rust host and the TypeScript client.
 
 # Composer inputs v1 and composer v19 attachments

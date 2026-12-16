@@ -213,6 +213,7 @@ fn feed(port: u16, artifact: &str) -> Vec<u8> {
     serde_json::to_vec(&json!({
         "version": "9.9.9",
         "notes": "Faster runs.\r\n\u{1b}Fixed the sidebar.",
+        "notes_ru": "Запуски быстрее.\r\n\u{1b}Исправлена боковая панель.",
         "pub_date": "2026-09-27T12:00:00+02:00",
         "platforms": feed_platforms(
             &format!("http://127.0.0.1:{port}/{artifact}"),
@@ -264,6 +265,7 @@ async fn checks_offer_an_update_and_every_download_is_signature_verified() {
             version: "9.9.9".into(),
             date: Some("2026-09-27T10:00:00Z".into()),
             notes: Some("Faster runs.\nFixed the sidebar.".into()),
+            notes_ru: Some("Запуски быстрее.\nИсправлена боковая панель.".into()),
         })
     );
     let last_check = status.last_check.expect("records the check");
@@ -306,6 +308,28 @@ async fn checks_offer_an_update_and_every_download_is_signature_verified() {
         Some("9.9.9")
     );
     assert!(status.last_check.expect("records the check").automatic);
+
+    // A feed without `notes_ru` (an earlier release) still offers the English notes.
+    let mut earlier: Value =
+        serde_json::from_slice(&feed(port, "artifact-good")).expect("decodes the feed");
+    earlier
+        .as_object_mut()
+        .expect("feed object")
+        .remove("notes_ru");
+    routes.lock().expect("routes").insert(
+        "/latest.json".into(),
+        (200, serde_json::to_vec(&earlier).expect("encodes the feed")),
+    );
+    let offer = check(&handle, &updates, false)
+        .await
+        .expect("checks the earlier feed")
+        .available
+        .expect("keeps the offer");
+    assert_eq!(
+        offer.notes.as_deref(),
+        Some("Faster runs.\nFixed the sidebar.")
+    );
+    assert_eq!(offer.notes_ru, None);
 
     // A broken feed keeps the earlier offer and reports why.
     routes

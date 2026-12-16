@@ -21,6 +21,17 @@ describe('app update v1 client', () => {
     expect(appUpdateError(fixture.error).code).toBe('signature-invalid');
   });
 
+  it('keeps the Russian notes and accepts an offer without them', () => {
+    expect(fixture.available.available.notesRu).toBe('Исправлена боковая панель.\n\n- Быстрее раздел запусков.');
+    expect(decodeAppUpdateStatus(fixture.available)?.available?.notesRu).toBe(fixture.available.available.notesRu);
+    expect(decodeAppUpdateStatus(fixture.downloading)?.available?.notesRu).toBeNull();
+    // A status from before `notesRu` existed stays valid within v1.
+    const earlier = { version: '0.2.1', date: '2026-09-26T18:00:00Z', notes: 'Fixes the sidebar.' };
+    const status = decodeAppUpdateStatus({ ...fixture.available, available: earlier });
+    expect(status?.available).toEqual(earlier);
+    expect(status?.available?.notesRu).toBeUndefined();
+  });
+
   it('refuses statuses and events outside the contract', () => {
     const base = fixture.available;
     for (const broken of [
@@ -33,6 +44,7 @@ describe('app update v1 client', () => {
       { ...base, lastCheck: { ...base.lastCheck, error: 'disk-full' } },
       { ...base, available: { version: '', date: null, notes: null } },
       { ...base, available: { version: '0.2.1', date: 7, notes: null } },
+      { ...base, available: { version: '0.2.1', date: null, notes: null, notesRu: 7 } },
     ]) {
       expect(decodeAppUpdateStatus(broken)).toBeUndefined();
     }

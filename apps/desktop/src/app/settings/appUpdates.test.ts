@@ -3,7 +3,7 @@ import { APP_UPDATE_ERROR_COPY, createAppUpdateClient, type AppUpdateClient } fr
 import type { LabUpdateScenario } from '../../host-api/lab/appUpdateFake';
 import { labHost } from '../../host-api/lab/labTestKit';
 import { toasts } from '../../lib/ui';
-import { AppUpdates, megabytes, progressPercent } from './appUpdates.svelte';
+import { AppUpdates, megabytes, progressPercent, releaseNotes } from './appUpdates.svelte';
 import { watchUpdateNotices } from './updateNotices';
 
 /** A client over the UI Lab host that records every host call. */
@@ -196,4 +196,17 @@ it('formats download sizes and unknown totals', () => {
   expect(progressPercent({ downloadedBytes: 20, totalBytes: 10 })).toBe(100);
   expect(progressPercent({ downloadedBytes: 5, totalBytes: null })).toBeUndefined();
   expect(progressPercent(undefined)).toBeUndefined();
+});
+
+it('picks the release notes by interface language and falls back to English', () => {
+  const both = { version: '0.2.1', date: null, notes: 'English', notesRu: 'Русский' };
+  expect(releaseNotes(both, 'ru')).toBe('Русский');
+  expect(releaseNotes(both, 'en')).toBe('English');
+  for (const notesRu of [null, '', undefined]) {
+    expect(releaseNotes({ ...both, notesRu }, 'ru')).toBe('English');
+  }
+  expect(releaseNotes({ ...both, notes: null }, 'ru')).toBe('Русский');
+  expect(releaseNotes({ ...both, notes: null }, 'en')).toBeUndefined();
+  expect(releaseNotes({ ...both, notes: '', notesRu: null }, 'ru')).toBeUndefined();
+  expect(releaseNotes(undefined, 'ru')).toBeUndefined();
 });

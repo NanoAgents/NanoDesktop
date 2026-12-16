@@ -16,7 +16,8 @@
  *   written or run. Native runtimes stop as on quit; PiUI then restarts
  *   (Windows: the installer restarts it).
  * - Release notes are plain text from the release feed; never render them as
- *   HTML or Markdown.
+ *   HTML or Markdown. `notes` is English; `notesRu` is shown instead of it in
+ *   the Russian interface when present.
  *
  * Commands: `app_update_status_v1` (never touches the network),
  * `app_update_check_v1`, `app_update_install_v1`, `app_update_set_auto_check_v1`
@@ -66,6 +67,11 @@ export interface AppUpdateAvailableV1 {
   readonly date: string | null;
   /** Plain text, at most 16 KiB characters. */
   readonly notes: string | null;
+  /**
+   * The same notes in Russian from the feed's `notes_ru`, plain text, at most
+   * 16 KiB characters. Additive within v1: absent or null when the feed has none.
+   */
+  readonly notesRu?: string | null;
 }
 
 export interface AppUpdateStatusV1 {

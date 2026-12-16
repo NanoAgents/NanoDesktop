@@ -1,4 +1,5 @@
-import { APP_UPDATE_ERROR_COPY, type AppUpdateClient, type AppUpdateEventV1, type AppUpdateStatusV1 } from '../../host-api/appUpdateClient';
+import type { Language } from '../../features/locale/language';
+import { APP_UPDATE_ERROR_COPY, type AppUpdateAvailableV1, type AppUpdateClient, type AppUpdateEventV1, type AppUpdateStatusV1 } from '../../host-api/appUpdateClient';
 
 export type AppUpdateAction = 'check' | 'install' | 'auto-check' | 'restart';
 
@@ -145,4 +146,10 @@ export function progressPercent(progress: AppUpdateProgress | undefined): number
 /** Megabytes with one decimal in the interface locale, e.g. `12.4` or `12,4`; the view adds the unit. */
 export function megabytes(bytes: number, locale: string): string {
   return new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(bytes / (1024 * 1024));
+}
+
+/** Plain-text notes in the interface language: the Russian ones when the feed has them, otherwise the English ones. */
+export function releaseNotes(offer: AppUpdateAvailableV1 | undefined, language: Language): string | undefined {
+  const notes = (language === 'ru' ? offer?.notesRu : undefined) || offer?.notes;
+  return notes || undefined;
 }

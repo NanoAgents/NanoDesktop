@@ -46,6 +46,11 @@ const LAB_OFFER: AppUpdateAvailableV1 = {
     '- Runs: the step panel keeps its width after a restart.\n' +
     '- Chat: the model picker lists new Codex models.\n' +
     '- Automations: day-of-week schedules show the next run in your time zone.',
+  notesRu:
+    'Исправления и доработки для линейки 0.2.\n\n' +
+    '- Запуски: панель шагов сохраняет ширину после перезапуска.\n' +
+    '- Чат: в выборе модели есть новые модели Codex.\n' +
+    '- Автоматизации: расписания по дням недели показывают ближайший запуск в вашем часовом поясе.',
 };
 
 export function updateScenarioFromSearch(search: string): LabUpdateScenario {

@@ -22,6 +22,7 @@ function fixture(version = '1.4.0') {
     'crates/piui-runtime/bridge/hermes.mjs': `const init = { clientInfo: { name: 'piui', version: '${version}' } };\n`,
     'crates/piui-runtime/bridge/acp.mjs': `const init = { clientInfo: { name: 'piui', title: 'PiUI', version: '${version}' } };\n`,
     'CHANGELOG.md': `# Changelog\n\n## [Unreleased]\n\n## [${version}] - 2026-09-27\n\n- Notes.\n`,
+    'CHANGELOG.ru.md': `# Журнал изменений\n\n## [Unreleased]\n\n## [${version}] - 2026-09-27\n\n- Заметки.\n`,
   };
   for (const [path, content] of Object.entries(files)) {
     mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -98,6 +99,20 @@ test('an explicit crate version, a missing changelog entry and a wrong tag fail'
       'CHANGELOG.md: no "## [1.4.0]" section',
       'tag v1.4.1 does not match version 1.4.0 (expected v1.4.0)',
     ]);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test('the Russian changelog must describe the version too', () => {
+  const root = fixture();
+  try {
+    edit(root, 'CHANGELOG.ru.md', '## [1.4.0] - 2026-09-27', '## [1.3.0] - 2026-09-01');
+    assert.deepEqual(versionProblems(root).problems, ['CHANGELOG.ru.md: no "## [1.4.0]" section']);
+    rmSync(join(root, 'CHANGELOG.ru.md'));
+    assert.deepEqual(versionProblems(root).problems, ['CHANGELOG.ru.md: file is missing']);
+    edit(root, 'CHANGELOG.md', '## [1.4.0] - 2026-09-27', '## [1.3.0] - 2026-09-01');
+    assert.deepEqual(versionProblems(root).problems, ['CHANGELOG.md: no "## [1.4.0]" section', 'CHANGELOG.ru.md: file is missing']);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

@@ -1,22 +1,26 @@
 // Release text and the signed update feed, from the files a release build
 // produced. Used by .github/workflows/release.yml; runs anywhere with Node.
 //
-//   node scripts/release-feed.mjs notes --version 0.2.0
-//       prints the CHANGELOG.md section of a version
+//   node scripts/release-feed.mjs notes --version 0.2.0 [--lang ru]
+//       prints the CHANGELOG.md (or, with --lang ru, CHANGELOG.ru.md) section of a version
 //   node scripts/release-feed.mjs feed --dir release --tag v0.2.0 --repository owner/name --out release/latest.json
-//       writes the Tauri updater feed when update signatures (*.sig) exist
+//       writes the Tauri updater feed when update signatures (*.sig) exist:
+//       `notes` from CHANGELOG.md and `notes_ru` from CHANGELOG.ru.md
 //   node scripts/release-feed.mjs release-notes --dir release --tag v0.2.0 --windows-signing signed|unsigned --out notes.md
 //       writes the GitHub release description
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+export const CHANGELOG_FILE = 'CHANGELOG.md';
+export const CHANGELOG_RU_FILE = 'CHANGELOG.ru.md';
+
 /** The body of `## [version]` in a Keep a Changelog file, without its heading. */
-export function changelogSection(text, version) {
+export function changelogSection(text, version, file = CHANGELOG_FILE) {
   const lines = text.replace(/\r\n/g, '\n').split('\n');
   const heading = new RegExp(`^## \\[${version.replaceAll('.', '\\.')}\\](?:\\s|$)`);
   const start = lines.findIndex((line) => heading.test(line));
-  if (start === -1) throw new Error(`CHANGELOG.md has no section for ${version}.`);
+  if (start === -1) throw new Error(`${file} has no section for ${version}.`);
   const end = lines.findIndex((line, index) => index > start && (/^## \[/.test(line) || /^\[[^\]]+\]: /.test(line)));
   return lines
     .slice(start + 1, end === -1 ? undefined : end)
@@ -34,6 +38,25 @@ export function plainNotes(markdown) {
     .trim();
 }
 
+/**
+ * The in-app notes of a version: English `notes` (read by every installed
+ * build) and Russian `notesRu` (read by builds that know `notes_ru`). A version
+ * missing from either file stops the feed.
+ */
+export function feedNotes({ changelog, changelogRu, version }) {
+  return {
+    notes: plainNotes(changelogSection(changelog, version, CHANGELOG_FILE)),
+    notesRu: plainNotes(changelogSection(changelogRu, version, CHANGELOG_RU_FILE)),
+  };
+}
+
+/** A changelog file of the repository, or a readable error when it is missing. */
+export function readChangelog(root, file) {
+  const path = join(root, file);
+  if (!existsSync(path)) throw new Error(`${file} is missing.`);
+  return readFileSync(path, 'utf8');
+}
+
 /** Updater platform keys for one release file name (see tauri-plugin-updater). */
 export function platformKeys(name) {
   if (/_x64-setup\.exe$/.test(name)) return ['windows-x86_64', 'windows-x86_64-nsis'];
@@ -47,7 +70,7 @@ export function platformKeys(name) {
  * The static Tauri updater feed, or null when no file has an update signature.
  * `files` are release file names; `signature(name)` reads `<name>.sig`.
  */
-export function updaterFeed({ files, signature, version, tag, repository, notes, pubDate }) {
+export function updaterFeed({ files, signature, version, tag, repository, notes, notesRu = '', pubDate }) {
   const platforms = {};
   for (const name of [...files].sort()) {
     if (!files.includes(`${name}.sig`)) continue;
@@ -61,7 +84,7 @@ export function updaterFeed({ files, signature, version, tag, repository, notes,
     }
   }
   if (Object.keys(platforms).length === 0) return null;
-  return { version, notes, pub_date: pubDate, platforms };
+  return { version, notes, ...(notesRu ? { notes_ru: notesRu } : {}), pub_date: pubDate, platforms };
 }
 
 const PLATFORM_ROWS = [
@@ -120,6 +143,11 @@ ${changelog}
 `;
 }
 
+function optionalOption(argv, name) {
+  const index = argv.indexOf(`--${name}`);
+  return index === -1 ? undefined : option(argv, name);
+}
+
 function option(argv, name) {
   const index = argv.indexOf(`--${name}`);
   const value = index === -1 ? undefined : argv[index + 1];
@@ -130,9 +158,12 @@ function option(argv, name) {
 function main(argv) {
   const [command, ...rest] = argv;
   const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
-  const changelog = () => readFileSync(join(root, 'CHANGELOG.md'), 'utf8');
+  const changelog = () => readChangelog(root, CHANGELOG_FILE);
   if (command === 'notes') {
-    process.stdout.write(`${changelogSection(changelog(), option(rest, 'version'))}\n`);
+    const language = optionalOption(rest, 'lang') ?? 'en';
+    if (language !== 'en' && language !== 'ru') throw new Error('--lang must be en or ru.');
+    const [file, text] = language === 'ru' ? [CHANGELOG_RU_FILE, readChangelog(root, CHANGELOG_RU_FILE)] : [CHANGELOG_FILE, changelog()];
+    process.stdout.write(`${changelogSection(text, option(rest, 'version'), file)}\n`);
     return;
   }
   const directory = resolve(option(rest, 'dir'));
@@ -141,13 +172,15 @@ function main(argv) {
   const version = tag.slice(1);
   const files = readdirSync(directory).filter((name) => name !== 'latest.json');
   if (command === 'feed') {
+    const { notes, notesRu } = feedNotes({ changelog: changelog(), changelogRu: readChangelog(root, CHANGELOG_RU_FILE), version });
     const feed = updaterFeed({
       files,
       signature: (name) => readFileSync(join(directory, `${name}.sig`), 'utf8'),
       version,
       tag,
       repository: option(rest, 'repository'),
-      notes: plainNotes(changelogSection(changelog(), version)),
+      notes,
+      notesRu,
       pubDate: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
     });
     if (feed === null) {

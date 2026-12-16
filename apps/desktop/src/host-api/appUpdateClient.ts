@@ -84,7 +84,15 @@ function isLastCheck(value: unknown): value is AppUpdateLastCheckV1 {
 }
 
 function isAvailable(value: unknown): value is AppUpdateAvailableV1 {
-  return isRecord(value) && typeof value.version === 'string' && value.version.length > 0 && optionalString(value.date) && optionalString(value.notes);
+  return (
+    isRecord(value) &&
+    typeof value.version === 'string' &&
+    value.version.length > 0 &&
+    optionalString(value.date) &&
+    optionalString(value.notes) &&
+    // Added within v1: a status without it stays valid.
+    (value.notesRu === undefined || optionalString(value.notesRu))
+  );
 }
 
 /** The status exactly as the contract describes it, or undefined. */

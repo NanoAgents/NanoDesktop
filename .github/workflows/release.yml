@@ -48,6 +48,9 @@ jobs:
       - name: The changelog describes this version
         run: node scripts/release-feed.mjs notes --version "${GITHUB_REF_NAME#v}" > /dev/null
 
+      - name: The Russian changelog describes this version
+        run: node scripts/release-feed.mjs notes --version "${GITHUB_REF_NAME#v}" --lang ru > /dev/null
+
   windows:
     name: Windows x64
     needs: verify

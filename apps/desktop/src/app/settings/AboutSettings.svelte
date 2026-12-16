@@ -7,7 +7,7 @@
   import { language, t } from '../../features/locale/language';
   import { APP_UPDATE_ERROR_COPY, appUpdateHost, type AppUpdateClient } from '../../host-api/appUpdateClient';
   import { Button, Dialog, Switch } from '../../lib/ui';
-  import { AppUpdates, megabytes, progressPercent } from './appUpdates.svelte';
+  import { AppUpdates, megabytes, progressPercent, releaseNotes } from './appUpdates.svelte';
 
   interface Props {
     safeMode: boolean;
@@ -23,6 +23,7 @@
 
   const status = $derived(updates.status);
   const offer = $derived(status?.available ?? undefined);
+  const notes = $derived(releaseNotes(offer, $language));
   const lastCheck = $derived(status?.lastCheck ?? undefined);
   const percent = $derived(progressPercent(updates.progress));
   const locale = $derived($language === 'ru' ? 'ru-RU' : 'en-US');
@@ -127,9 +128,9 @@
           <progress max="100" value={percent} aria-label={$t('Download progress')} aria-valuetext={downloaded}></progress>
           <p class="muted small">{downloaded}</p>
         {/if}
-        {#if offer.notes}
+        {#if notes}
           <!-- Release notes are plain text from the feed, never HTML. -->
-          <div class="notes">{offer.notes}</div>
+          <div class="notes">{notes}</div>
         {/if}
       </article>
     {/if}
