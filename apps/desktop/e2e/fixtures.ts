@@ -61,9 +61,12 @@ export class Lab {
     return this.rail.getByRole('button', { name: new RegExp(`^${label}(?: \\d+ waiting)?$`) });
   }
 
+  /** Reveals the next page of chats in a project; a no-op once every chat is shown. */
   async showMoreChats(projectName: string): Promise<void> {
     const project = this.sidebar.locator('.project').filter({ has: this.page.getByRole('button', { name: projectName, exact: true }) });
-    await project.getByRole('button', { name: 'Show more' }).click();
+    await expect(project).toBeVisible();
+    const more = project.getByRole('button', { name: 'Show more' });
+    if (await more.count() > 0) await more.click();
   }
 
   /** A chat row in the sidebar project tree. */

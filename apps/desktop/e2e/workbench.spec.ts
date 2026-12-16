@@ -255,6 +255,7 @@ test.describe('split panes', () => {
 
   test('a chat stays mounted when panes open and close beside it', async ({ lab }) => {
     await lab.open();
+    await lab.showMoreChats('piui');
     await openChats(lab, [LISBON, LIFETIMES, TRANSPORT]);
     // A mark on the live element: it is gone if the chat is mounted again.
     await lab.page.getByRole('region', { name: 'Conversation messages' }).evaluate((element) => element.setAttribute('data-kept', 'yes'));

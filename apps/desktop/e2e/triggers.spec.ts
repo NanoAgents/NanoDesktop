@@ -3,6 +3,7 @@ import { expect, test } from './fixtures';
 test.describe('run a pipeline from a chat', () => {
   test('/run asks for the inputs, starts the run and opens it from the toast', async ({ lab, page }) => {
     await lab.open();
+    await lab.showMoreChats('piui');
     await lab.chat(/Route host calls through one transport/).click();
     const message = page.getByRole('textbox', { name: 'Message' });
     await message.fill('/run');
@@ -36,6 +37,7 @@ test.describe('run a pipeline from a chat', () => {
 
   test('Ctrl+K "Run pipeline…" starts a pipeline with its default inputs', async ({ lab, page }) => {
     await lab.open();
+    await lab.showMoreChats('piui');
     await lab.chat(/Route host calls through one transport/).click();
     await page.keyboard.press('Control+k');
     const palette = page.getByRole('dialog', { name: 'Search and commands' });

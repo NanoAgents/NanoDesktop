@@ -17,6 +17,7 @@ const pane = (page: Page, title: string) => page.getByRole('region', { name: tit
 
 async function openSource(lab: Lab): Promise<void> {
   await lab.open();
+  await lab.showMoreChats('piui');
   await lab.chat(new RegExp(SOURCE)).click();
   await expect(transcript(lab.page)).toContainText(SECOND_PROMPT);
 }

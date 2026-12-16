@@ -1,9 +1,7 @@
 <script lang="ts">
   import { tick, untrack } from 'svelte';
   import SquarePen from '@lucide/svelte/icons/square-pen';
-  import Columns2 from '@lucide/svelte/icons/columns-2';
   import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
-  import Workflow from '@lucide/svelte/icons/workflow';
   import Folder from '@lucide/svelte/icons/folder';
   import MessagesSquare from '@lucide/svelte/icons/messages-square';
   import Settings from '@lucide/svelte/icons/settings';
@@ -11,39 +9,25 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import ShieldAlert from '@lucide/svelte/icons/shield-alert';
-  import ShieldCheck from '@lucide/svelte/icons/shield-check';
-  import ScrollText from '@lucide/svelte/icons/scroll-text';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Pin from '@lucide/svelte/icons/pin';
   import PinOff from '@lucide/svelte/icons/pin-off';
-  import FolderMinus from '@lucide/svelte/icons/folder-minus';
   import GitBranch from '@lucide/svelte/icons/git-branch';
   import KanbanSquare from '@lucide/svelte/icons/square-kanban';
-  import UsersRound from '@lucide/svelte/icons/users-round';
   import UserRound from '@lucide/svelte/icons/user-round';
-  import SmilePlus from '@lucide/svelte/icons/smile-plus';
-  import Trash from '@lucide/svelte/icons/trash-2';
-  import MonitorSmartphone from '@lucide/svelte/icons/monitor-smartphone';
   import type { BoardRegistry } from '../board/boardStore.svelte';
   import { t, language } from '../../features/locale/language';
   import { placements } from '../worktrees/placements.svelte';
-  import { ContextMenu, IconButton, Kbd, Menu, StatusDot, Skeleton, toasts, type MenuEntry, type Status } from '../../lib/ui';
+  import { IconButton, Kbd, StatusDot, Skeleton, type Status } from '../../lib/ui';
   import type { WorkspaceSession, WorkspaceSummary } from '../../../../../contracts/workspace-v15';
-  import { isPinned, type ProjectDialogRequest } from '../projects/projectActions';
+  import type { ProjectDialogRequest } from '../projects/projectActions';
   import { useWorkspace } from './context';
   import { fusionMembership } from '../fusion/fusionMembership.svelte';
   import { CHATS_PER_PAGE, chatPage, chatTree, projectChats } from './chatTree';
-  import ArchiveBox from '@lucide/svelte/icons/archive';
-  import ArchiveRestore from '@lucide/svelte/icons/archive-restore';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
-  import Clock3 from '@lucide/svelte/icons/clock-3';
-  import Sparkles from '@lucide/svelte/icons/sparkles';
-  import HarnessMark from './HarnessMark.svelte';
-  import { harnessMeta } from '../harnessMeta';
   import { dictationSource } from '../nano/dictationSource.svelte';
   import { nanoAccount } from '../nano/nanoAccount.svelte';
-  import { isNativeWorkHarness, nanoWorkRecovery } from '../nano/nanoWorkRecovery.svelte';
-  import { remoteMode, hostSupports, pipelineSectionAvailable } from '../nano/remoteMode';
+  import { remoteMode, hostSupports } from '../nano/remoteMode';
   import { remoteShell } from '../nano/remoteShell.svelte';
   import { chipFor, creditsText } from '../nano/nanoView';
   import Mark from '../marks/Mark.svelte';
@@ -74,11 +58,6 @@
     const counts = new Map<string, number>();
     for (const item of store.inboxApprovals) counts.set(item.session.id, (counts.get(item.session.id) ?? 0) + 1);
     return counts;
-  });
-  let now = $state(Date.now());
-  $effect(() => {
-    const timer = setInterval(() => (now = Date.now()), 30_000);
-    return () => clearInterval(timer);
   });
   // Worktree markers: placement v1 is loaded whenever the chat list changes.
   $effect(() => placements.sync(store.catalog.sessions.map((session) => session.id)));
@@ -142,15 +121,6 @@
     }
   }
 
-  /** Read-only history of this folder (or personal chats) across the connected harnesses. */
-  function historyItem(workspace: WorkspaceSummary): MenuEntry {
-    return {
-      label: $t('Session history'),
-      icon: ScrollText,
-      onSelect: () => go(() => store.navigate({ name: 'history', workspaceId: workspace.id })),
-    };
-  }
-
   // Board state per project (ADR-041) loads after first paint, in its own chunk.
   let boards = $state.raw<BoardRegistry | undefined>();
   // Loaded once: project updates (a streaming chat) must not keep postponing it.
@@ -171,94 +141,49 @@
     if (registry !== undefined) untrack(() => registry.ensure(ids));
   });
 
-  /** "Board" when the project's board is on, else "Enable board"; then "Team". */
-  function boardItems(workspace: WorkspaceSummary): MenuEntry[] {
-    const open = (): void => go(() => { store.selectWorkspace(workspace.id); store.navigate({ name: 'board', workspaceId: workspace.id }); });
-    const registry = boards;
-    const board: MenuEntry = remoteMode || registry?.enabled(workspace.id)
-      ? { label: $t('Board'), icon: KanbanSquare, onSelect: open }
-      : {
-          label: $t('Enable board'),
-          icon: KanbanSquare,
-          disabled: store.safeMode,
-          onSelect: () =>
-            void import('../board/boardStore.svelte')
-              .then((module) => module.boards.get(workspace.id).setEnabled(true))
-              .then(open, () => toasts.error($t('Could not enable the board'))),
-        };
-    return [
-      board,
-      { label: $t('Team'), icon: UsersRound, onSelect: () => go(() => { store.selectWorkspace(workspace.id); store.navigate({ name: 'team', workspaceId: workspace.id }); }) },
-    ];
-  }
-
   let projectDialog = $state<ProjectDialogRequest | undefined>();
   // Both are loaded on first use, like the project dialogs.
   let markTarget = $state<{ kind: 'project' | 'session'; id: string } | undefined>();
   let renamingId = $state<string | undefined>();
-  let renameDraft = $state('');
-  let renameError = $state('');
   let renameBusy = $state(false);
-  let renameInput = $state<HTMLInputElement | null>(null);
-  let renameFocusTimer: ReturnType<typeof setTimeout> | undefined;
   let chatTooltip = $state<{ sessionId: string; clipped: boolean; left: number; top: number } | undefined>();
   let tooltipTimer: ReturnType<typeof setTimeout> | undefined;
   let tooltipSourceId = '';
+  let ChatRowMenu = $state<typeof import('./ChatMenu.svelte').default | undefined>();
+  let ProjectMenu = $state<typeof import('./ProjectMenu.svelte').default | undefined>();
+  // Loaded after first paint; until then a chat row is still a plain button.
+  $effect(() => {
+    let alive = true;
+    void import('./ChatMenu.svelte')
+      .then((module) => {
+        if (alive) ChatRowMenu = module.default;
+      })
+      .catch(() => undefined);
+    void import('./ProjectMenu.svelte')
+      .then((module) => {
+        if (alive) ProjectMenu = module.default;
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  });
 
   async function focusChatRow(sessionId: string): Promise<void> {
     await tick();
     treeElement?.querySelector<HTMLElement>(`.chat[data-chat-id="${CSS.escape(sessionId)}"]`)?.focus();
   }
 
-  async function startRename(session: WorkspaceSession): Promise<void> {
+  function startRename(session: WorkspaceSession): void {
     if (renameBusy) return;
     stopChatTooltip();
     renamingId = session.id;
-    renameDraft = session.title;
-    renameError = '';
-    await tick();
-    const focusInput = (): void => {
-      if (renamingId !== session.id || !renameInput) return;
-      renameInput.focus();
-      renameInput.select();
-    };
-    focusInput();
-    clearTimeout(renameFocusTimer);
-    renameFocusTimer = setTimeout(focusInput, 0);
   }
 
-  function cancelRename(sessionId: string, restoreFocus: boolean): void {
+  function closeRename(sessionId: string, restoreFocus: boolean): void {
     if (renamingId !== sessionId) return;
-    clearTimeout(renameFocusTimer);
     renamingId = undefined;
-    renameError = '';
     if (restoreFocus) void focusChatRow(sessionId);
-  }
-
-  async function saveRename(session: WorkspaceSession): Promise<void> {
-    if (renameBusy || renamingId !== session.id) return;
-    if (renameDraft.trim() === session.title) {
-      cancelRename(session.id, true);
-      return;
-    }
-    renameBusy = true;
-    renameError = '';
-    const failure = await store.renameChat(session.id, renameDraft);
-    renameBusy = false;
-    if (renamingId !== session.id) return;
-    if (failure === undefined) {
-      clearTimeout(renameFocusTimer);
-      renamingId = undefined;
-      renameError = '';
-      void focusChatRow(session.id);
-    } else {
-      renameError = failure;
-      await tick();
-      if (renameInput && renamingId === session.id) {
-        renameInput.focus();
-        renameInput.select();
-      }
-    }
   }
 
   function startChatTooltip(session: WorkspaceSession, event: PointerEvent | FocusEvent): void {
@@ -287,25 +212,6 @@
     if (chatTooltip && (sessionId === undefined || chatTooltip.sessionId === sessionId)) chatTooltip = undefined;
   }
 
-  function updatedLabel(iso: string | undefined, locale: 'en' | 'ru', current: number): string {
-    if (!iso) return '';
-    const time = new Date(iso).getTime();
-    if (!Number.isFinite(time)) return '';
-    const tag = locale === 'ru' ? 'ru-RU' : 'en-US';
-    const absolute = new Intl.DateTimeFormat(tag, { dateStyle: 'medium', timeStyle: 'short' }).format(time);
-    const diff = time - current;
-    const abs = Math.abs(diff);
-    const relative = new Intl.RelativeTimeFormat(tag, { numeric: 'auto' });
-    let text: string;
-    if (abs < 60_000) text = relative.format(0, 'second');
-    else if (abs < 3_600_000) text = relative.format(Math.round(diff / 60_000), 'minute');
-    else if (abs < 86_400_000) text = relative.format(Math.round(diff / 3_600_000), 'hour');
-    else if (abs < 30 * 86_400_000) text = relative.format(Math.round(diff / 86_400_000), 'day');
-    else if (abs < 365 * 86_400_000) text = relative.format(Math.round(diff / (30 * 86_400_000)), 'month');
-    else text = relative.format(Math.round(diff / (365 * 86_400_000)), 'year');
-    return `${absolute} · ${text}`;
-  }
-
   function withoutTabStop(props: Record<string, unknown>): Record<string, unknown> {
     const rest = { ...props };
     delete rest.tabindex;
@@ -329,84 +235,13 @@
     }));
   }
 
-  /** Rename, pin, archive, mark and delete for one chat; a sidekick in use and a pipeline member cannot be deleted here. */
-  function chatItems(session: WorkspaceSession, nested: boolean): MenuEntry[] {
-    const running = ['starting', 'running', 'stopping'].includes(session.status);
-    const approval = approvalsBySession.has(session.id);
-    const child = nested || parentOf(session.id) !== undefined;
-    const canOrganize = !child && !session.runId;
-    const pinned = store.isChatPinned(session.id);
-    const archived = store.isChatArchived(session.id);
-    const deletable = !session.runId && !fusionMembership.isCurrentSidekick(session.id) && !remoteMode;
-    const project = projects.find((row) => row.id === session.workspaceId);
-    const canMove = !remoteMode && !store.safeMode && nanoAccount.signedIn
-      && nanoAccount.status?.capabilities?.executionHosts === true && !session.runId
-      && (isNativeWorkHarness(session.harness) || (session.harness === 'nano'
-        && (session.model?.provider === undefined || session.model.provider === 'nano')))
-      && (fusionMembership.peek(session.id)?.role === null || fusionMembership.isMovableLead(session.id)) && !linkParentOf?.(session.id)
-      && project?.trust === 'trusted' && !project.missing;
-    return [
-      { label: $t('Rename…'), icon: Pencil, onSelect: () => void startRename(session) },
-      ...(archived
-        ? [{ label: $t('Restore chat'), icon: ArchiveRestore, disabled: !canOrganize, onSelect: () => store.toggleChatArchive(session.id) }]
-        : [
-            {
-              label: pinned ? $t('Unpin chat') : $t('Pin chat'),
-              icon: pinned ? PinOff : Pin,
-              disabled: !canOrganize,
-              onSelect: () => store.toggleChatPin(session.id),
-            },
-            {
-              label: $t('Archive chat'),
-              icon: ArchiveBox,
-              disabled: !canOrganize || running || approval,
-              onSelect: () => store.toggleChatArchive(session.id),
-            },
-          ]),
-      { label: $t('Mark…'), icon: SmilePlus, onSelect: () => (markTarget = { kind: 'session', id: session.id }) },
-      ...(onOpenBeside ? [{ label: $t('Open to the side'), icon: Columns2, onSelect: () => onOpenBeside?.(session.id) }] : []),
-      ...(canMove ? [{ label: $t('Move work to another device…'), icon: MonitorSmartphone,
-        disabled: session.status !== 'idle' && session.status !== 'running' &&
-          (session.status !== 'closed' || !nanoWorkRecovery.get(session.id)),
-        onSelect: () => go(() => onMoveWork(session.id)) }] : []),
-      ...(deletable
-        ? [
-            { type: 'separator' as const },
-            { label: $t('Delete chat…'), icon: Trash, danger: true, disabled: running || store.safeMode, onSelect: () => onDeleteSession(session.id) },
-          ]
-        : []),
-    ];
-  }
-  /** Rename, pin and remove act on PiUI's registry only, never on the folder. */
-  function manageItems(workspace: WorkspaceSummary): MenuEntry[] {
-    const pinned = isPinned(store.projectSummaries, workspace.id);
-    return [
-      { type: 'separator' },
-      ...(!remoteMode && !store.safeMode && workspace.trust === 'trusted' && !workspace.missing
-        && hostSupports('workspace_native_sessions_v1', 'workspace_bind_native_session_v1')
-        ? [{ label: $t('Open existing session…'), icon: ScrollText, onSelect: () => (projectDialog = { kind: 'open-native', workspace }) }]
-        : []),
-      { label: $t('Mark…'), icon: SmilePlus, onSelect: () => (markTarget = { kind: 'project', id: workspace.id }) },
-      { label: $t('Rename…'), icon: Pencil, onSelect: () => (projectDialog = { kind: 'rename', workspace }) },
-      {
-        label: pinned ? $t('Unpin') : $t('Pin to top'),
-        icon: pinned ? PinOff : Pin,
-        onSelect: () => void store.setProjectPinned(workspace.id, !pinned).catch(() => toasts.error($t('Could not update the project'))),
-      },
-      { label: $t('Remove from Nano Desktop…'), icon: FolderMinus, danger: true, disabled: store.safeMode, onSelect: () => (projectDialog = { kind: 'remove', workspace }) },
-    ];
-  }
-
   const route = $derived(store.route);
   /** Top-level chats shown per project; "Show more" raises it by one page. */
   let chatLimits = $state<Record<string, number>>({});
   let archiveProject = $state<string>();
-  function archiveMenu(id: string, count: number): MenuEntry[] {
-    if (!count) return [];
-    return [{ label: $t('Archived chats'), icon: ArchiveBox, onSelect: () => {
-      archiveProject = id;
-      if (store.collapsedProjects.includes(id)) store.toggleProject(id);
-    } }];
+  function openArchive(id: string): void {
+    archiveProject = id;
+    if (store.collapsedProjects.includes(id)) store.toggleProject(id);
   }
   $effect(() => {
     const id = archiveProject;
@@ -432,7 +267,6 @@
   $effect(() => () => {
     clearTimeout(scrollTimer);
     clearTimeout(tooltipTimer);
-    clearTimeout(renameFocusTimer);
   });
 </script>
 
@@ -520,135 +354,101 @@
 </nav>
 
 {#if chatTooltip}
-  {@const tipSessionId = chatTooltip.sessionId}
-  {@const tipLeft = chatTooltip.left}
-  {@const tipTop = chatTooltip.top}
-  {@const tipClipped = chatTooltip.clipped}
-  {@const tipSession = store.catalog.sessions.find((item) => item.id === tipSessionId)}
+  {@const tip = chatTooltip}
+  {@const tipSession = store.catalog.sessions.find((item) => item.id === tip.sessionId)}
   {#if tipSession}
-    {@const tipWorktree = placements.get(tipSession.id)?.worktree}
-    {@const tipUpdated = updatedLabel(tipSession.updatedAt, $language, now)}
-    <div
-      class="chat-tooltip"
-      id="chat-tooltip"
-      role="tooltip"
-      style:left={`${tipLeft}px`}
-      style:top={`${tipTop}px`}
-    >
-      {#if tipClipped}<div class="chat-tooltip__title">{tipSession.title}</div>{/if}
-      {#if tipUpdated}
-        <div class="chat-tooltip__row">
-          <Clock3 size={12} aria-hidden="true" />
-          <time datetime={tipSession.updatedAt}>{tipUpdated}</time>
-        </div>
-      {/if}
-      <div class="chat-tooltip__row">
-        <HarnessMark kind={tipSession.harness} size={12} />
-        <span>{harnessMeta(tipSession.harness).label}</span>
-        {#if tipSession.model?.name}
-          <Sparkles size={12} aria-hidden="true" />
-          <span class="chat-tooltip__model">{tipSession.model.name}</span>
-        {/if}
-      </div>
-      {#if tipWorktree}
-        <div class="chat-tooltip__row">
-          <GitBranch size={12} aria-hidden="true" />
-          <span>{tipWorktree.branch}</span>
-        </div>
-      {/if}
-    </div>
+    {#await import('./ChatTooltip.svelte') then tooltip}
+      <tooltip.default session={tipSession} clipped={tip.clipped} left={tip.left} top={tip.top} />
+    {/await}
   {/if}
 {/if}
 
-{#snippet chat(session: WorkspaceSession, hidden: WorkspaceSession[], nested: boolean)}
+{#snippet chatTarget(session: WorkspaceSession, nested: boolean, hidden: WorkspaceSession[], menuProps: Record<string, unknown>)}
   {@const status = sessionStatus(session) ?? hidden.map(sessionStatus).find((value) => value !== undefined)}
   {@const worktree = placements.get(session.id)?.worktree}
   {@const mark = marks.session(session.id)}
+  {@const pinned = store.isChatPinned(session.id)}
+  <button
+    {...withoutTabStop(menuProps)}
+    type="button"
+    class="chat"
+    class:chat--current={store.selectedSessionId === session.id}
+    data-chat-id={session.id}
+    aria-current={store.selectedSessionId === session.id ? 'page' : undefined}
+    aria-describedby={chatTooltip?.sessionId === session.id ? 'chat-tooltip' : undefined}
+    aria-keyshortcuts="Shift+F10"
+    draggable="true"
+    ondragstart={(event) => {
+      event.dataTransfer?.setData('application/x-piui-chat', session.id);
+      if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
+    }}
+    onclick={() => {
+      stopChatTooltip();
+      go(() => void store.openSession(session.id));
+    }}
+    onkeydown={(event) => rowKeydown(event)}
+    onpointerenter={(event) => startChatTooltip(session, event)}
+    onpointerleave={() => stopChatTooltip(session.id)}
+    onpointerdowncapture={() => stopChatTooltip(session.id)}
+    oncontextmenucapture={() => stopChatTooltip(session.id)}
+    onfocus={(event) => startChatTooltip(session, event)}
+    onblur={() => stopChatTooltip(session.id)}
+  >
+    {#if worktree}
+      <span class="chat__worktree" class:chat__worktree--gone={worktree.state !== 'ready'}><GitBranch size={12} /></span>
+    {/if}
+    {#if mark}<Mark {mark} size={13} />{/if}
+    {#if pinned}<span class="chat__pin" aria-hidden="true"><Pin size={11} /></span>{/if}
+    <span class="chat__title">{session.title}</span>
+    {#if pinned}<span class="visually-hidden">{$t('Pinned')}</span>{/if}
+    {#if worktree}<span class="visually-hidden">{$t('in worktree {0}', [worktree.branch])}</span>{/if}
+    <span class="chat__end">
+      {#if status}
+        <StatusDot {status} label={status === 'waiting' ? $t('Needs your decision') : status === 'running' ? $t('Running') : $t('Failed')} />
+      {:else if attentionKind?.(session.id)}
+        <span class="chat__attention" role="img" aria-label={attentionLabel(attentionKind?.(session.id))}></span>
+      {/if}
+    </span>
+  </button>
+{/snippet}
+
+{#snippet chat(session: WorkspaceSession, hidden: WorkspaceSession[], nested: boolean)}
   {@const pinned = store.isChatPinned(session.id)}
   {@const archived = store.isChatArchived(session.id)}
   {@const child = nested || parentOf(session.id) !== undefined}
   {@const canOrganize = !child && !session.runId}
   {@const renamingThis = renamingId === session.id}
   {#if renamingThis}
-    <div class="chat chat--renaming">
-      <input
-        bind:this={renameInput}
-        bind:value={renameDraft}
-        class="chat__rename-input"
-        aria-label={$t('Chat title')}
-        aria-invalid={renameError ? 'true' : undefined}
-        aria-describedby={renameError ? `chat-rename-error-${session.id}` : undefined}
-        maxlength="120"
-        disabled={renameBusy}
-        onkeydown={(event) => {
-          if (event.isComposing) return;
-          if (event.key === 'Enter') {
-            event.preventDefault();
-            event.stopPropagation();
-            void saveRename(session);
-          } else if (event.key === 'Escape') {
-            event.preventDefault();
-            event.stopPropagation();
-            cancelRename(session.id, true);
-          }
-        }}
-        onblur={(event) => {
-          if (renameBusy) return;
-          const next = event.relatedTarget;
-          if (next instanceof Node && !(event.currentTarget.closest('li')?.contains(next))) cancelRename(session.id, false);
-        }}
+    {#await import('./ChatRename.svelte') then rename}
+      <rename.default
+        {session}
+        onDone={(restoreFocus) => closeRename(session.id, restoreFocus)}
+        onBusyChange={(busy) => (renameBusy = busy)}
       />
-    </div>
-    {#if renameError}
-      <p class="chat__rename-error" id={`chat-rename-error-${session.id}`} role="alert">{$t(renameError)}</p>
-    {/if}
+    {/await}
   {:else}
-    <ContextMenu items={chatItems(session, nested)}>
-      {#snippet target(menuProps)}
-        <button
-          {...withoutTabStop(menuProps)}
-          type="button"
-          class="chat"
-          class:chat--current={store.selectedSessionId === session.id}
-          data-chat-id={session.id}
-          aria-current={store.selectedSessionId === session.id ? 'page' : undefined}
-          aria-describedby={chatTooltip?.sessionId === session.id ? 'chat-tooltip' : undefined}
-          aria-keyshortcuts="Shift+F10"
-          draggable="true"
-          ondragstart={(event) => {
-            event.dataTransfer?.setData('application/x-piui-chat', session.id);
-            if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
-          }}
-          onclick={() => {
-            stopChatTooltip();
-            go(() => void store.openSession(session.id));
-          }}
-          onkeydown={(event) => rowKeydown(event)}
-          onpointerenter={(event) => startChatTooltip(session, event)}
-          onpointerleave={() => stopChatTooltip(session.id)}
-          onpointerdowncapture={() => stopChatTooltip(session.id)}
-          oncontextmenucapture={() => stopChatTooltip(session.id)}
-          onfocus={(event) => startChatTooltip(session, event)}
-          onblur={() => stopChatTooltip(session.id)}
-        >
-          {#if worktree}
-            <span class="chat__worktree" class:chat__worktree--gone={worktree.state !== 'ready'}><GitBranch size={12} /></span>
-          {/if}
-          {#if mark}<Mark {mark} size={13} />{/if}
-          {#if pinned}<span class="chat__pin" aria-hidden="true"><Pin size={11} /></span>{/if}
-          <span class="chat__title">{session.title}</span>
-          {#if pinned}<span class="visually-hidden">{$t('Pinned')}</span>{/if}
-          {#if worktree}<span class="visually-hidden">{$t('in worktree {0}', [worktree.branch])}</span>{/if}
-          <span class="chat__end">
-            {#if status}
-              <StatusDot {status} label={status === 'waiting' ? $t('Needs your decision') : status === 'running' ? $t('Running') : $t('Failed')} />
-            {:else if attentionKind?.(session.id)}
-              <span class="chat__attention" role="img" aria-label={attentionLabel(attentionKind?.(session.id))}></span>
-            {/if}
-          </span>
-        </button>
-      {/snippet}
-    </ContextMenu>
+    {#if ChatRowMenu}
+      {@const ChatMenu = ChatRowMenu}
+      <ChatMenu
+        {session}
+        {canOrganize}
+        approval={approvalsBySession.has(session.id)}
+        project={projects.find((item) => item.id === session.workspaceId)}
+        {linkParentOf}
+        onRename={startRename}
+        onMark={(target) => (markTarget = target)}
+        {onOpenBeside}
+        {onMoveWork}
+        {onDeleteSession}
+        {onNavigate}
+      >
+        {#snippet row(menuProps)}
+          {@render chatTarget(session, nested, hidden, menuProps)}
+        {/snippet}
+      </ChatMenu>
+    {:else}
+      {@render chatTarget(session, nested, hidden, {})}
+    {/if}
     <div class="chat__actions">
       <button
         type="button"
@@ -666,7 +466,7 @@
         type="button"
         class="tiny-action"
         aria-label={$t('Rename chat')}
-        onclick={() => void startRename(session)}
+        onclick={() => startRename(session)}
       >
         <Pencil size={13} />
       </button>
@@ -701,35 +501,21 @@
         {/if}
       </button>
       <div class="project__actions">
-        {#if !workspace.personal && !remoteMode}
-          <Menu
-            align="end"
-            items={[
-              ...(workspace.trust === 'restricted'
-                ? [{ label: $t('Trust this folder…'), icon: ShieldCheck, onSelect: () => onTrust(workspace) }]
-                : []),
-              ...boardItems(workspace),
-              { label: $t('Pipelines'), icon: Workflow, onSelect: () => go(() => { store.selectWorkspace(workspace.id); store.navigate({ name: 'pipelines', section: 'systems' }); }) },
-              historyItem(workspace),
-              ...archiveMenu(workspace.id, groups.archived.length),
-              ...manageItems(workspace),
-            ]}
-          >
-            {#snippet trigger(props)}
-              <button type="button" class="tiny-action" aria-label={$t('Options for {0}', [name])} {...props}><Ellipsis size={14} /></button>
-            {/snippet}
-          </Menu>
+        {#if ProjectMenu}
+          {@const ProjectMenuComponent = ProjectMenu}
+          <ProjectMenuComponent
+            {workspace}
+            {name}
+            archivedCount={groups.archived.length}
+            {boards}
+            {onTrust}
+            {onNavigate}
+            onDialog={(request) => (projectDialog = request)}
+            onMark={(target) => (markTarget = target)}
+            onArchive={openArchive}
+          />
         {:else}
-          <Menu align="end" items={[
-            ...(!workspace.personal && workspace.trust === 'trusted' && hostSupports('board_command_v1', 'teammates_command_v1') ? boardItems(workspace) : []),
-            ...(!workspace.personal && pipelineSectionAvailable('systems') ? [{ label: $t('Pipelines'), icon: Workflow, onSelect: () => go(() => { store.selectWorkspace(workspace.id); store.navigate({ name: 'pipelines', section: 'systems' }); }) }] : []),
-            historyItem(workspace),
-            ...archiveMenu(workspace.id, groups.archived.length),
-          ]}>
-            {#snippet trigger(props)}
-              <button type="button" class="tiny-action" aria-label={$t('Options for {0}', [name])} {...props}><Ellipsis size={14} /></button>
-            {/snippet}
-          </Menu>
+          <button type="button" class="tiny-action" aria-label={$t('Options for {0}', [name])} disabled><Ellipsis size={14} /></button>
         {/if}
         {#if !workspace.personal && boards?.enabled(workspace.id)}
           <button
@@ -888,7 +674,7 @@
     display: flex;
     gap: 2px;
   }
-  .tiny-action {
+  .sidebar :global(.tiny-action) {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -900,7 +686,7 @@
     background: transparent;
     color: var(--piui-text-muted);
   }
-  .tiny-action:hover:not(:disabled) {
+  .sidebar :global(.tiny-action:hover:not(:disabled)) {
     background: var(--piui-hover);
     color: var(--piui-text);
   }
@@ -991,7 +777,7 @@
   }
   @media (hover: none) {
     .project__row .project__actions { opacity: 1; }
-    .project__actions .tiny-action,
+    .project__actions :global(.tiny-action),
     .project__row :global(.project-new-chat) { min-width: 44px; min-height: 44px; }
   }
   .project__toggle {
@@ -1117,30 +903,6 @@
   .chats > li > button.chat {
     padding-right: calc(var(--piui-space-2) + var(--row-actions));
   }
-  .chat--renaming {
-    padding: 0 4px;
-  }
-  .chats > li:has(> .chat__toggle) > .chat--renaming {
-    padding-right: 52px;
-  }
-  .chat__rename-input {
-    width: 100%;
-    height: 24px;
-    padding: 0 var(--piui-space-1);
-    border: 1px solid var(--piui-focus);
-    border-radius: var(--piui-radius-xs);
-    background: var(--piui-bg-raised);
-    color: var(--piui-text);
-    font: inherit;
-    outline: none;
-  }
-  .chat__rename-error {
-    margin: 2px 0;
-    padding: 0 var(--piui-space-2);
-    color: var(--piui-danger);
-    font-size: var(--piui-text-xs);
-    line-height: var(--piui-leading-tight);
-  }
   .chat__attention {
     width: 7px;
     height: 7px;
@@ -1216,49 +978,6 @@
   }
   .chats__more:hover {
     background: var(--piui-hover);
-    color: var(--piui-text);
-  }
-  .chat-tooltip {
-    position: fixed;
-    z-index: var(--piui-z-tooltip);
-    display: grid;
-    gap: 4px;
-    max-width: min(340px, 100vw - 16px);
-    padding: 8px 10px;
-    border: 1px solid var(--piui-border);
-    border-radius: var(--piui-radius-md);
-    background: var(--piui-surface-3);
-    color: var(--piui-text);
-    box-shadow: var(--piui-shadow-2);
-    font-size: var(--piui-text-sm);
-    line-height: var(--piui-leading-tight);
-    transform: translateY(-50%);
-    pointer-events: none;
-    animation: piui-fade-in var(--piui-duration-fast) var(--piui-ease-out);
-  }
-  .chat-tooltip__title {
-    color: var(--piui-text);
-    font-weight: var(--piui-weight-medium);
-    overflow-wrap: anywhere;
-  }
-  .chat-tooltip__row {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    min-width: 0;
-    color: var(--piui-text-muted);
-  }
-  .chat-tooltip__row :global(svg) {
-    flex: none;
-  }
-  .chat-tooltip__row span,
-  .chat-tooltip__row time {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .chat-tooltip__model {
     color: var(--piui-text);
   }
   .hint {

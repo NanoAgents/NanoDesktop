@@ -18,6 +18,7 @@ const barButtons = (page: Page): Promise<string[]> =>
 
 async function openChat(lab: Lab): Promise<void> {
   await lab.open('demo', '&nano=signed-in');
+  await lab.showMoreChats('piui');
   await lab.chat(/Route host calls through one transport/).click();
   await expect(lab.page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
 }

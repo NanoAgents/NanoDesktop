@@ -8,6 +8,7 @@ import { expect, test, type Lab } from './fixtures';
 const dictate = (page: Page): Locator => page.getByRole('button', { name: 'Dictate', exact: true });
 
 async function openChat(lab: Lab): Promise<void> {
+  await lab.showMoreChats('piui');
   await lab.chat(/Route host calls through one transport/).click();
   await expect(lab.page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
 }

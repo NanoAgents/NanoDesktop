@@ -16,6 +16,7 @@ function card(page: Page, name: string): Locator {
 
 async function openChat(lab: Lab): Promise<void> {
   await lab.open();
+  await lab.showMoreChats('piui');
   await lab.chat(CHAT).click();
   await expect(card(lab.page, 'transport-diagram.png')).toBeVisible();
 }

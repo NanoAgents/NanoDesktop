@@ -220,6 +220,7 @@ test.describe('command palette', () => {
     await search.fill('deploy-preview');
     await expect(palette.getByRole('option', { name: /\/deploy-preview/ })).toContainText('Pi · extension');
     await page.keyboard.press('Escape');
+    await lab.showMoreChats('piui');
     await lab.chat(/Route host calls through one transport/).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Route host calls through one transport' })).toBeVisible();
     await page.keyboard.press('Control+k');

@@ -11,6 +11,7 @@ import { expect, test, type Lab } from './fixtures';
 const LAZY_VIEW_MS = 30_000;
 
 async function openReview(lab: Lab, chat: RegExp): Promise<Locator> {
+  await lab.showMoreChats('piui');
   await lab.chat(chat).click();
   await lab.page.getByRole('button', { name: 'Review changes' }).click();
   const review = lab.page.getByRole('complementary', { name: 'Review changes' });
@@ -194,6 +195,7 @@ test.describe('worktree chats', () => {
 
   test('removing a worktree with changes needs an explicit confirmation and keeps the chat', async ({ lab, page }) => {
     await lab.open();
+    await lab.showMoreChats('piui');
     await lab.chat(/Try a denser review layout/).click();
     await page.getByRole('button', { name: 'Details' }).click();
     const details = page.getByRole('complementary', { name: 'Chat details' });
@@ -273,6 +275,7 @@ test.describe('worktree management', () => {
 test.describe('continue elsewhere', () => {
   test('continue in another harness prefills a draft and links back to the source', async ({ lab, page }) => {
     await lab.open();
+    await lab.showMoreChats('piui');
     await lab.chat(/Route host calls through one transport/).click();
     await page.getByRole('button', { name: 'Chat actions' }).click();
     await page.getByRole('menuitem', { name: 'Continue in another harness…' }).click();
@@ -298,6 +301,7 @@ test.describe('continue elsewhere', () => {
   test('a cancelled handoff restores the earlier new chat draft', async ({ lab, page }) => {
     await lab.open();
     await home(page).getByRole('textbox', { name: 'Message' }).fill('My own draft');
+    await lab.showMoreChats('piui');
     await lab.chat(/Route host calls through one transport/).click();
     await page.getByRole('button', { name: 'Chat actions' }).click();
     await page.getByRole('menuitem', { name: 'Continue in another harness…' }).click();
@@ -372,6 +376,7 @@ for (const theme of ['light', 'dark'] as const) {
       expect(await axeBlocking(page, '[role="dialog"]'), 'revert dialog').toEqual([]);
       await revert.getByRole('button', { name: 'Cancel' }).click();
 
+      await lab.showMoreChats('piui');
       await lab.chat(/Try a denser review layout/).click();
       await page.getByRole('button', { name: 'Details' }).click();
       const details = page.getByRole('complementary', { name: 'Chat details' });
@@ -408,6 +413,7 @@ for (const theme of ['light', 'dark'] as const) {
     test('handoff banner and the continue in Nano Desktop dialog pass axe', async ({ lab, page }) => {
       test.slow(); // axe's contrast pass is CPU-heavy.
       await lab.open();
+      await lab.showMoreChats('piui');
       await lab.chat(/Route host calls through one transport/).click();
       await page.getByRole('button', { name: 'Chat actions' }).click();
       await page.getByRole('menuitem', { name: 'Continue in another harness…' }).click();

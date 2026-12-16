@@ -14,6 +14,7 @@ function home(page: Page): Locator {
 }
 
 async function openChat(lab: Lab, title: RegExp): Promise<Locator> {
+  await lab.showMoreChats('piui');
   await lab.chat(title).click();
   const message = lab.page.getByRole('textbox', { name: 'Message' });
   await expect(message).toBeVisible();

@@ -37,6 +37,7 @@ test.describe('chat pipelines', () => {
     await lab.option(/^Agent chooses a pipeline/).click();
     await expect(page.getByRole('button', { name: 'Agent chooses a pipeline' })).toBeVisible();
 
+    await lab.showMoreChats('piui');
     await lab.chat(/Route host calls through one transport/).click();
     await expect(page.getByRole('button', { name: 'Agent chooses a pipeline' })).toHaveCount(0);
     await page.getByRole('textbox', { name: 'Message' }).fill('Review this other chat directly');
@@ -108,6 +109,7 @@ test.describe('chat pipelines', () => {
     await editor.getByRole('button', { name: 'Save', exact: true }).click();
     await expect(lab.toast('Pipeline saved')).toBeVisible();
 
+    await lab.showMoreChats('piui');
     await lab.chat(/Route host calls through one transport/).click();
     const message = page.getByRole('textbox', { name: 'Message', exact: true });
     await expect(message).toBeVisible();

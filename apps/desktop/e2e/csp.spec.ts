@@ -57,6 +57,7 @@ test('chat file previews load from blob: URLs under the app CSP', async ({ lab, 
   expect(APP_CSP).toContain("media-src 'self' blob:;");
   expect(APP_CSP).not.toMatch(/(?:script|style|connect|frame)-src[^;]*blob:/);
   await lab.open();
+  await lab.showMoreChats('piui');
   await lab.chat(/Route host calls through one transport/).click();
   const image = page.locator('[data-file-name="transport-diagram.png"] img');
   await expect(image).toHaveAttribute('src', /^blob:/);
@@ -145,6 +146,7 @@ test('main screens run under the app CSP without violations', async ({ lab, page
   await mcp.getByRole('button', { name: 'Decline' }).click();
   await expect(mcp).toBeHidden();
   await clean('MCP form request');
+  await lab.showMoreChats('piui');
   await lab.chat(/Route host calls through one transport/).click();
   await page.getByRole('textbox', { name: 'Message' }).fill('/run');
   await page.getByRole('textbox', { name: 'Message' }).press('Enter');

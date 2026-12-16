@@ -64,6 +64,7 @@ test.describe('chat activity', () => {
 
   test('a finished turn leaves its answer and folds the work and the replies between the steps behind one control', async ({ lab, page }) => {
     await lab.open();
+    await lab.showMoreChats('piui');
     await lab.chat(/Route host calls through one transport/).click();
     const transcript = page.getByRole('region', { name: 'Conversation messages' });
 
@@ -99,6 +100,7 @@ test.describe('chat activity', () => {
 
   test('a control reached with the keyboard stays in view', async ({ lab, page }) => {
     await lab.open();
+    await lab.showMoreChats('piui');
     await lab.chat(/Route host calls through one transport/).click();
     const transcript = page.getByRole('region', { name: 'Conversation messages' });
     const control = transcript.getByRole('button', { name: /^Worked for/ });
@@ -117,6 +119,7 @@ test.describe('chat activity', () => {
 
   test('message actions stay out of the way until reached, except on the last answer', async ({ lab, page }) => {
     await lab.open();
+    await lab.showMoreChats('piui');
     await lab.chat(/Route host calls through one transport/).click();
     const transcript = page.getByRole('region', { name: 'Conversation messages' });
     const answers = transcript.locator('article.assistant');
@@ -141,6 +144,7 @@ test.describe('chat activity', () => {
 
   test('only a failed call shows the error state', async ({ lab, page }) => {
     await lab.open();
+    await lab.showMoreChats('piui');
     await lab.chat(/Investigate crash on startup/).click();
     const transcript = page.getByRole('region', { name: 'Conversation messages' });
 

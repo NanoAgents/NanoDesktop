@@ -54,6 +54,7 @@ test.describe('new chat', () => {
 
   test('shows a reply during preparation and keeps the draft if delivery fails', async ({ lab, page }) => {
     await lab.open();
+    await lab.showMoreChats('piui');
     await lab.chat(/Route host calls through one transport/).click();
     const editor = page.getByRole('textbox', { name: 'Message' });
     const transcript = page.getByRole('region', { name: 'Conversation messages' });
@@ -84,6 +85,7 @@ test.describe('new chat', () => {
 
   test('does not clear a new draft when an earlier send completes after reopening the chat', async ({ lab, page }) => {
     await lab.open();
+    await lab.showMoreChats('piui');
     const row = lab.chat(/Route host calls through one transport/);
     await row.click();
     const editor = page.getByRole('textbox', { name: 'Message' });
@@ -132,6 +134,7 @@ test.describe('new chat', () => {
         }] } };
       };
     }, '/src/host-api/workspaceClient.ts');
+    await lab.showMoreChats('piui');
     await lab.chat(/Route host calls through one transport/).click();
     const link = page.getByRole('link', { name: 'Browser fixture' });
     await link.focus();
@@ -163,6 +166,7 @@ test.describe('new chat', () => {
 
   test('a Codex chat in use shows its transcript and resumes when the writer releases it', async ({ lab, page }) => {
     await lab.open('demo');
+    await lab.showMoreChats('piui');
     await lab.openSettings();
     await page.getByRole('group', { name: 'Language' }).getByRole('radio', { name: 'Русский' }).click();
     // The first open gets the host's read-only fallback. Resume reaches the
@@ -212,6 +216,7 @@ test.describe('new chat', () => {
     await expect(page.getByText('Safe mode: history is read-only and agents are not started.')).toBeVisible();
     await expect(home(page).getByRole('textbox', { name: 'Message' })).toBeDisabled();
     await expect(home(page).getByRole('button', { name: 'Start chat' })).toBeDisabled();
+    await lab.showMoreChats('piui');
     await lab.chat(/Route host calls through one transport/).click();
     await expect(page.getByRole('region', { name: 'Conversation messages' })).toContainText('Does anything still import Tauri directly');
     await expect(page.getByText('Runtime actions are disabled in safe mode. Your draft is preserved.')).toBeVisible();
@@ -279,6 +284,7 @@ test.describe('chat header', () => {
 test.describe('chat settings', () => {
   test('a reopened chat shows its model and reasoning before the menu is opened', async ({ lab, page }) => {
     await lab.open();
+    await lab.showMoreChats('piui');
     // A saved chat: opening it resumes the native session.
     await lab.chat(/Plan a weekend in Lisbon/).click();
     await expect(page.getByRole('button', { name: 'Claude Lab Haiku Low', exact: true })).toBeVisible();
@@ -447,6 +453,7 @@ test.describe('queue and steer', () => {
 
   test('an uncertain delivery blocks the queue until it is checked', async ({ lab, page }) => {
     await lab.open();
+    await lab.showMoreChats('piui');
     await lab.chat(/Investigate crash on startup/).click();
     const queue = page.getByRole('region', { name: 'Message queue' });
     await expect(queue).toContainText('Queue paused');

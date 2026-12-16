@@ -34,6 +34,7 @@ export const SCREENS: readonly Screen[] = [
   {
     name: 'chat-details',
     async open(lab) {
+      await lab.showMoreChats('piui');
       await lab.chat(/Route host calls through one transport/).click();
       await lab.page.getByRole('button', { name: 'Details' }).click();
       await expect(lab.page.getByRole('complementary', { name: 'Chat details' })).toBeVisible();
@@ -192,6 +193,7 @@ export const SCREENS: readonly Screen[] = [
   {
     name: 'run-from-chat',
     async open(lab) {
+      await lab.showMoreChats('piui');
       await lab.chat(/Route host calls through one transport/).click();
       const message = lab.page.getByRole('textbox', { name: 'Message' });
       await message.fill('/run');

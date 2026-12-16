@@ -13,6 +13,7 @@ async function seed(page: Page, entries: Entry[] = [review]): Promise<void> {
 }
 
 async function openChat(lab: Lab): Promise<Locator> {
+  await lab.showMoreChats('piui');
   await lab.chat(/Route host calls through one transport/).click();
   const editor = lab.page.getByRole('textbox', { name: 'Message', exact: true });
   await expect(editor).toBeVisible();
