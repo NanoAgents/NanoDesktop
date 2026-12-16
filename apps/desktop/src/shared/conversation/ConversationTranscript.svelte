@@ -21,6 +21,14 @@
   import MessageControls from './MessageControls.svelte';
   import AttachmentCard from './AttachmentCard.svelte';
   const t = useTranslation();
+  // One local midnight refresh per transcript, not a timer per message.
+  let today = $state(new Date());
+  $effect(() => {
+    const midnight = new Date(today);
+    midnight.setHours(24, 0, 0, 0);
+    const timer = setTimeout(() => { today = new Date(); }, midnight.getTime() - Date.now());
+    return () => clearTimeout(timer);
+  });
   const presentation = useConversationPresentation();
   import { splitImageMarkers } from '../../app/chat/composer/mentions';
   import { summarizeInteractiveBlocks } from '../../app/interactive/summaries';
@@ -209,15 +217,6 @@
   const shown = $derived<TimelineViewItem[]>(
     searching ? (matches[currentMatch] ? [{ type: 'block', block: matches[currentMatch] }] : []) : visible,
   );
-  // The chat's last answer keeps its actions in view; every other message shows them on hover or focus.
-  const latestAnswer = $derived.by(() => {
-    if (searching) return undefined;
-    for (let index = visible.length - 1; index >= 0; index -= 1) {
-      const item = visible[index]!;
-      if (item.type === 'block') return item.block.kind === 'assistant' ? item.block.id : undefined;
-    }
-    return undefined;
-  });
   // The agent works and has shown nothing yet for the last message: say so instead of leaving a gap.
   const awaiting = $derived.by(() => {
     if (running !== true || printMode || searching) return false;
@@ -609,9 +608,9 @@
 {#snippet messageFooter(block: TimelineBlock)}
   {@const controls = controlsByBlock.get(block.id)}
   {#if controls && !printMode}
-    <div class="message-footer" class:message-footer--user={block.kind === 'user'} class:message-footer--latest={block.id === latestAnswer}>
+    <div class="message-footer" class:message-footer--user={block.kind === 'user'}>
       {#key controls.id}
-      <MessageControls {controls} createdAt={block.createdAt} available={!!onMessageAction}
+      <MessageControls {controls} {language} {today} createdAt={block.createdAt} available={!!onMessageAction}
         busyActions={busyMessageActions} error={messageActionErrors[JSON.stringify(controls.id)] ?? ''} onAction={onMessageAction} />
       {/key}
     </div>
@@ -808,11 +807,9 @@
   .message-note { color: var(--piui-text-muted); font-size: var(--piui-text-xs); }
   .message-footer { margin-bottom: var(--piui-space-2); }
   .message-footer--user { display: flex; flex-direction: column; align-items: flex-end; }
-  /* The time and actions of a message stay out of the way until the reader reaches for it; the last answer keeps them in view. */
   .message-footer :global(.message-controls) { opacity: 0; transition: opacity var(--piui-duration-fast) var(--piui-ease-out); }
   .item:hover .message-footer :global(.message-controls),
-  .item:focus-within .message-footer :global(.message-controls),
-  .message-footer--latest :global(.message-controls),
+  .item:has(:global(:focus-visible)) .message-footer :global(.message-controls),
   .message-footer :global(.message-controls--branching) { opacity: 1; }
   @media (hover: none) { .message-footer :global(.message-controls) { opacity: 1; } }
   .item--controls > .user, .item--controls > .assistant { margin-bottom: 2px; }

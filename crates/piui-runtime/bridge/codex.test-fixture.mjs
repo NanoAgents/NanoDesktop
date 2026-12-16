@@ -86,6 +86,8 @@ const expectedSettings = settingsIndex >= 0 ? JSON.parse(process.argv[settingsIn
 const unknownItemsFixture = process.argv.includes("--unknown-items");
 const toolItemsFixture = process.argv.includes("--tool-items");
 const projectedItemsFixture = process.argv.includes("--projected-items");
+// `--timestamps`: deterministic live item timestamps for user/assistant blocks.
+const timestampsFixture = process.argv.includes("--timestamps");
 // `--paged-history`: a resumed thread whose newest page has a cursor.
 const pagedHistoryFixture = process.argv.includes("--paged-history");
 // `--resume-race`: the newest page shows a turn still running with a partial
@@ -630,6 +632,20 @@ input.on("line", (line) => {
     send({ method: "item/started", params: { threadId, turnId: "turn-fixture", startedAtMs: 3, item: { type: "agentMessage", id: "agent-fixture", text: "", phase: null, memoryCitation: null } } });
     send({ method: "item/agentMessage/delta", params: { threadId, turnId: "turn-fixture", itemId: "agent-fixture", delta: responseText } });
     send({ method: "item/completed", params: { threadId, turnId: "turn-fixture", completedAtMs: 4, item: { type: "agentMessage", id: "agent-fixture", text: responseText, phase: null, memoryCitation: null } } });
+    if (timestampsFixture) {
+      const user = { type: "userMessage", id: "time-user", content: [{ type: "text", text: "Timed question", text_elements: [] }] };
+      send({ method: "item/started", params: { threadId, turnId: "turn-fixture", startedAtMs: 1700000000123, item: user } });
+      send({ method: "item/completed", params: { threadId, turnId: "turn-fixture", completedAtMs: 1700000000999, item: user } });
+      const completionOnly = { type: "agentMessage", id: "time-fallback", text: "Completion only", phase: null, memoryCitation: null };
+      send({ method: "item/completed", params: { threadId, turnId: "turn-fixture", completedAtMs: 1700000002000, item: completionOnly } });
+      const invalidStart = { type: "agentMessage", id: "time-invalid-start", text: "", phase: null, memoryCitation: null };
+      send({ method: "item/started", params: { threadId, turnId: "turn-fixture", startedAtMs: "invalid", item: invalidStart } });
+      send({ method: "item/agentMessage/delta", params: { threadId, turnId: "turn-fixture", itemId: "time-invalid-start", delta: "Recovered" } });
+      send({ method: "item/completed", params: { threadId, turnId: "turn-fixture", completedAtMs: 1700000003000, item: { ...invalidStart, text: "Recovered" } } });
+      const untimed = { type: "agentMessage", id: "time-missing", text: "No time", phase: null, memoryCitation: null };
+      send({ method: "item/started", params: { threadId, turnId: "turn-fixture", item: untimed } });
+      send({ method: "item/completed", params: { threadId, turnId: "turn-fixture", item: untimed } });
+    }
     if (elicitationTurnFixture) {
       elicitation(970, { turnId: "turn-fixture", mode: "form", _meta: null, message: "Continue the search?", requestedSchema: { type: "object", properties: {} } });
     }

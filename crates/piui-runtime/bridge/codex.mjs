@@ -692,10 +692,23 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
       }
     }
   };
-  const buildBlock = (item, overrideStatus) => {
+  // Native timestamps only: positive finite Unix instants that form a valid
+  // date, in milliseconds for live item envelopes and seconds for history turns.
+  const createdAtFromMs = (value) => {
+    if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return undefined;
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? undefined : date.toISOString();
+  };
+  const historyCreatedAt = (item, turn) => createdAtFromMs(item?.startedAtMs)
+    ?? createdAtFromMs(item?.completedAtMs)
+    ?? (typeof turn?.startedAt === "number" ? createdAtFromMs(turn.startedAt * 1000) : undefined);
+  const buildBlock = (item, overrideStatus, createdAt) => {
     const kind = itemKind(item.type);
     const existing = blocks.get(item.id);
     const { status: projectedStatus, ...projectedFields } = projectedToolFields(item);
+    const blockCreatedAt = kind === "user" || kind === "assistant"
+      ? createdAt ?? existing?.createdAt
+      : existing?.createdAt;
     return {
       id: item.id,
       kind,
@@ -709,12 +722,12 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
         safeSummary: `Unsupported Codex item: ${typeof item.type === "string" ? item.type : "unknown"}`,
         fallback: true,
       } : {}),
-      ...(existing?.createdAt ? { createdAt: existing.createdAt } : {}),
+      ...(blockCreatedAt ? { createdAt: blockCreatedAt } : {}),
     };
   };
-  const putItem = (item, overrideStatus) => {
+  const putItem = (item, overrideStatus, createdAt) => {
     if (!item || typeof item.id !== "string") return;
-    const block = buildBlock(item, overrideStatus);
+    const block = buildBlock(item, overrideStatus, createdAt);
     blocks.set(item.id, block);
     emit({ type: "block", block });
     try { noteItemFiles(item.id, item); } catch { /* a malformed item shows its block without files */ }
@@ -747,7 +760,7 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
       for (const item of Array.isArray(turn?.items) ? turn.items : []) {
         if (!item || typeof item.id !== "string" || blocks.has(item.id) || seen.has(item.id)) continue;
         seen.add(item.id);
-        try { older.push({ item, block: frameSafeBlock(buildBlock(item)) }); } catch { /* a malformed old item is skipped */ }
+        try { older.push({ item, block: frameSafeBlock(buildBlock(item, undefined, historyCreatedAt(item, turn))) }); } catch { /* a malformed old item is skipped */ }
       }
     }
     if (!older.length) return;
@@ -1614,13 +1627,14 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
       return;
     }
     if (method === "item/started") {
-      putItem(params.item, "streaming");
+      putItem(params.item, "streaming", createdAtFromMs(params.startedAtMs));
       return;
     }
     if (method === "item/completed") {
       // The completed reasoning item carries every part: it replaces the streamed text.
       if (params.item?.type === "reasoning" && typeof params.item.id === "string") reasoningParts.delete(params.item.id);
-      putItem(params.item);
+      const startedAt = blocks.get(params.item?.id)?.createdAt;
+      putItem(params.item, undefined, startedAt ?? createdAtFromMs(params.completedAtMs));
       return;
     }
     if (method === "item/agentMessage/delta") {
@@ -2859,7 +2873,7 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
   // item or turn outcome wins over the history snapshot it raced with.
   const firstPage = Array.isArray(opened.initialTurnsPage?.data) ? opened.initialTurnsPage : undefined;
   const initialTurns = firstPage ? [...firstPage.data].reverse() : thread.turns || [];
-  for (const turn of initialTurns) for (const item of turn.items || []) putItem(item);
+  for (const turn of initialTurns) for (const item of turn.items || []) putItem(item, undefined, historyCreatedAt(item, turn));
   const resumedActiveTurn = [...initialTurns].reverse().find((turn) => turn?.status === "inProgress");
   if (resumedActiveTurn?.id) activeTurnId = resumedActiveTurn.id;
   startupHold = false;

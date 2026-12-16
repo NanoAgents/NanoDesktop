@@ -428,6 +428,97 @@ test("handshakes, streams blocks, lists models, and keeps native auth storage", 
   }
 });
 
+test("carries native Codex live user/assistant timestamps and preserves starts", async () => {
+  const events = [];
+  const adapter = await createCodexAdapter({ ...config, runtimeArgs: [fixture, "--timestamps"] }, (event) => events.push(event));
+  try {
+    await adapter.prompt({ text: "timed fixture", mode: "prompt" });
+    await waitFor(() => adapter.snapshot().status === "idle" && adapter.snapshot().blocks.some((block) => block.id === "time-missing"));
+    const iso = (ms) => new Date(ms).toISOString();
+    const block = (id) => adapter.snapshot().blocks.find((value) => value.id === id);
+    const first = (id) => events.find((event) => event.type === "block" && event.block.id === id)?.block;
+
+    assert.equal(first("time-user").createdAt, iso(1700000000123));
+    assert.equal(block("time-user").createdAt, iso(1700000000123));
+    assert.equal(first("agent-fixture").createdAt, iso(3));
+    assert.equal(block("agent-fixture").createdAt, iso(3), "completion preserves the started timestamp");
+    assert.equal(block("time-fallback").createdAt, iso(1700000002000), "a completion-only item falls back to completedAtMs");
+    assert.equal(first("time-invalid-start").createdAt, undefined);
+    assert.equal(block("time-invalid-start").createdAt, iso(1700000003000), "an invalid start falls back to completedAtMs");
+    assert.equal("createdAt" in block("time-missing"), false, "missing timestamps are not fabricated");
+  } finally {
+    await adapter.dispose();
+  }
+});
+
+test("uses native per-item and turn.startedAt seconds for resumed Codex history", async () => {
+  const turns = [
+    { id: "turn-start", status: "completed", startedAt: 1700000100, items: [
+      { type: "userMessage", id: "start-user", content: [{ type: "text", text: "Question", text_elements: [] }] },
+      { type: "agentMessage", id: "start-answer", text: "Answer", phase: null, memoryCitation: null },
+    ] },
+    { id: "turn-item-times", status: "completed", startedAt: 1700000200, items: [
+      { type: "userMessage", id: "item-user", startedAtMs: 1700000111222, content: [{ type: "text", text: "Per-item", text_elements: [] }] },
+      { type: "agentMessage", id: "item-answer", startedAtMs: "invalid", completedAtMs: 1700000111333, text: "Per-item completion", phase: null, memoryCitation: null },
+    ] },
+    { id: "turn-invalid", status: "completed", startedAt: "1700000300", items: [
+      { type: "userMessage", id: "invalid-user", content: [{ type: "text", text: "Invalid", text_elements: [] }] },
+      { type: "agentMessage", id: "invalid-answer", text: "Invalid", phase: null, memoryCitation: null },
+    ] },
+    { id: "turn-zero", status: "completed", startedAt: 0, items: [
+      { type: "agentMessage", id: "zero-answer", text: "Zero", phase: null, memoryCitation: null },
+    ] },
+    { id: "turn-missing", status: "completed", items: [
+      { type: "userMessage", id: "missing-user", content: [{ type: "text", text: "Missing", text_elements: [] }] },
+      { type: "agentMessage", id: "missing-answer", text: "Missing", phase: null, memoryCitation: null },
+    ] },
+  ];
+  const { openChild } = forkTransport({ childTurns: turns });
+  const adapter = await createCodexAdapter({ ...config, fork: { nativeId: "source-fixture" } }, () => {}, undefined, openChild);
+  try {
+    const iso = new Date(1700000100 * 1000).toISOString();
+    const block = (id) => adapter.snapshot().blocks.find((value) => value.id === id);
+    assert.equal(block("start-user").createdAt, iso);
+    assert.equal(block("start-answer").createdAt, iso);
+    assert.equal(block("item-user").createdAt, new Date(1700000111222).toISOString(), "native per-item start wins over the turn start");
+    assert.equal(block("item-answer").createdAt, new Date(1700000111333).toISOString(), "native per-item completion wins when start is invalid");
+    assert.equal("createdAt" in block("invalid-user"), false);
+    assert.equal("createdAt" in block("invalid-answer"), false);
+    assert.equal("createdAt" in block("zero-answer"), false);
+    assert.equal("createdAt" in block("missing-user"), false);
+    assert.equal("createdAt" in block("missing-answer"), false);
+  } finally {
+    await adapter.dispose();
+  }
+});
+
+test("uses turn.startedAt seconds for prepended Codex history without fabricating invalid times", async () => {
+  const olderPage = { data: [
+    { id: "older-invalid", status: "completed", startedAt: "1700000400", items: [
+      { type: "userMessage", id: "older-invalid-user", content: [{ type: "text", text: "Old invalid", text_elements: [] }] },
+      { type: "agentMessage", id: "older-invalid-answer", text: "Old invalid", phase: null, memoryCitation: null },
+    ] },
+    { id: "older-valid", status: "completed", startedAt: 1700000500, items: [
+      { type: "userMessage", id: "older-user", content: [{ type: "text", text: "Old question", text_elements: [] }] },
+      { type: "agentMessage", id: "older-answer", text: "Old answer", phase: null, memoryCitation: null },
+    ] },
+  ], nextCursor: null };
+  const { openChild } = forkTransport({ pages: [undefined, olderPage] });
+  const events = [];
+  const adapter = await createCodexAdapter({ ...config, nativeId: "source-fixture", runtimeArgs: [fixture, "--paged-history"] }, (event) => events.push(event), undefined, openChild);
+  try {
+    await waitUntil(() => events.some((event) => event.type === "historyPage"));
+    const iso = new Date(1700000500 * 1000).toISOString();
+    const block = (id) => adapter.snapshot().blocks.find((value) => value.id === id);
+    assert.equal(block("older-user").createdAt, iso);
+    assert.equal(block("older-answer").createdAt, iso);
+    assert.equal("createdAt" in block("older-invalid-user"), false);
+    assert.equal("createdAt" in block("older-invalid-answer"), false);
+  } finally {
+    await adapter.dispose();
+  }
+});
+
 test("round-trips current approvals once and rejects unsupported mandatory requests", async () => {
   const events = [];
   const adapter = await createCodexAdapter(config, (event) => events.push(event));

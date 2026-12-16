@@ -4,6 +4,7 @@
   import GitBranch from '@lucide/svelte/icons/git-branch';
   import type { WorkspaceSession } from '../../../../../contracts/workspace-v15';
   import { language } from '../../features/locale/language';
+  import { chatActivityDate } from '../format';
   import { placements } from '../worktrees/placements.svelte';
   import HarnessMark from './HarnessMark.svelte';
   import { harnessMeta } from '../harnessMeta';
@@ -22,26 +23,7 @@
     return () => clearInterval(timer);
   });
   const worktree = $derived(placements.get(session.id)?.worktree);
-  const updated = $derived(updatedLabel(session.updatedAt, $language, now));
-
-  function updatedLabel(iso: string | undefined, locale: 'en' | 'ru', current: number): string {
-    if (!iso) return '';
-    const time = new Date(iso).getTime();
-    if (!Number.isFinite(time)) return '';
-    const tag = locale === 'ru' ? 'ru-RU' : 'en-US';
-    const absolute = new Intl.DateTimeFormat(tag, { dateStyle: 'medium', timeStyle: 'short' }).format(time);
-    const diff = time - current;
-    const abs = Math.abs(diff);
-    const relative = new Intl.RelativeTimeFormat(tag, { numeric: 'auto' });
-    let text: string;
-    if (abs < 60_000) text = relative.format(0, 'second');
-    else if (abs < 3_600_000) text = relative.format(Math.round(diff / 60_000), 'minute');
-    else if (abs < 86_400_000) text = relative.format(Math.round(diff / 3_600_000), 'hour');
-    else if (abs < 30 * 86_400_000) text = relative.format(Math.round(diff / 86_400_000), 'day');
-    else if (abs < 365 * 86_400_000) text = relative.format(Math.round(diff / (30 * 86_400_000)), 'month');
-    else text = relative.format(Math.round(diff / (365 * 86_400_000)), 'year');
-    return `${absolute} · ${text}`;
-  }
+  const updated = $derived(chatActivityDate(session.updatedAt, $language, new Date(now)));
 </script>
 
 <div
@@ -55,7 +37,7 @@
   {#if updated}
     <div class="chat-tooltip__row">
       <Clock3 size={12} aria-hidden="true" />
-      <time datetime={session.updatedAt}>{updated}</time>
+      <time datetime={updated.iso}>{updated.label}</time>
     </div>
   {/if}
   <div class="chat-tooltip__row">

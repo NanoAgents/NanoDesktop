@@ -18,6 +18,32 @@ async function startChat(lab: Lab, prompt: string): Promise<Locator> {
 }
 
 test.describe('new chat', () => {
+  test('shows dates and actions only for the hovered or keyboard-focused message', async ({ lab, page }) => {
+    await lab.open();
+    await lab.showMoreChats('piui');
+    await lab.chat(/Route host calls through one transport/).click();
+    const transcript = page.getByRole('region', { name: 'Conversation messages' });
+    const user = transcript.locator('.item--controls:has(> .user)').last();
+    const answer = transcript.locator('.item--controls:has(> .assistant)').last();
+    const actions = answer.locator('.message-controls');
+    // Opening a long chat can finish scrolling after the first pointer move.
+    await expect(async () => {
+      await user.locator('.user').hover();
+      await expect(user.locator('.message-controls')).toHaveCSS('opacity', '1', { timeout: 1000 });
+    }).toPass({ timeout: 10000 });
+    await expect(actions).toHaveCSS('opacity', '0');
+    await answer.locator('.assistant').hover();
+    await expect(actions).toHaveCSS('opacity', '1');
+    await expect(actions.locator('time:last-child')).toHaveText(/^(?:(?:yesterday|\d{2}\/\d{2}(?:\/\d{4})?) )?\d{2}:\d{2}$/);
+    await expect(actions.getByRole('button', { name: 'Copy message' })).toBeVisible();
+    await expect(actions.getByRole('button', { name: 'Branch into a new chat' })).toBeVisible();
+    await page.mouse.move(0, 0);
+    await expect(actions).toHaveCSS('opacity', '0');
+    await page.keyboard.press('Tab');
+    await actions.getByRole('button', { name: 'Copy message' }).focus();
+    await expect(actions).toHaveCSS('opacity', '1');
+  });
+
   test('harness → model → reasoning → send streams the answer', async ({ lab, page }) => {
     test.slow(); // The native turn streams with real timers.
     await lab.open();

@@ -123,9 +123,13 @@ does not prove that a setting reaches the harness.
 - A control with one group lists the calls when opened, with no second header;
   with several it lists each group as a closed line and the replies between them
   as muted text.
-- The time and the actions of a message show on hover or keyboard focus, and
-  always on the chat's last answer and where there is no hover. An action's
-  error stays in view.
+- Every message, including the last answer, shows its local date, time and
+  actions on hover or keyboard focus. On devices without hover they stay visible.
+  Place the clock to the right of the actions. Prefix it with “yesterday” for
+  the previous local day or a numeric date for older messages. Include the
+  year only outside the current year. Errors and pending branch feedback
+  stay visible. Chat list tooltips show elapsed time for activity in the last
+  four weeks, otherwise the numeric date alone.
 - An opened group is capped at `min(420px, 55vh)` and scrolls inside the
   transcript. A new kind of call gets an icon in `toolIcons.ts` and its
   phrases in `toolKinds.ts`; an unknown tool stays generic.

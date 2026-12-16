@@ -58,6 +58,7 @@ const tool = (type, toolCallId, toolName, fields) => ({ type, toolCallId, toolNa
 const textResult = (text) => ({ content: [{ type: "text", text }], details: { fullOutputPath: `/private/${secret}.log` } });
 // The timestamp of the rich assistant message: live events and `--history-rich` entries share it.
 const RICH_TIMESTAMP = 1790000000900;
+const RICH_USER_TIMESTAMP = 1790000000800;
 // Never meant to reach a block: the streamed JSON arguments of a tool call.
 const toolArgsMarker = "TOOLCALL-ARGS-MUST-NOT-BE-PROSE";
 // A 1x1 PNG.
@@ -151,11 +152,27 @@ const scenarios = {
     { type: "auto_compaction_start", reason: "threshold" },
     { type: "agent_settled" },
   ],
+  // Missing timestamps stay absent: a previous assistant message's timestamp
+  // must not leak into a later message or a user message without one.
+  missingtime: [
+    { type: "agent_start" },
+    { type: "message_start", message: { role: "user", content: "no timestamp" } },
+    { type: "message_start", message: { role: "assistant", timestamp: RICH_TIMESTAMP } },
+    { type: "message_update", message: { role: "assistant", timestamp: RICH_TIMESTAMP }, assistantMessageEvent: { type: "text_start", contentIndex: 0 } },
+    { type: "message_update", message: { role: "assistant", timestamp: RICH_TIMESTAMP }, assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "first" } },
+    { type: "message_end", message: { role: "assistant", timestamp: RICH_TIMESTAMP, stopReason: "stop" } },
+    { type: "message_start", message: { role: "assistant" } },
+    { type: "message_update", message: { role: "assistant" }, assistantMessageEvent: { type: "text_start", contentIndex: 0 } },
+    { type: "message_update", message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta", contentIndex: 0, delta: "second" } },
+    { type: "message_end", message: { role: "assistant", stopReason: "stop" } },
+    { type: "agent_settled" },
+  ],
   // One assistant message with a thinking block, two text blocks around a tool
   // call whose arguments stream as JSON, then the tool run. Its message
   // timestamp and call id match the `--history-rich` entries below.
   richlive: [
     { type: "agent_start" },
+    { type: "message_start", message: { role: "user", timestamp: RICH_USER_TIMESTAMP, content: "do it" } },
     { type: "message_start", message: { role: "assistant", timestamp: RICH_TIMESTAMP } },
     update({ type: "start" }),
     update({ type: "thinking_start", contentIndex: 0 }),

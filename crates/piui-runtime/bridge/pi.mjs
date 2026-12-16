@@ -330,6 +330,13 @@ export async function createPiAdapter(config, emit, _coordinatorRequest, _boardR
   // (`pi-thinking-*`): the message timestamp plus the block's rank among blocks
   // of that kind in the message. Undefined when Pi gave no usable timestamp.
   const assistantBlockId = (kind, timestamp, rank) => (Number.isSafeInteger(timestamp) && timestamp > 0 ? opaque(`pi-${kind}`, `${timestamp}:${rank}`) : undefined);
+  // A live message's native timestamp is an epoch millisecond value. Never
+  // substitute the current time or a previous message's timestamp when absent.
+  const messageCreatedAt = (timestamp) => {
+    if (!Number.isSafeInteger(timestamp) || timestamp <= 0) return {};
+    const date = new Date(timestamp);
+    return Number.isNaN(date.getTime()) ? {} : { createdAt: date.toISOString() };
+  };
   const setStatus = (next) => {
     if (status === next) return;
     status = next;
@@ -940,7 +947,7 @@ export async function createPiAdapter(config, emit, _coordinatorRequest, _boardR
       case "message_start": {
         if (frame.message?.role === "user") {
           const id = liveUserId(frame.message) ?? opaque("pi-message", `user-${++blockSequence}`);
-          putBlock({ id, kind: "user", label: "You", status: "complete", text: userText(frame.message) });
+          putBlock({ id, kind: "user", label: "You", status: "complete", text: userText(frame.message), ...messageCreatedAt(frame.message.timestamp) });
         } else if (frame.message?.role === "assistant") streamTimestamp = frame.message.timestamp;
         break;
       }
@@ -982,7 +989,7 @@ export async function createPiAdapter(config, emit, _coordinatorRequest, _boardR
           id = assistantBlockId(kind, stamp, rank);
           if (!id || blocks.has(id)) id = `pi-stream-${++blockSequence}`;
           contentBlocks.set(key, id);
-          putBlock({ id, kind, label: kind === "thinking" ? "Thinking" : "Pi", status: "streaming", text: "" });
+          putBlock({ id, kind, label: kind === "thinking" ? "Thinking" : "Pi", status: "streaming", text: "", ...messageCreatedAt(stamp) });
         }
         if (phase[2] === "delta" && typeof event.delta === "string") {
           const current = blocks.get(id);

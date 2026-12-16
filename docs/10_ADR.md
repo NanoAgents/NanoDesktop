@@ -2080,7 +2080,7 @@ See [the decision](adr/072-session-activity.md).
 
 **Status:** Accepted 2026-11-17. Revises the fold rules of ADR-071.
 
-Every turn's tool and reasoning groups, and the replies written between them, now fold behind one quiet control; only the answer after the last group stays in the chat. A working turn is one line that names the current action, and a turn that ended badly opens its control. A finished turn never folds its last reply. The time and actions of a message appear on hover or focus and stay on the last answer. The shared transcript is the same component as the Nano web feed.
+Every turn's tool and reasoning groups, and the replies written between them, now fold behind one quiet control; only the answer after the last group stays in the chat. A working turn is one line that names the current action, and a turn that ended badly opens its control. A finished turn never folds its last reply. Message dates, times and actions appear on hover or keyboard focus, including on the last answer. The shared transcript is the same component as the Nano web feed.
 
 See [the decision](adr/073-calm-feed.md).
 

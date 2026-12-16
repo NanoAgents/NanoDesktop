@@ -6,20 +6,24 @@
   import GitBranch from '@lucide/svelte/icons/git-branch';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+  import { messageDate } from '../../app/format';
   import { IconButton } from '../../lib/ui';
   import { useTranslation } from '../../features/locale/context';
   import { messageActionKey } from './conversationController.svelte';
   import type { ConversationMessageControls, ConversationMessageAction } from '../../../../../contracts/conversation-presentation-v1';
 
-  let { controls, createdAt, available, busyActions, error, onAction }: {
+  let { controls, createdAt, language, today, available, busyActions, error, onAction }: {
     controls: ConversationMessageControls;
     createdAt: string | undefined;
+    language: 'en' | 'ru';
+    today: Date;
     available: boolean;
     busyActions: Readonly<Record<string, boolean>>;
     error: string;
     onAction: ((id: string, action: ConversationMessageAction) => Promise<void>) | undefined;
   } = $props();
   const t = useTranslation();
+  const date = $derived(messageDate(createdAt, language, today));
   // The parent keys this component by control ID. Capture its target and bound
   // owner once, so an old connected button cannot resample newer props.
   const controlId = untrack(() => controls.id);
@@ -43,9 +47,8 @@
   }
 </script>
 
-{#if controls.actions.length || controls.usage || createdAt}
+{#if controls.actions.length || controls.usage || date}
   <div class="message-controls" class:message-controls--branching={branching} role="group" aria-label={$t('Message actions')}>
-    {#if createdAt}<time datetime={createdAt}>{new Date(createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>{/if}
     {#if controls.usage}<span class="usage" title={controls.usage.description}>{controls.usage.label}</span>{/if}
     {#each controls.actions as action (action.kind)}
       {@const busy = action.busy || busyActions[messageActionKey(controls.id, action.kind)]}
@@ -57,6 +60,7 @@
       </IconButton>
       {#if action.kind === 'branch'}<span class="branch-status" role="status">{busy ? $t('Creating branch…') : ''}</span>{/if}
     {/each}
+    {#if date}<time datetime={date.iso}>{date.label}</time>{/if}
   </div>
 {/if}
 {#if error || localError}<p class="message-error" role="alert">{$t(error || localError)}</p>{/if}

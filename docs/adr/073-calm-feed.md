@@ -38,9 +38,9 @@ on the last answer. The web folds the agent's interim narration into that line.
   ended well is counted on the closed control ("1 failed").
 - **The control reads quietly.** 13px muted text, no rule, the chevron next to
   the label: how long the turn took, what it did, diff totals, failed calls.
-- **Message actions wait.** The time and the actions of a message appear on hover
-  or keyboard focus, and always on the chat's last answer and on devices with no
-  hover. Errors of an action stay in view.
+- **Message actions wait.** Date, time and actions appear on hover or keyboard
+  focus, including on the last answer. They remain visible on devices without
+  hover. Errors and pending branch feedback stay in view.
 - **Presentation only.** No block is dropped, reordered or changed. Search,
   print and history paging are unchanged; print shows every block. Where the
   owner cannot tell whether the agent works (the embedded and remote view), only

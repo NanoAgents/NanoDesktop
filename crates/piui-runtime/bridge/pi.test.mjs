@@ -1210,13 +1210,40 @@ test("a guard-style select dialog reaches the host as an approval card and a can
 const piToolId = (callId) => `pi-tool-${createHash("sha256").update(callId).digest("hex").slice(0, 24)}`;
 const piStampedId = (kind, timestamp, rank) => `pi-${kind}-${createHash("sha256").update(`${timestamp}:${rank}`).digest("hex").slice(0, 24)}`;
 const RICH_TIMESTAMP = 1790000000900;
+const RICH_USER_TIMESTAMP = 1790000000800;
+const iso = (timestamp) => new Date(timestamp).toISOString();
+
+test("Pi live blocks carry native message timestamps without leaking a previous message timestamp", async () => {
+  const events = [];
+  const adapter = await createPiAdapter(config(), (event) => events.push(event));
+  try {
+    await runScenario(adapter, events, "missingtime");
+    const blocks = (await adapter.snapshot()).blocks;
+    const user = blocks.find((block) => block.kind === "user" && block.text === "no timestamp");
+    const assistants = blocks.filter((block) => block.kind === "assistant");
+    assert.equal(user?.createdAt, undefined, "a user message without a native timestamp stays undated");
+    assert.deepEqual(assistants.map((block) => [block.text, block.createdAt]), [
+      ["first", iso(RICH_TIMESTAMP)],
+      ["second", undefined],
+    ]);
+  } finally { await adapter.dispose(); }
+});
 
 test("Pi routes text, thinking and tool-call updates apart: streamed tool arguments are never assistant prose", async () => {
   const events = [];
   const adapter = await createPiAdapter(config(), (event) => events.push(event));
   try {
     await runScenario(adapter, events, "richlive");
-    const blocks = (await adapter.snapshot()).blocks.filter((block) => block.kind !== "user");
+    const all = (await adapter.snapshot()).blocks;
+    const user = all.find((block) => block.kind === "user" && block.text === "do it");
+    assert.equal(user?.createdAt, iso(RICH_USER_TIMESTAMP));
+    const blocks = all.filter((block) => block.kind !== "user");
+    assert.deepEqual(blocks.map((block) => [block.kind, block.createdAt]), [
+      ["thinking", iso(RICH_TIMESTAMP)],
+      ["assistant", iso(RICH_TIMESTAMP)],
+      ["tool", undefined],
+      ["assistant", iso(RICH_TIMESTAMP)],
+    ]);
     // The call shows where the model wrote it, as soon as it is being written.
     assert.deepEqual(blocks.map((block) => [block.kind, block.text]), [
       ["thinking", "plan the change"], ["assistant", "First part."], ["tool", "Wrote notes.md"], ["assistant", "Second part."],
