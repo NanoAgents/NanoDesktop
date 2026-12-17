@@ -83,6 +83,8 @@ import type { ConversationIdentity, ConversationMessageAction, ConversationSnaps
 import type { CloudWorkLocationV1, HostFenceV1, RequestFenceV1 } from '../../../../../contracts/work-location-v1';
 import { workLocationKeyV1 } from '../../../../../contracts/work-location-v1';
 import type { CloudLocationContextV2 } from '../../../../../contracts/work-location-v2';
+import type { NanoCloudAgentV1 } from '../../../../../contracts/nano-cloud-catalog-v1';
+import type { CloudCatalogClient } from '../../host-api/nanoCloudCatalog';
 import { isNanoCloudBlank, isNanoCloudSessionId, type NanoCloudHistoryPageV1 } from '../../../../../contracts/nano-cloud-v1';
 import { NANO_CLOUD_RICH_FAMILY, type NanoCloudFileRefV1 } from '../../../../../contracts/nano-cloud-rich-v1';
 import type { NanoEntitlementsV1, NanoModeIdV1 } from '../../../../../contracts/nano-server-v1';
@@ -114,7 +116,7 @@ import {
 } from '../../host-api/nanoCloudWire';
 import { cloudConversationIdentity, hostFence, requestFence, sameHostFence } from '../../shared/location/workLocation';
 import { locationStorageKey, readStoredJson, writeStoredJson } from '../location/locationStorage';
-import { CloudDrafts, NEW_CONVERSATION } from './cloudDrafts';
+import { CloudDrafts, NEW_AGENT_PREFIX, NEW_CONVERSATION } from './cloudDrafts';
 import { CloudLiveReply } from './cloudLiveReply';
 import { cloudControlItems, cloudSnapshot, historyBlocks, historyMessageIds, type CloudCopy, type CloudLiveStep, type CloudLiveView } from './cloudPresentation';
 import { CloudRichOwner, type CloudRichOptions } from './cloudRich.svelte';
@@ -178,6 +180,8 @@ export type CloudNotice =
   | { readonly kind: 'failed'; readonly code: CloudErrorCode };
 
 export interface CloudConversationsOptions {
+  /** Only the signed-in cloud shell supplies a native catalog port. */
+  readonly catalog?: (current: () => RequestFenceV1 | undefined) => CloudCatalog;
   /** A command was refused as `stale-fence`: the location store reads the host's context again. */
   readonly onStale: () => void;
   /**
@@ -205,6 +209,7 @@ interface History {
 }
 
 interface Turn {
+  readonly agentId: number | undefined;
   /** The conversation it belongs to now: a session id, or {@link NEW_CONVERSATION} until the server names it. */
   conversation: string;
   /** Where it was sent from. */
@@ -250,6 +255,7 @@ interface Turn {
 
 /** What one send carries; an explicit retry carries the frozen send of its turn. */
 interface Outgoing {
+  readonly agentId: number | undefined;
   readonly conversation: string;
   readonly clientMessageId: string;
   readonly message: string;
@@ -274,6 +280,8 @@ interface Conversation {
 }
 
 interface Owner {
+  catalog?: CloudCatalog;
+  selectedAgent?: NanoCloudAgentV1;
   readonly host: HostFenceV1;
   readonly location: CloudWorkLocationV1;
   readonly fence: RequestFenceV1;
@@ -393,8 +401,18 @@ function occupied(turn: Turn | undefined): boolean {
   return turn !== undefined && (turn.phase === 'sending' || turn.phase === 'streaming' || turn.phase === 'detached' || turn.stopping || turn.stopRequested);
 }
 
-/** The main agent's own conversations; agents, groups and their rows are later work. */
-const personal = (conversation: NanoCloudConversationV1): boolean => conversation.agentId === 0 && conversation.groupChatId === null;
+export interface CloudCatalog {
+  readonly agents?: CloudCatalogClient['agents'];
+  readonly skills?: CloudCatalogClient['skills'];
+  readonly tasks?: CloudCatalogClient['tasks'];
+  readonly schedules?: CloudCatalogClient['schedules'];
+}
+
+/** Slash is forbidden in server session ids, so agent drafts cannot alias a session. */
+function draftKey(owner: Owner | undefined, conversation: string): string {
+  const id = owner?.selectedAgent?.id;
+  return conversation === NEW_CONVERSATION && id ? NEW_AGENT_PREFIX + id : conversation;
+}
 
 /**
  * Whether the history already holds this turn's message (the last user
@@ -484,6 +502,17 @@ export class CloudConversations {
         conversations: new Map(),
         rich: undefined,
       };
+      const agent = hasCloudFamily(context, { id: 'personas', version: 1 });
+      const skills = hasCloudFamily(context, { id: 'skills', version: 1 });
+      const automation = hasCloudFamily(context, { id: 'automation', version: 1 });
+      if (this.options.catalog && (agent || skills || automation)) {
+        const port = this.options.catalog(() => this.current(owner) ? owner.fence : undefined);
+        owner.catalog = {
+          ...(agent && port.agents && { agents: port.agents }),
+          ...(skills && port.skills && { skills: port.skills }),
+          ...(automation && port.tasks && port.schedules && { tasks: port.tasks, schedules: port.schedules }),
+        };
+      }
       const rich = this.options.rich;
       if (rich !== undefined && hasCloudFamily(context, NANO_CLOUD_RICH_FAMILY)) {
         const port = rich.port({
@@ -787,13 +816,50 @@ export class CloudConversations {
 
   // ---- drafts -------------------------------------------------------------------
 
+  get catalog(): CloudCatalog | undefined {
+    void this.version;
+    return this.owner?.catalog;
+  }
+
+  get selectedAgent(): NanoCloudAgentV1 | undefined {
+    void this.version;
+    return this.owner?.selectedAgent;
+  }
+
+  catalogFailed(catalog: CloudCatalog, code: NanoCloudClientErrorCode): void {
+    if (this.owner?.catalog === catalog && (code === 'stale-fence' || code === 'workspace-not-found' || code === 'profile-unavailable')) {
+      this.options.onStale();
+    }
+  }
+
+  agentId(conversation: string): number | undefined {
+    if (conversation === NEW_CONVERSATION) return this.selectedAgent?.id ?? 0;
+    return this.conversations.find((item) => item.id === conversation)?.agentId;
+  }
+
+  /** Switching never transfers a draft or an attachment to another recipient. */
+  selectAgent(catalog: CloudCatalog, selected: NanoCloudAgentV1): boolean {
+    const owner = this.owner;
+    if (!owner || !catalog.agents || owner.catalog !== catalog || !this.shown || this.route.name !== 'home') return false;
+    const turn = owner.conversations.get(NEW_CONVERSATION)?.turn;
+    const rich = owner.rich;
+    if (occupied(turn) || turn?.phase === 'unconfirmed' || rich?.temporaryActive || rich?.picking !== undefined
+      || (rich?.existingTray(NEW_CONVERSATION)?.get().length ?? 0) > 0) return false;
+    const memory = owner.conversations.get(NEW_CONVERSATION);
+    if (memory && selected.id !== (owner.selectedAgent?.id ?? 0)) memory.notice = undefined;
+    owner.selectedAgent = selected;
+    this.draftVersion += 1;
+    this.bump();
+    return true;
+  }
+
   draft(conversation: string): string {
     void this.draftVersion;
-    return this.drafts.get(this.owner?.host, conversation);
+    return this.drafts.get(this.owner?.host, draftKey(this.owner, conversation));
   }
 
   setDraft(conversation: string, text: string): void {
-    if (this.drafts.set(this.owner?.host, conversation, text)) this.draftVersion += 1;
+    if (this.drafts.set(this.owner?.host, draftKey(this.owner, conversation), text)) this.draftVersion += 1;
   }
 
   /** Writes pending drafts now (the composer unmounts). */
@@ -838,7 +904,7 @@ export class CloudConversations {
     if (owner === undefined || rich === undefined) return;
     if (rich.temporaryActive) void this.leaveTemporary(owner);
     // Its text is kept in memory only, never written (`cloudDrafts.ts`).
-    else if (this.route.name === 'home' && rich.temporary.start(this.temporaryContext(owner, rich))) this.drafts.keepUnwritten(owner.host, NEW_CONVERSATION);
+    else if (this.route.name === 'home' && rich.temporary.start(this.temporaryContext(owner, rich))) this.drafts.keepUnwritten(owner.host, draftKey(owner, NEW_CONVERSATION));
     this.bump();
   }
 
@@ -847,7 +913,7 @@ export class CloudConversations {
     return {
       sessionId: null,
       replyRunning: occupied(owner.conversations.get(NEW_CONVERSATION)?.turn),
-      hasDraft: this.drafts.get(owner.host, NEW_CONVERSATION).trim() !== '' || (tray !== undefined && tray.get().length > 0),
+      hasDraft: this.drafts.get(owner.host, draftKey(owner, NEW_CONVERSATION)).trim() !== '' || (tray !== undefined && tray.get().length > 0),
       available: this.shown,
     };
   }
@@ -903,7 +969,9 @@ export class CloudConversations {
       (answer) => {
         if (!this.current(owner) || owner.listRequest !== request) return;
         owner.listLoading = false;
-        if (acceptNanoCloudFence(owner.fence, owner.fence, answer.fence)) owner.list = answer.conversations.filter(personal);
+        if (acceptNanoCloudFence(owner.fence, owner.fence, answer.fence)) {
+          owner.list = answer.conversations.filter((item) => item.groupChatId === null && (item.agentId === 0 || !!owner.catalog?.agents));
+        }
         else owner.listError = 'invalid-answer';
         this.bump();
       },
@@ -1076,17 +1144,18 @@ export class CloudConversations {
     if (isNanoCloudBlank(text) && files.length === 0) return;
     const temporary = conversation === NEW_CONVERSATION ? (owner.rich?.temporary.conversation() ?? null) : null;
     // The same text, files and mode again, in the same conversation, after an unknown outcome is an explicit retry of that send.
+    const agentId = conversation === NEW_CONVERSATION ? owner.selectedAgent?.id || undefined : undefined;
     const retry =
-      !repeat && previous?.phase === 'unconfirmed' && previous.message === text && sameFiles(previous.files, files) && previous.model === model && previous.temporary === temporary
+      !repeat && previous?.phase === 'unconfirmed' && previous.agentId === agentId && previous.message === text && sameFiles(previous.files, files) && previous.model === model && previous.temporary === temporary
         ? previous
         : undefined;
     // The composer's text is what is sent: its draft is acknowledged once the server took it.
-    const capture = repeat ? () => undefined : this.drafts.captureAcknowledgement(owner.host, conversation);
+    const capture = repeat ? () => undefined : this.drafts.captureAcknowledgement(owner.host, draftKey(owner, conversation));
     await this.dispatch(
       owner,
       memory,
       previous,
-      { conversation, clientMessageId: retry?.clientMessageId ?? createNanoCloudClientMessageId(), message: text, files, model, temporary },
+      { conversation, agentId, clientMessageId: retry?.clientMessageId ?? createNanoCloudClientMessageId(), message: text, files, model, temporary },
       this.acknowledgement(owner, conversation, files, capture),
     );
   }
@@ -1110,6 +1179,7 @@ export class CloudConversations {
       return;
     }
     const frozen: Outgoing = {
+      agentId: previous.agentId,
       conversation,
       clientMessageId: previous.clientMessageId,
       message: previous.message,
@@ -1144,7 +1214,7 @@ export class CloudConversations {
     const rich = owner.rich;
     // A retry is the same send: its message, if the server took it, is at or after the first send's base.
     const base = earlier !== undefined && earlier.clientMessageId === clientMessageId ? earlier.base : history?.loaded ? history.offset + history.messages.length : 0;
-    const turn = this.newTurn(owner, { conversation, clientMessageId, message, files, model, temporary: send.temporary, sessionId, base });
+    const turn = this.newTurn(owner, { conversation, agentId: send.agentId, clientMessageId, message, files, model, temporary: send.temporary, sessionId, base });
     turn.acknowledge = acknowledge;
     memory.turn = turn;
     memory.notice = undefined;
@@ -1156,10 +1226,14 @@ export class CloudConversations {
     let trusted: boolean;
     try {
       if (viaRich) {
-        answer = await rich.port.send({ clientMessageId, sessionId, message, model, files });
+        answer = await rich.port.send({ clientMessageId, sessionId, message, model, files,
+          ...(send.agentId !== undefined && { agentId: send.agentId }) });
         trusted = true;
       } else {
-        const sent = await this.client.send(owner.fence, { clientMessageId, sessionId, message, model });
+        const payload = { clientMessageId, sessionId, message, model };
+        const sent = send.agentId === undefined
+          ? await this.client.send(owner.fence, payload)
+          : await this.client.send(owner.fence, payload, send.agentId);
         answer = sent;
         trusted = acceptNanoCloudFence(owner.fence, turn.issued, sent.fence)
           && (sent.outcome !== 'streaming' && sent.outcome !== 'answered' || sameCloudSession(sessionId, sent.sessionId));
@@ -1636,6 +1710,7 @@ export class CloudConversations {
     owner: Owner,
     init: {
       conversation: string;
+      agentId?: number | undefined;
       clientMessageId: string;
       message: string;
       files?: readonly string[];
@@ -1648,6 +1723,7 @@ export class CloudConversations {
     return {
       conversation: init.conversation,
       origin: init.conversation,
+      agentId: init.agentId,
       clientMessageId: init.clientMessageId,
       message: init.message,
       files: init.files ?? [],

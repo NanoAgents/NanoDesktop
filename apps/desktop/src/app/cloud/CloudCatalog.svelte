@@ -1,0 +1,177 @@
+<script lang="ts">
+  import { onDestroy } from 'svelte';
+  import Bot from '@lucide/svelte/icons/bot';
+  import Clock from '@lucide/svelte/icons/clock';
+  import ListChecks from '@lucide/svelte/icons/list-checks';
+  import Sparkles from '@lucide/svelte/icons/sparkles';
+  import { Dialog, Skeleton } from '../../lib/ui';
+  import { language, t } from '../../features/locale/language';
+  import { mountWorkCatalog } from '../../shared/catalog/workCatalog';
+  import { nanoCloudError } from '../../host-api/nanoCloudErrors';
+  import { NEW_CONVERSATION } from './cloudDrafts';
+  import { cloudErrorCopy, type CloudConversations, type CloudCatalog } from './cloudConversations.svelte';
+  import { catalogRows, insertSkill, type CatalogPage, type CatalogRow } from './cloudCatalog';
+
+  let { cloud, catalog, conversation, attachments, locked, onPick }: {
+    cloud: CloudConversations;
+    catalog: CloudCatalog;
+    conversation: string;
+    attachments: boolean;
+    locked: boolean;
+    onPick: () => void;
+  } = $props();
+  let page = $state<CatalogPage>();
+  let rows = $state.raw<readonly CatalogRow[]>([]);
+  let issue = $state<string>();
+  let loading = $state(false);
+  let sequence = 0;
+  let selectedForRead = $state<number | undefined>();
+  const isNew = $derived(conversation === NEW_CONVERSATION);
+  const agentId = $derived(cloud.agentId(conversation));
+  const current = $derived(cloud.selectedAgent);
+  const labels = { agents: 'Choose a cloud agent', skills: 'Cloud skills', tasks: 'Cloud tasks', schedules: 'Cloud schedules' };
+  const lockedSelection = $derived(locked || attachments || cloud.rich?.temporaryActive || cloud.rich?.picking !== undefined
+    || cloud.status(NEW_CONVERSATION)?.phase === 'unconfirmed');
+
+  function close(): void {
+    sequence++;
+    page = undefined;
+    issue = undefined;
+    rows = [];
+    loading = false;
+  }
+  onDestroy(() => { sequence++; });
+
+  async function show(kind: CatalogPage): Promise<void> {
+    const ticket = ++sequence;
+    page = kind;
+    loading = true;
+    issue = undefined;
+    rows = [];
+    selectedForRead = agentId;
+    try {
+      const result = await catalogRows(catalog, kind, selectedForRead, $language, $t);
+      if (sequence === ticket && catalog === cloud.catalog) rows = result;
+    } catch (error) {
+      if (sequence === ticket && catalog === cloud.catalog) {
+        const code = nanoCloudError(error).code;
+        issue = cloudErrorCopy(code);
+        cloud.catalogFailed(catalog, code);
+      }
+    } finally {
+      if (sequence === ticket) loading = false;
+    }
+  }
+
+  function pick(row: CatalogRow): void {
+    if (catalog !== cloud.catalog || locked || selectedForRead !== agentId) return;
+    if (row.agent && isNew) {
+      if (lockedSelection || !cloud.selectAgent(catalog, row.agent)) return;
+    } else if (row.skill && cloud.canSend(conversation)) {
+      cloud.setDraft(conversation, insertSkill(row.skill, cloud.draft(conversation)));
+    } else return;
+    close();
+    onPick();
+  }
+
+  function attach(target: HTMLElement, kind: CatalogPage) {
+    const mounted = mountWorkCatalog(target, { contractVersion: 1, kind, search: $t('Filter this list'), empty: $t('No matches') });
+    return { destroy: () => mounted.dispose() };
+  }
+</script>
+
+<div class="catalog-actions">
+  {#if isNew && catalog.agents}
+    <button type="button" disabled={lockedSelection} title={$t('Choose a cloud agent')} onclick={() => void show('agents')}>
+      <Bot size={15} /><span>{current?.name ?? $t('Main agent')}</span>
+    </button>
+  {/if}
+  {#if catalog.skills && agentId !== undefined && (agentId === 0 || catalog.agents)}
+    <button type="button" disabled={locked} onclick={() => void show('skills')}><Sparkles size={15} />{$t('Skills')}</button>
+  {/if}
+  {#if catalog.tasks}
+    <button type="button" onclick={() => void show('tasks')}><ListChecks size={15} />{$t('Tasks')}</button>
+  {/if}
+  {#if catalog.schedules}
+    <button type="button" onclick={() => void show('schedules')}><Clock size={15} />{$t('Schedule')}</button>
+  {/if}
+</div>
+
+{#if page}
+  <Dialog open title={$t(labels[page])} closeLabel={$t('Close')} onOpenChange={(next) => { if (!next) close(); }}>
+    {#if loading}
+      <Skeleton lines={4} />
+    {:else if issue}
+      <p role="alert">{$t(issue)}</p>
+      <button type="button" class="catalog-retry" onclick={() => { if (page) void show(page); }}>{$t('Retry')}</button>
+    {:else if !rows.length}
+      <p class="catalog-info">{$t('Nothing to show here yet.')}</p>
+    {:else}
+      <div data-nano-catalog="scope">
+        {#key $language}
+          <div use:attach={page}></div>
+        {/key}
+        {#if page === 'skills'}
+          <p class="catalog-info">{$t('Choose a skill to add it to your draft. You decide when to send.')}</p>
+        {:else if page === 'agents'}
+          <p class="catalog-info">{$t('Each agent has a separate draft. Extra agent drafts stay in this window only.')}</p>
+        {/if}
+        <ul class="catalog-list">
+          {#each rows as row}
+            <li data-catalog-row={row.title + ' ' + row.detail}>
+              {#if row.agent || row.skill}
+                <button type="button" data-catalog-action="choose" aria-current={row.agent && row.agent.id === agentId ? 'true' : undefined}
+                        disabled={locked || selectedForRead !== agentId || (!!row.agent && !!lockedSelection)} onclick={() => pick(row)}>
+                  <strong>{row.title}</strong>
+                  {#if row.detail}<small>{row.detail}</small>{/if}
+                </button>
+              {:else}
+                <div>
+                  <strong>{row.title}</strong>
+                  <small>{row.detail}</small>
+                </div>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
+  </Dialog>
+{/if}
+
+<style>
+  .catalog-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--piui-space-1); margin: 0 0 var(--piui-space-2); }
+  .catalog-actions button, .catalog-retry {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--piui-space-1);
+    max-width: 100%;
+    min-height: 2rem;
+    padding: .3rem .6rem;
+    border: 1px solid var(--piui-border);
+    border-radius: var(--piui-radius-md);
+    background: var(--piui-surface-1);
+    color: inherit;
+    font-size: var(--piui-text-sm);
+  }
+  .catalog-actions span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .catalog-info { margin: var(--piui-space-2) 0; font-size: var(--piui-text-sm); }
+  .catalog-list { padding: 0; margin: var(--piui-space-2) 0 0; list-style: none; }
+  .catalog-list li + li { border-top: 1px solid var(--piui-border); }
+  .catalog-list li > div, .catalog-list button {
+    width: 100%;
+    padding: .7rem;
+    display: grid;
+    gap: .25rem;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    border-radius: var(--piui-radius-md);
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  .catalog-list small { font-size: var(--piui-text-sm); color: var(--piui-text-secondary); }
+  button:not(:disabled) { cursor: pointer; }
+  button:disabled { opacity: .6; }
+  button:not(:disabled):hover, .catalog-list button[aria-current] { background: var(--piui-surface-2); }
+</style>

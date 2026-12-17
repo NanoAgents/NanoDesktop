@@ -99,7 +99,9 @@ export function createDesktopRichPort(client: NanoCloudRichClient, owner: RichOw
     },
     // A streaming answer that is not delivered names a reader nobody reads: its read owner closes it.
     send: async (message) => strip(await call(async (fence) => {
-      const answer = await client.send(fence, message);
+      const answer = message.agentId === undefined
+        ? await client.send(fence, message)
+        : await client.send(fence, message, message.agentId);
       if ((answer.outcome === 'streaming' || answer.outcome === 'answered')
         && !sameCloudSession(message.sessionId, answer.sessionId)) {
         if (answer.outcome === 'streaming') owner.abandonStream?.(fence, answer.streamId);

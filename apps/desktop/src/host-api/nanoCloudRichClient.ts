@@ -18,6 +18,7 @@ import {
 } from './nanoCloudRichWire';
 import type { NanoModeIdV1 } from '../../../../contracts/nano-server-v1';
 import type { RequestFenceV1 } from '../../../../contracts/work-location-v1';
+import { cloudAgentTurn, NANO_CLOUD_CATALOG_COMMANDS_V1 } from '../../../../contracts/nano-cloud-catalog-v1';
 
 import { NANO_CLOUD_RICH_ERROR_COPY, NanoCloudRichOperationError, nanoCloudRichError, nanoCloudRichErrorCopy, type NanoCloudRichClientErrorCode } from './nanoCloudRichErrors';
 
@@ -73,18 +74,18 @@ export interface NanoCloudRichClient {
   uploadStep(fence: RequestFenceV1, file: string): Promise<NanoCloudRichAnswersV1['uploadStep']>;
   cancelUpload(fence: RequestFenceV1, file: string): Promise<NanoCloudRichAnswersV1['cancelUpload']>;
   /** One message with attachments, once; `streaming` names a v2 reader. */
-  send(fence: RequestFenceV1, send: NanoCloudSendRichInput): Promise<NanoCloudRichAnswersV1['send']>;
+  send(fence: RequestFenceV1, send: NanoCloudSendRichInput, agentId?: number): Promise<NanoCloudRichAnswersV1['send']>;
   /** Opens the system save dialog in the host and streams the file to the granted path. */
   saveFile(fence: RequestFenceV1, file: string): Promise<NanoCloudRichAnswersV1['saveFile']>;
 }
 
 export function createNanoCloudRichClient(invoke: HostInvoke): NanoCloudRichClient {
-  async function call<C extends NanoCloudRichCommandKeyV1>(command: C, request: unknown): Promise<NanoCloudRichAnswersV1[C]> {
+  async function call<C extends NanoCloudRichCommandKeyV1>(command: C, request: unknown, selected = false): Promise<NanoCloudRichAnswersV1[C]> {
     if (hostRemote) throw new NanoCloudRichOperationError('stale-fence');
     let raw: unknown;
     try {
       // Each decoder key is a command of the contract (indexing fails to compile otherwise).
-      raw = await invoke<unknown>(NANO_CLOUD_RICH_COMMANDS_V1[command], { request });
+      raw = await invoke<unknown>(selected ? NANO_CLOUD_CATALOG_COMMANDS_V1.sendRich : NANO_CLOUD_RICH_COMMANDS_V1[command], { request });
     } catch (error) {
       throw nanoCloudRichError(error);
     }
@@ -116,7 +117,10 @@ export function createNanoCloudRichClient(invoke: HostInvoke): NanoCloudRichClie
     releaseFiles: async (fence, files) => call('releaseFiles', build(() => nanoCloudReleaseFilesRequest(fence, files))),
     uploadStep: async (fence, file) => call('uploadStep', build(() => nanoCloudFileRequest(fence, file))),
     cancelUpload: async (fence, file) => call('cancelUpload', build(() => nanoCloudFileRequest(fence, file))),
-    send: async (fence, send) => call('send', build(() => nanoCloudSendRichRequest(fence, send))),
+    send: async (fence, send, agentId) => call('send', build(() => {
+      const turn = nanoCloudSendRichRequest(fence, send);
+      return agentId === undefined ? turn : cloudAgentTurn(agentId, turn);
+    }), agentId !== undefined),
     saveFile: async (fence, file) => call('saveFile', build(() => nanoCloudFileRequest(fence, file))),
   };
 }

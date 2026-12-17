@@ -82,6 +82,8 @@ export function sameCloudSession(expected: string | null, actual: string | null)
 
 /** One user message: created once, kept for every explicit retry. */
 export interface OutgoingMessageV1 {
+  /** Only for the first turn with an advertised additional cloud agent. */
+  readonly agentId?: number;
   readonly clientMessageId: string;
   readonly sessionId: string | null;
   readonly message: string;
