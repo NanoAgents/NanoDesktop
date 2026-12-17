@@ -34,6 +34,8 @@ export interface WorkspaceModel { id: string; provider?: string; name: string; t
 export interface WorkspaceSession {
   id: string; workspaceId: string; harness: HarnessKind; title: string;
   status: SessionStatus; updatedAt: string; model?: WorkspaceModel;
+  /** Optional live projection for work.stop v1. Never inferred from the session ID. */
+  turnV1?: import('./work-stop-v1').WorkTurnV1;
   profileId?: string; runId?: string; memberId?: string;
 }
 export type ApprovalDecision = 'approve-once' | 'approve-session' | 'deny' | 'cancel';

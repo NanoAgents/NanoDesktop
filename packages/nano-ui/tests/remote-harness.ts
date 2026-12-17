@@ -15,6 +15,7 @@ import {
   nanoRemoteProofMessage,
   nanoRemoteViewerSocketPath,
 } from '../../../contracts/nano-remote-v1';
+import { WORK_STOP_COMMAND } from '../../../contracts/work-stop-v1';
 
 /**
  * Test stand for the remote shell. One process plays the two ends the browser never talks to
@@ -27,6 +28,7 @@ import {
  * real desktop; its evidence is reported as synthetic.
  */
 
+const supportedCommands: readonly string[] = [...NANO_REMOTE_COMMANDS, WORK_STOP_COMMAND];
 const root = fileURLToPath(new URL('../../..', import.meta.url));
 const bundleDir = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'dist-remote');
 const GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
@@ -144,7 +146,7 @@ export class Viewer {
       app: { version: '0.0.0-e2e' },
       grant: 'once',
       shell: { ...NANO_REMOTE_SHELL_CONTRACTS, ...this.lab.options.shell },
-      commands: this.lab.options.commands ?? [...NANO_REMOTE_COMMANDS],
+      commands: this.lab.options.commands ?? [...supportedCommands],
       channels: [...NANO_REMOTE_CHANNELS],
     });
     this.welcomed = true;
@@ -313,12 +315,16 @@ export class Viewer {
     const args = typeof message.args === 'object' && message.args !== null ? message.args as Record<string, unknown> : {};
     this.requests.push({ command: cmd, args });
     this.lab.requests.push({ command: cmd, args });
-    if (!(this.lab.options.commands ?? NANO_REMOTE_COMMANDS as readonly string[]).includes(cmd)) {
+    if (!(this.lab.options.commands ?? supportedCommands).includes(cmd)) {
       this.send({ k: 'res', id, ok: false, error: { code: 'remote-not-allowed' } });
       return;
     }
     try {
       const host = await this.lab.host();
+      if (cmd === 'workspace_command_v15' && (args.command as { type?: string } | undefined)?.type === 'interrupt') {
+        this.answer(id, false, { code: 'NOT_SUPPORTED', message: 'Update the remote viewer to stop a specific turn. No stop was sent.', recoverable: true });
+        return;
+      }
       let nativeArgs = args;
       if (cmd === 'orchestration_start_run_v6') {
         const request = args.request as { runId: string };

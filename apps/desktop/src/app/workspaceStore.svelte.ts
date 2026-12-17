@@ -17,6 +17,7 @@ import { workspaceModel } from '../host-api/harnessModels';
 import { deleteWorkspaceSession } from '../host-api/workspaceLifecycle';
 import { harnessRegistryHost } from '../host-api/harnessRegistry';
 import { fusionHost } from '../host-api/fusionClient';
+import { staleTurn, stopUnavailable, stopWorkTurn, unknownStop, updateForStop } from '../host-api/workStopClient';
 import { fusionMembership } from './fusion/fusionMembership.svelte';
 import { marks } from './marks/marks.svelte';
 import { lazyPipelines } from './chatPipelines/lazyPipelines.svelte';
@@ -1070,9 +1071,21 @@ export class WorkspaceStore {
     return error ? { sessionId, error } : { sessionId };
   }
 
-  async interrupt(sessionId = this.selectedSessionId): Promise<boolean> {
-    if (!sessionId || this.interruptBusy) return false;
-    lazyPipelines.code?.chatPipelines.cancelAutomatic(sessionId);
+  stopReason(sessionId: string): string | undefined {
+    if (this.safeMode) return 'Runtime actions are disabled in safe mode.';
+    if (fusionMembership.isLead(sessionId) || fusionMembership.isSidekick(sessionId)) return undefined;
+    return stopUnavailable(this.snapshots[sessionId]?.session, this.hasEventGap(sessionId) || this.loadingFor(sessionId));
+  }
+
+  async interrupt(sessionId = this.selectedSessionId, targetId: string | null = this.snapshots[sessionId]?.session.turnV1?.id ?? null): Promise<boolean> {
+    if (!sessionId || this.interruptBusy || this.safeMode) return false;
+    const before = this.stopReason(sessionId);
+    if (before === 'Stopping…') return false;
+    const sameTarget = () => targetId !== null && targetId === this.snapshots[sessionId]?.session.turnV1?.id;
+    // Stop the pending local selection before an idle event can launch a
+    // pipeline. A stale gesture cannot cancel a later selection.
+    const cancelSelection = !before && sameTarget();
+    if (cancelSelection) lazyPipelines.code?.chatPipelines.cancelAutomatic(sessionId);
     this.interruptBusy = true;
     try {
       // A Fusion pair stops through the broker (ADR-043, decision D9). The
@@ -1082,7 +1095,13 @@ export class WorkspaceStore {
       // `stopSidekick`; the host refuses an ordinary interrupt for it.
       await fusionMembership.load(sessionId);
       const member = fusionMembership.peek(sessionId);
+      if (targetId && !sameTarget()) {
+        this.reportSessionError(sessionId, staleTurn);
+        void this.reconcileSession(sessionId);
+        return false;
+      }
       if (member?.role === 'lead') {
+        if (!cancelSelection) lazyPipelines.code?.chatPipelines.cancelAutomatic(sessionId);
         await fusionHost.request({ type: 'stopPair', leadSessionId: sessionId });
         void this.reconcileSession(sessionId);
         return true;
@@ -1092,13 +1111,29 @@ export class WorkspaceStore {
           this.sessionError = 'This action is not available here.';
           return false;
         }
+        if (!cancelSelection) lazyPipelines.code?.chatPipelines.cancelAutomatic(sessionId);
         await fusionHost.request({ type: 'stopSidekick', leadSessionId: member.leadSessionId });
         void this.reconcileSession(sessionId);
         return true;
       }
-      const result = await workspaceHost.request({ type: 'interrupt', sessionId });
-      if (result.type === 'session') this.storeSnapshot(result.snapshot);
-      else if (result.type === 'accepted') void this.reconcileSession(sessionId);
+      // Capture the displayed turn before the membership await above. A later
+      // snapshot of the same chat cannot retarget this gesture.
+      const reason = this.stopReason(sessionId);
+      // An event gap already starts reconciliation. Do not turn the old
+      // gesture into a stop if that refresh completed during membership lookup.
+      if (before === 'Checking status…' || reason === 'Stopping…' || reason === 'Checking status…') return false;
+      if (reason || !targetId) {
+        this.reportSessionError(sessionId, reason ?? staleTurn);
+        void this.reconcileSession(sessionId);
+        return false;
+      }
+      const outcome = await stopWorkTurn(sessionId, targetId);
+      if (outcome !== 'accepted') {
+        this.reportSessionError(sessionId, outcome === 'unsupported' ? updateForStop : outcome === 'stale' ? staleTurn : unknownStop);
+        void this.reconcileSession(sessionId);
+        return false;
+      }
+      void this.reconcileSession(sessionId);
       return true;
     } catch (error) {
       this.sessionError = fusionMembership.isSidekick(sessionId) || fusionMembership.isLead(sessionId) ? await fusionErrorText(error) : errorMessage(error);

@@ -5,7 +5,7 @@
  */
 export const WORK_STOP_COMMAND = 'workspace_stop_turn_v1' as const;
 export interface WorkTurnV1 {
-  /** Fresh random key per admitted turn, private to this live bridge. Never a provider ID. */
+  /** Fresh lowercase UUID v4 per admitted turn, private to this live bridge. Never a provider ID. */
   readonly id: string;
   readonly phase: 'active' | 'stopping' | 'stopped' | 'completed' | 'failed' | 'unknown';
 }

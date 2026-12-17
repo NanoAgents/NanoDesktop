@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import fixture from '../../../../contracts/fixtures/nano-remote-v1.json';
 import { NANO_REMOTE_CLOSE, NANO_REMOTE_LIMITS, nanoRemoteProofMessage } from '../../../../contracts/nano-remote-v1';
+import { WORK_STOP_COMMAND } from '../../../../contracts/work-stop-v1';
 import {
   RemoteConnection,
   closeReasonFor,
@@ -126,6 +127,14 @@ describe('handshake', () => {
     expect(context.states.map((state) => state.kind)).toEqual(['welcomed']);
     expect(context.connection.commands).toEqual(fixture.commands);
     expect(context.connection.channels).toEqual(fixture.channels);
+  });
+
+  it('keeps the base protocol usable when the stop capability is duplicated', async () => {
+    const context = await open();
+    await handshake(context);
+    context.socket.inner({ ...WELCOME, commands: [...WELCOME.commands, WORK_STOP_COMMAND, WORK_STOP_COMMAND] });
+    expect(context.connection.commands).toEqual(fixture.commands);
+    expect(context.connection.state.kind).toBe('welcomed');
   });
 
   it('shows the code it computed from its own key while the person decides', async () => {

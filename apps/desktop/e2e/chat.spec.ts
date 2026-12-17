@@ -287,6 +287,12 @@ test.describe('chat header', () => {
     await expect(page.getByRole('button', { name: 'Add to queue', exact: true })).toBeVisible();
     await expect(stops).toHaveCount(0);
     await expect(page.getByRole('group', { name: 'Send mode' })).toHaveCount(0);
+    // A draft hides the toolbar stop. The keyboard command still targets
+    // the same active turn and leaves the unsubmitted text in place.
+    await page.keyboard.press('Control+.');
+    await expect(lab.main.locator('details[data-nano-work-status="local"] summary')).toContainText('Stopped');
+    await expect(message).toHaveValue('One more thing');
+    await expect(page.getByRole('article', { name: 'Permission request' })).toHaveCount(0);
   });
 
   test('deleting a chat is offered in the chat menu, not in the details panel', async ({ lab, page }) => {

@@ -105,7 +105,8 @@ describe('UI Lab composer outbox', () => {
     await composer(host, { type: 'send', sessionId: id, requestId: labUuid('test:busy'), text: 'Long task', mode: 'prompt' });
     await vi.advanceTimersByTimeAsync(0);
     await composer(host, { type: 'send', sessionId: id, requestId: labUuid('test:later'), text: 'Later', mode: 'follow-up' });
-    await host.invoke('workspace_command_v15', { command: { type: 'interrupt', sessionId: id } });
+    const turnId = (await snapshotOf(host, id)).session.turnV1?.id;
+    await host.invoke('workspace_stop_turn_v1', { request: { sessionId: id, turnId, commandId: labUuid('test:pause') } });
     const paused = await composer(host, { type: 'snapshot', sessionId: id });
     expect(paused.queue.paused).toBe(true);
     expect(paused.queue.items).toMatchObject([{ text: 'Later', status: 'queued' }]);

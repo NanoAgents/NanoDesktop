@@ -2,6 +2,7 @@ import type { Locator } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { test, expect } from './browserFixture';
 import { NANO_REMOTE_COMMANDS } from '../../../contracts/nano-remote-v1';
+import { WORK_STOP_COMMAND } from '../../../contracts/work-stop-v1';
 import { DEVICE_ID, DEVICE_NAME, MOUNT, OTHER_DEVICE_ID, seedRemotePipeline, startRemoteLab, type RemoteLab } from './remote-harness';
 
 // The built `dist-remote` bundle (pnpm build:remote) against a scripted relay and a desktop backed
@@ -89,10 +90,44 @@ test('the gate shows the code the desktop computed, then the shell mounts and sp
   const commands = lab.requests.map((request) => request.command);
   expect(commands).toContain('bootstrap_v10');
   expect(commands).toContain('workspace_command_v15');
-  for (const command of commands) expect(NANO_REMOTE_COMMANDS as readonly string[]).toContain(command);
+  for (const command of commands) expect([...NANO_REMOTE_COMMANDS, WORK_STOP_COMMAND]).toContain(command);
   expect(lab.proofs).toBeGreaterThan(0);
   expect(outside).toEqual([]);
   expect(errors).toEqual([]);
+});
+
+test('an older desktop stays readable and a paired phone can stop only the displayed turn', async ({ page }) => {
+  lab.options.approval = 'auto';
+  lab.options.commands = [...NANO_REMOTE_COMMANDS];
+  const previous = lab.nextViewer();
+  await page.goto(lab.launch());
+  const old = await previous;
+  await page.getByText(CHAT, { exact: true }).first().click();
+  await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Install the lab dependencies');
+  await page.getByRole('button', { name: 'Send', exact: true }).click();
+  await expect(page.getByRole('article', { name: 'Permission request' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Update the desktop app and remote viewer/ })).toBeDisabled();
+  await page.keyboard.press('Control+.');
+  await expect(page.getByRole('article', { name: 'Permission request' })).toBeVisible();
+  const stopped = (command: { command: string, args: unknown }) =>
+    command.command === WORK_STOP_COMMAND || (command.args as { command?: { type?: string } }).command?.type === 'interrupt';
+  expect(old.requests.filter(stopped)).toEqual([]);
+
+  lab.options.commands = undefined;
+  const current = lab.nextViewer();
+  await page.reload();
+  const viewer = await current;
+  await page.getByText(CHAT, { exact: true }).first().click();
+  await page.setViewportSize({ width: 320, height: 640 });
+  const stop = page.getByRole('button', { name: 'Stop turn', exact: true });
+  await expect(stop).toBeEnabled();
+  await stop.click();
+  await expect(page.locator('details[data-nano-work-status="paired"] summary')).toContainText('Stopped');
+  await expect(stop).toHaveCount(0);
+  expect(viewer.requests.filter(stopped)).toEqual([{ command: WORK_STOP_COMMAND, args: {
+    request: { sessionId: expect.any(String), turnId: expect.any(String), commandId: expect.any(String) },
+  } }]);
+  expect(await page.locator('html').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
 test('a message typed in the browser reaches the desktop and its events come back', async ({ page }) => {

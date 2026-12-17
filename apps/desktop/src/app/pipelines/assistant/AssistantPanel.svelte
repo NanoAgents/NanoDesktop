@@ -493,7 +493,11 @@
     />
     <div class="composer__actions">
       {#if running}
-        <IconButton size="sm" label={$t('Stop')} onclick={() => void store.interrupt(sessionId)}><Square /></IconButton>
+        {#key snapshot?.session.turnV1?.id}
+          {@const reason = store.stopReason(sessionId)}
+          {@const target = snapshot?.session.turnV1?.id ?? null}
+          <IconButton size="sm" label={$t(reason ?? 'Stop')} disabled={!!reason || store.interruptBusy} onclick={() => void store.interrupt(sessionId, target)}><Square /></IconButton>
+        {/key}
       {/if}
       <IconButton size="sm" label={$t('Send')} disabled={!text.trim() || !canSend} onclick={() => void send()}>
         {#if sending}<Spinner size={12} />{:else}<ArrowUp />{/if}

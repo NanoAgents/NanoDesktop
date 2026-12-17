@@ -21,7 +21,8 @@ import {
 } from './labGuards';
 import type { LabHandlers } from './labHandlers';
 import { isUuid } from './labRandom';
-import { decodeArgument } from './labSchema';
+import { decodeArgument, object, string } from './labSchema';
+import type { StopTurnRequestV1, StopTurnReceiptV1 } from '../../../../../contracts/work-stop-v1';
 import {
   decodeHarnessModelsRequestV19, harnessModelsRequestSchema, historyRequestSchema, lifecycleCommandSchema, settingsCommandSchema, workspaceCommandSchema,
 } from './labSchemas';
@@ -35,6 +36,22 @@ import type { LabSessions } from './sessionRuntime';
 /** Simulated native process start for catalog probes (the host spawns and retires a runtime). */
 const CATALOG_LATENCY_MS = 350;
 const SLOW_CATALOG_LATENCY_MS = 5_000;
+
+const stopTurnSchema = object({ sessionId: string, turnId: string, commandId: string });
+
+function stopTurn(runtime: LabSessions, request: StopTurnRequestV1): StopTurnReceiptV1 {
+  assertNotSafe(runtime.state);
+  if (![request.turnId, request.commandId].every((id) => isUuid(id) && /[1-9a-f]/i.test(id))) throw workspaceFailure('INVALID_ARGUMENT');
+  const record = authorizeLive(runtime.state, request.sessionId);
+  refuseFusionSidekick(runtime.state, request.sessionId);
+  const turn = record.live?.turnV1;
+  if (record.live?.status !== 'running' || turn?.id !== request.turnId || turn.phase !== 'active') {
+    return { protocol: 1, ...request, outcome: 'stale' };
+  }
+  runtime.pauseQueue(record);
+  native(() => runtime.interrupt(record));
+  return { protocol: 1, ...request, outcome: 'accepted' };
+}
 
 function assertNotSafe(state: LabState): void {
   if (state.safeMode) throw workspaceFailure('SAFE_MODE');
@@ -366,10 +383,15 @@ async function harnessModels(runtime: LabSessions, request: HarnessModelsRequest
   };
 }
 
-export function workspaceHandlers(runtime: LabSessions): LabHandlers {
+export function workspaceHandlers(runtime: LabSessions, broker = false): LabHandlers {
   return {
-    workspace_command_v15: (args) =>
-      workspaceCommand(runtime, decodeArgument<WorkspaceCommand>(args, 'command', workspaceCommandSchema)),
+    workspace_command_v15: (args) => {
+      const command = decodeArgument<WorkspaceCommand>(args, 'command', workspaceCommandSchema);
+      if (!broker && command.type === 'interrupt') throw workspaceFailure('NOT_SUPPORTED');
+      return workspaceCommand(runtime, command);
+    },
+    workspace_stop_turn_v1: (args) =>
+      stopTurn(runtime, decodeArgument<StopTurnRequestV1>(args, 'request', stopTurnSchema)),
     workspace_settings_v16: (args) =>
       runtimeSettings(runtime, decodeArgument<RuntimeSettingsCommand>(args, 'command', settingsCommandSchema)),
     workspace_lifecycle_v17: (args) =>

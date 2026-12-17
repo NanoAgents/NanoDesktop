@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { applyWorkspaceEvent } from '../../features/workspace/workspaceState';
 import { createWorkspaceClient } from '../workspaceClient';
+import { labUuid } from './labRandom';
 import type { HarnessModelsResultV19 } from '../../../../../contracts/harness-models-v19';
 import { NANO_PRIME_MODEL_PROVIDER } from '../../../../../contracts/nano-account-v1';
 import { NANO_EXTERNAL_PROVIDER_PREFIX, type NanoProvidersResultV1 } from '../../../../../contracts/nano-providers-v1';
@@ -219,15 +220,26 @@ describe('UI Lab workspace host', () => {
     const id = created.session.id;
     await command(host, { type: 'send', sessionId: id, text: 'Write a long report', mode: 'prompt' });
     await untilStreaming(host, id);
-    await command(host, { type: 'interrupt', sessionId: id });
+    const request = { sessionId: id, turnId: (await snapshot(host, id)).session.turnV1?.id, commandId: labUuid('test:stop') };
+    expect(await rejection(command(host, { type: 'interrupt', sessionId: id }))).toMatchObject({ code: 'NOT_SUPPORTED' });
+    expect(await host.invoke('workspace_stop_turn_v1', { request })).toEqual({ ...request, protocol: 1, outcome: 'accepted' });
+    expect(await host.invoke('workspace_stop_turn_v1', { request })).toMatchObject({ outcome: 'stale' });
     await vi.advanceTimersByTimeAsync(0);
     const stopped = await snapshot(host, id);
+    expect(stopped.session.turnV1).toEqual({ id: request.turnId, phase: 'stopped' });
     expect(stopped.session.status).toBe('idle');
     expect(stopped.blocks.some((block) => block.status === 'interrupted')).toBe(true);
     expect(stopped.blocks.some((block) => block.status === 'streaming')).toBe(false);
     const count = events.items.length;
     await vi.advanceTimersByTimeAsync(10_000);
     expect(events.items.length).toBe(count);
+    await command(host, { type: 'send', sessionId: id, text: 'Start a second report', mode: 'prompt' });
+    await untilStreaming(host, id);
+    const second = (await snapshot(host, id)).session.turnV1;
+    expect(second?.phase).toBe('active');
+    expect(second?.id).not.toBe(request.turnId);
+    expect(await host.invoke('workspace_stop_turn_v1', { request })).toMatchObject({ outcome: 'stale' });
+    expect((await snapshot(host, id)).session.turnV1).toEqual(second);
     expect(consecutive(events.items.filter((event) => event.sessionId === id), id, 0)).toBe(true);
   });
 

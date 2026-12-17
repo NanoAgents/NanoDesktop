@@ -74,7 +74,7 @@ export function sessionRecord(seed: SessionSeed): LabSessionRecord {
     turnSerial: 0,
   };
   if (seed.live !== undefined) {
-    record.live = newLiveState(seed.live);
+    record.live = newLiveState(seed.live, record);
     record.live.approvals = seed.approvals ?? [];
     record.live.tasks = (seed.tasks ?? []).map((task) => ({ ...task }));
   }

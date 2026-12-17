@@ -306,7 +306,7 @@ function sidekickStateOf(doc: FusionStateV1): SidekickStateV1 {
 
 export function createLabFusion(runtime: LabSessions, bus: LabEventBus, options: LabFusionOptions = {}): LabFusion {
   const { state } = runtime;
-  const workspace = workspaceHandlers(runtime);
+  const workspace = workspaceHandlers(runtime, true);
   const states = new Map<string, FusionStateV1>();
   /** Pending scripted steps of a lead's open round. */
   const roundTimers = new Map<string, (() => void)[]>();

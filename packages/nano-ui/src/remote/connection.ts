@@ -22,6 +22,7 @@ import {
   type NanoRemoteWelcomeV1,
 } from '../../../../contracts/nano-remote-v1';
 import { fromBase64Url, pairingCode, toBase64Url, utf8Length, type ViewerIdentity } from './identity';
+import { WORK_STOP_COMMAND } from '../../../../contracts/work-stop-v1';
 
 /** Why a session ended. The first four come from the computer, the rest from the relay or the network. */
 export type ClosedReason =
@@ -153,6 +154,11 @@ function parseWelcome(frame: Record<string, unknown>): NanoRemoteWelcomeV1 | und
   if (typeof device.id !== 'string' || typeof device.name !== 'string' || typeof app.version !== 'string') return undefined;
   if (frame.grant !== 'once' && frame.grant !== 'always') return undefined;
   if (!isStringArray(frame.commands) || !isStringArray(frame.channels)) return undefined;
+  // A repeated capability is ambiguous. Keep other negotiated actions and
+  // reads available but do not route a stop through an older command.
+  const commands = frame.commands.filter((name) => name === WORK_STOP_COMMAND).length > 1
+    ? frame.commands.filter((name) => name !== WORK_STOP_COMMAND)
+    : frame.commands;
   const number = (key: keyof NanoRemoteShellContractsV1): number => {
     const value = shell[key];
     return typeof value === 'number' ? value : -1;
@@ -165,7 +171,7 @@ function parseWelcome(frame: Record<string, unknown>): NanoRemoteWelcomeV1 | und
     grant: frame.grant,
     // A missing number is a mismatch, which shows the "versions differ" screen, not a protocol error.
     shell: { workspace: number('workspace'), composer: number('composer'), settings: number('settings'), history: number('history'), models: number('models') },
-    commands: frame.commands,
+    commands,
     channels: frame.channels,
   };
 }
