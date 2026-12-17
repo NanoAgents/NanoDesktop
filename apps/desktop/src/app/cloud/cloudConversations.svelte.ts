@@ -118,7 +118,7 @@ import {
 import { cloudConversationIdentity, hostFence, requestFence, sameHostFence } from '../../shared/location/workLocation';
 import { locationStorageKey, readStoredJson, writeStoredJson } from '../location/locationStorage';
 import { CloudDrafts, NEW_AGENT_PREFIX, NEW_CONVERSATION } from './cloudDrafts';
-import type { cloudAssistantActions } from './cloudAssistants.svelte';
+import type { cloudShortcutActions } from './cloudAssistants.svelte';
 import { CloudLiveReply } from './cloudLiveReply';
 import { cloudControlItems, cloudSnapshot, historyBlocks, historyMessageIds, type CloudCopy, type CloudLiveStep, type CloudLiveView } from './cloudPresentation';
 import { CloudRichOwner, type CloudRichOptions } from './cloudRich.svelte';
@@ -183,7 +183,7 @@ export type CloudNotice =
 
 export interface CloudConversationsOptions {
   /** The signed-in desktop shell supplies the native assistant launch port. */
-  readonly assistants?: typeof cloudAssistantActions;
+  readonly shortcuts?: typeof cloudShortcutActions;
   /** Only the signed-in cloud shell supplies a native catalog port. */
   readonly catalog?: (current: () => RequestFenceV1 | undefined) => CloudCatalog;
   /** A command was refused as `stale-fence`: the location store reads the host's context again. */
@@ -284,7 +284,7 @@ interface Conversation {
 }
 
 interface Owner {
-  assistants?: ReturnType<typeof cloudAssistantActions>;
+  shortcuts?: ReturnType<typeof cloudShortcutActions>;
   catalog?: CloudCatalog;
   selectedAgent?: NanoCloudAgentV1;
   readonly host: HostFenceV1;
@@ -510,7 +510,7 @@ export class CloudConversations {
         conversations: new Map(),
         rich: undefined,
       };
-      owner.assistants = this.options.assistants?.(context, () => this.current(owner) ? owner.fence : undefined, this.options.onStale);
+      owner.shortcuts = this.options.shortcuts?.(context, () => this.current(owner) ? owner.fence : undefined, this.options.onStale);
       const agent = hasCloudFamily(context, { id: 'personas', version: 1 });
       const skills = hasCloudFamily(context, { id: 'skills', version: 1 });
       const automation = hasCloudFamily(context, { id: 'automation', version: 1 });
@@ -840,9 +840,9 @@ export class CloudConversations {
 
   // ---- drafts -------------------------------------------------------------------
 
-  get assistants(): ReturnType<typeof cloudAssistantActions> {
+  get shortcuts(): ReturnType<typeof cloudShortcutActions> {
     void this.version;
-    return this.owner?.assistants;
+    return this.owner?.shortcuts;
   }
 
   get catalog(): CloudCatalog | undefined {

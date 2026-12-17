@@ -159,6 +159,22 @@ pub struct NanoCloudAssistantRequestV1 {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
+pub enum NanoCloudBusinessSectionV1 {
+    People,
+    Usage,
+    Devices,
+    Audit,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NanoCloudBusinessSectionRequestV1 {
+    pub fence: NanoCloudHostFenceV1,
+    pub destination: NanoCloudBusinessSectionV1,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum NanoCloudCatalogDestinationV1 {
     Skills,
     Tasks,
@@ -340,6 +356,26 @@ impl NanoCloud {
             }
         };
         let admitted = self.admit_family(&request.fence, family, 1)?;
+        self.issue_target(admitted, target).await
+    }
+
+    /// Open one approved company section. The page owns all reads and mutations.
+    ///
+    /// # Errors
+    /// The owner changed, the section was not offered or the SSO target was not confirmed.
+    pub async fn business_section_ticket(
+        &self,
+        request: NanoCloudBusinessSectionRequestV1,
+    ) -> Answer<NanoCloudTargetTicket> {
+        use NanoCloudBusinessSectionV1 as Section;
+        let (grant, target) = match request.destination {
+            Section::People => ("businesspeople", "business/people"),
+            Section::Usage => ("businessusage", "business/usage"),
+            Section::Devices => ("businessdevices", "business/devices"),
+            Section::Audit => ("businessaudit", "business/audit"),
+        };
+        let base = self.admit_family(&request.fence, "business", 1)?;
+        let admitted = self.deliver(&base, self.admit_family(&request.fence, grant, 1))?;
         self.issue_target(admitted, target).await
     }
 
