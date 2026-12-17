@@ -471,7 +471,7 @@
   <div class="workspace">
     <div class="editor__graph" bind:clientWidth={graphWidth} style:--inspector-width={`${(1 - inspectorSplit) * 100}%`}>
     <div class="editor__canvas" bind:this={canvasElement}>
-      <FlowCanvas {editor} onready={(next) => (api = next)} onAddRequest={(point) => void addAt('agent', point)} />
+      <FlowCanvas {editor} {remoteMode} onready={(next) => (api = next)} onAddRequest={(point) => void addAt('agent', point)} />
 
       <div class="add">
         <Menu

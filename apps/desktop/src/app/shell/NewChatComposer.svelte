@@ -14,7 +14,7 @@
   import { reasoningLabel } from '../../features/locale/reasoningLabel';
   import { cachedHarnessModels, catalogUnavailable, harnessModels, isNanoConnectorModel, nativeHarnessModels, rememberedHarnessModels, resourceNotices, type ResourceNotice } from '../../host-api/harnessModels';
   import { prewarmHarnessCatalogs } from '../../host-api/catalogPrewarm';
-  import ModelPicker, { type ModelOption } from './ModelPicker.svelte';
+  import type { ModelOption } from './ModelPicker.svelte';
   import type { HarnessCatalogModel, HarnessModelsResult, HarnessResource } from '../../../../../contracts/harness-models-v18';
   import type { HarnessKind, PermissionMode, WorkspaceSummary } from '../../../../../contracts/workspace-v15';
   import { composerSupport, imageSupport } from '../../harness-adapters/composer';
@@ -55,6 +55,10 @@
   import { WEB_DIALOG_SELECTION, firstWebDialogRequest, webDialogApplies, webDialogOffered, type WebDialogSource } from './webDialogStart';
   // Only a signed-in Nano chat shows the Web dialog row, so it stays out of the first paint.
   const loadWebDialogRow = () => import('./WebDialogRow.svelte');
+  // The searchable catalog is only needed when a harness has a model control.
+  // Draft, selection and send state stay in this composer while the chunk loads.
+  const loadModelPicker = () => import('./ModelPicker.svelte');
+  let retryPicker = $state.raw<ReturnType<typeof loadModelPicker>>();
   const loadFusionModeBar = () => import('../fusion/FusionModeBar.svelte');
 
   const CATALOG_RETRY_DELAY_MS = 1500;
@@ -1308,6 +1312,20 @@
 </script>
 
 {#snippet modelControl(inline: boolean)}
+  {#await retryPicker ?? loadModelPicker()}
+    <button type="button" class="chip" disabled aria-busy="true">
+      <Spinner size={12} /><span>{model?.name ?? $t('Loading models…')}</span>
+    </button>
+  {:then picker}
+    {@render loadedModelControl(inline, picker.default)}
+  {:catch}
+    <button type="button" class="chip" onclick={() => (retryPicker = loadModelPicker())}>
+      <span>{$t('Could not load models')} · {$t('Retry')}</span>
+    </button>
+  {/await}
+{/snippet}
+
+{#snippet loadedModelControl(inline: boolean, ModelPicker: typeof import('./ModelPicker.svelte').default)}
   <ModelPicker
     {inline}
     models={modelOptions}

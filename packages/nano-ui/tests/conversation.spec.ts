@@ -1,6 +1,47 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { test, expect } from './browserFixture';
+import type { WorkStatusHandleV1, WorkStatusOptionsV1, WorkStatusV1 } from '../../../contracts/work-status-v1';
+
+declare global { interface Window {
+  mountWorkStatus(target: HTMLElement, options: WorkStatusOptionsV1): WorkStatusHandleV1;
+  work: WorkStatusHandleV1;
+} }
+
+test('work status displays owner facts, forgets stale launches and leaves the host alone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/tests/conversation-host.html');
+  await page.waitForFunction(() => !!window.mountWorkStatus);
+  await page.evaluate(() => {
+    const section = document.createElement('section');
+    document.body.prepend(section);
+    window.work = window.mountWorkStatus(section, { contractVersion: 1, language: 'ru', appearance: 'dark',
+      status: { host: 'managed', state: 'running', dependency: 'unknown' } });
+  });
+  const root = page.locator('section [data-nano-work-status="root"]');
+  const summary = root.locator('summary');
+  await expect(summary).toHaveAccessibleName('Где работает агент · Сервер Нано · Работает');
+  await expect(summary).toHaveCSS('display', 'flex');
+  await expect(root).toHaveAttribute('data-theme', 'dark');
+  await summary.press('Enter');
+  await expect(root.getByText('Пока неизвестно, нужен ли этой задаче компьютер.')).toBeVisible();
+  await page.evaluate(() => {
+    window.work.update({ host: 'paired', state: 'waiting', dependency: 'required', deviceName: '<svg>' + 'А'.repeat(60) });
+    window.work.setAppearance('light');
+  });
+  await expect(root.locator('bdi')).toContainText('<svg>');
+  await expect(root.locator('bdi svg')).toHaveCount(0);
+  await expect(root).toHaveAttribute('data-theme', 'light');
+  expect(await root.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.evaluate(() => window.work.update({ host: 'managed', state: 'running', dependency: 'independent' } as unknown as WorkStatusV1));
+  await expect(summary).toContainText('Статус уточняется');
+  await expect(root.locator('bdi')).toHaveCount(0);
+  await expect(root).not.toContainText('можно выключить');
+  await page.evaluate(async () => { await window.work.dispose(); await window.work.dispose(); });
+  await expect(root).toHaveCount(0);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+});
 
 interface OwnerCall { name: string; location: 'native' | 'cloud'; sessionId: string; operation?: string; payload?: unknown }
 interface Fixture {

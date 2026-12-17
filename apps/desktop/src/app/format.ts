@@ -1,5 +1,5 @@
 import type { Language } from '../features/locale/language';
-import { parseTimestamp } from '../host-api/projectsClient';
+import { parseTimestamp } from '../shared/timestamp';
 
 const UNITS: Record<Language, { now: string; minute: string; hour: string; day: string }> = {
   en: { now: 'now', minute: 'm', hour: 'h', day: 'd' },

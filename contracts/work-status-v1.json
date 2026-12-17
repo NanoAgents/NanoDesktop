@@ -1,0 +1,22 @@
+{
+  "code": "work.status",
+  "version": 1,
+  "owner": "execution-owner",
+  "requires": ["read"],
+  "variants": ["desktop", "paired", "web"],
+  "fallback": { "host": "unknown", "state": "unknown", "dependency": "unknown" },
+  "examples": [
+    { "host": "local", "state": "running", "dependency": "required" },
+    { "host": "paired", "state": "waiting", "dependency": "required", "deviceName": "Desk" },
+    { "host": "managed", "state": "running", "dependency": "unknown" },
+    { "host": "managed", "state": "waiting", "dependency": "required" },
+    { "host": "unknown", "state": "pending", "dependency": "unknown" },
+    { "host": "managed", "state": "review", "dependency": "unknown" },
+    { "host": "managed", "state": "completed", "dependency": "unknown" }
+  ],
+  "rejected": [
+    { "host": "managed", "state": "running", "dependency": "independent" },
+    { "host": "unknown", "state": "running", "dependency": "required" },
+    { "host": "paired", "state": "future", "dependency": "required" }
+  ]
+}

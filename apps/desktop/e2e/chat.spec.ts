@@ -278,6 +278,7 @@ test.describe('chat header', () => {
     const message = page.getByRole('textbox', { name: 'Message' });
     await expect(message).toHaveAttribute('placeholder', 'Queue a follow-up…');
     // Stop stands where Send is, until there is something to send.
+    await expect(lab.main.locator('details[data-nano-work-status="local"] summary')).toContainText('Waiting for input');
     const stops = page.getByRole('button', { name: /^Stop/ });
     await expect(stops).toHaveCount(1);
     await expect(stops).toHaveAccessibleName(/^Stop turn/);

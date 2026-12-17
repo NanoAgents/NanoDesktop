@@ -13,6 +13,12 @@ test('use the keyboard to opt in, pair and move a Nano chat with approved files'
   await lab.showMoreChats('piui');
   await lab.chat(title).click();
 
+  const location = lab.main.locator('details[data-nano-work-status="local"]');
+  await expect(location.locator('summary')).toContainText('This computer');
+  await location.locator('summary').press('Space');
+  await expect(location.getByText('Keep this computer on while the agent works.')).toBeVisible();
+  await location.locator('summary').press('Enter');
+
   const row = lab.chat(title);
   await row.focus();
   await page.keyboard.press('Shift+F10');
@@ -37,11 +43,12 @@ test('use the keyboard to opt in, pair and move a Nano chat with approved files'
   await move.focus();
   await page.keyboard.press('Enter');
   const paused = 'Paused here. Destination confirmation is still pending.';
-  const active = 'Active on the destination. You can close this device.';
+  const active = 'Transfer confirmed. Check the run on the destination device.';
   await expect(dialog.getByRole('status')).toHaveText(paused);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(lab.main.getByText(paused, { exact: true })).toBeVisible();
+  await expect(lab.main.locator('details[data-nano-work-status="unknown"] summary')).toContainText('Checking the launch');
   await expect(lab.main.getByRole('textbox', { name: 'Message' })).toHaveCount(0);
   await expect(lab.main.getByRole('button', { name: 'Resume', exact: true })).toHaveCount(0);
   await row.focus();
@@ -60,6 +67,7 @@ test('use the keyboard to opt in, pair and move a Nano chat with approved files'
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(lab.main.getByText(active, { exact: true })).toBeVisible();
+  await expect(lab.main.locator('details[data-nano-work-status="unknown"] summary')).toContainText('Checking status');
 });
 
 test('receive work by keyboard and explicitly trust the exact received folder', async ({ lab, page }) => {
@@ -104,13 +112,13 @@ test('hand off a Codex conversation and wait for destination activation', async 
   await move.press('Enter');
   await expect(dialog.getByRole('status')).toHaveText('Paused here. Destination confirmation is still pending.');
   await dialog.getByRole('button', { name: 'Check destination' }).press('Enter');
-  await expect(dialog.getByRole('status')).toHaveText('Active on the destination. You can close this device.');
+  await expect(dialog.getByRole('status')).toHaveText('Transfer confirmed. Check the run on the destination device.');
   const calls = await page.evaluate(() => window.__piuiLabNanoMoves ?? []);
   expect(calls).toHaveLength(2);
   expect(calls[1]).toEqual({ ...calls[0], attachmentIds: [] });
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
-  await expect(lab.main.getByText('Active on the destination. You can close this device.')).toBeVisible();
+  await expect(lab.main.getByText('Transfer confirmed. Check the run on the destination device.')).toBeVisible();
   await expect(lab.main.getByRole('textbox', { name: 'Message' })).toHaveCount(0);
   await expect(lab.main.getByRole('button', { name: 'Resume' })).toHaveCount(0);
 });
