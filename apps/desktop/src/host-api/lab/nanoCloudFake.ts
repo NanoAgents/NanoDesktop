@@ -24,6 +24,7 @@ import {
   type NanoCloudCaseCardV1, type NanoCloudCaseDetailV1, type NanoCloudCaseRequestV1, type NanoCloudTargetRequestV1,
 } from '../../../../../contracts/nano-cloud-cases-v1';
 import { NANO_ACCOUNT_EVENT_V1 } from '../../../../../contracts/nano-account-v1';
+import { ASSISTANT_GRANTS_V1, NANO_CLOUD_OPEN_ASSISTANT_V1, type NanoCloudAssistantRequestV1 } from '../../../../../contracts/nano-cloud-assistants-v1';
 import { NANO_CLOUD_CATALOG_COMMANDS_V1 as catalog, type NanoCloudScheduleV1 } from '../../../../../contracts/nano-cloud-catalog-v1';
 import { NANO_CLOUD_SCHEDULES_V2, type NanoCloudSchedulesAnswerV2 } from '../../../../../contracts/nano-cloud-schedules-v2';
 import { NANO_MODE_IDS, type NanoModeIdV1 } from '../../../../../contracts/nano-server-v1';
@@ -178,6 +179,8 @@ export interface LabNanoCloudOptions {
   readonly cases?: CaseScenario | 'ready' | 'missing' | 'conflict' | 'revoked';
   /** Explicit legacy and revision-bound schedule fixtures. */
   readonly schedules?: 'runtime' | 'graphs';
+  /** Revocation after discovery affects only creation, never the department library. */
+  readonly assistants?: 'new' | 'department' | 'both' | 'revoked';
 }
 
 /** The latest Lab cloud host, for E2E probes that import this module from the dev server. */
@@ -190,6 +193,7 @@ const sameFence = (left: HostFenceV1, right: HostFenceV1): boolean => left.locat
 const FENCE = object({ location: string, accountGeneration: option(u64) });
 const SCHEMAS = {
   catalog: object({ fence: FENCE }),
+  assistant: object({ fence: FENCE, destination: enumOf(['new', 'department']) }),
   cases: object({ fence: FENCE }),
   detail: object({ fence: FENCE, id: string }),
   target: object({ fence: FENCE, kind: enumOf(['business', 'context']), id: string }),
@@ -316,6 +320,10 @@ export function createLabNanoCloud(
     };
   }
 
+  const { assistants } = cloudOptions;
+  const creation = !!assistants && assistants !== 'department';
+  const department = !!assistants && assistants !== 'new';
+
   function contextV2(): CloudLocationContextV2 | null {
     const base = context();
     if (base === null) return null;
@@ -323,6 +331,8 @@ export function createLabNanoCloud(
       { id: 'conversations', version: 1 },
       ...(cloudOptions.rich === false ? [] : [{ id: 'conversations', version: 2 } as const]),
       ...(cloudOptions.cases ? [{ id: 'business', version: 1 } as const] : []),
+      ...(creation ? [ASSISTANT_GRANTS_V1.new] : []),
+      ...(department ? [ASSISTANT_GRANTS_V1.department] : []),
       ...(caseScenario(cloudOptions.cases) ? [{ id: 'business', version: 2 } as const] : []),
       ...(cloudOptions.schedules ? [{ id: 'automation', version: 1 } as const] : []),
       ...(cloudOptions.schedules === 'graphs' ? [{ id: 'automation', version: 2 } as const] : []),
@@ -719,6 +729,14 @@ export function createLabNanoCloud(
         throw refusal('not-found');
       }
       // No browser, credentials or navigation in the Lab.
+      return answer(fence, {});
+    },
+    [NANO_CLOUD_OPEN_ASSISTANT_V1]: async (args) => {
+      await gate(NANO_CLOUD_OPEN_ASSISTANT_V1);
+      const { fence, request } = admit<NanoCloudAssistantRequestV1>(args, 'assistant');
+      if (request.destination === 'new' ? !creation || assistants === 'revoked' : !department) {
+        throw refusal('feature-unavailable');
+      }
       return answer(fence, {});
     },
     [NANO_CLOUD_CONTEXT_COMMAND_V2]: async () => {

@@ -1198,6 +1198,7 @@ pub fn run() -> Result<(), tauri::Error> {
             nano::cloud_commands::cases::v2::nano_cloud_case_release_v2,
             nano::cloud_commands::cases::v2::nano_cloud_case_save_v2,
             nano::cloud_commands::cases::nano_cloud_open_target_v1,
+            nano::cloud_commands::cases::nano_cloud_open_assistant_v1,
             nano::cloud_commands::rich::nano_cloud_rich_policy_v1,
             nano::cloud_commands::rich::nano_cloud_steer_v1,
             nano::cloud_commands::rich::nano_cloud_search_v1,
