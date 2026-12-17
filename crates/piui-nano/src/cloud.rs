@@ -72,6 +72,7 @@
 //! the custody it was read under.
 
 pub mod business;
+pub use rich::cases as business_v2;
 pub mod catalog;
 mod cursor;
 mod families;

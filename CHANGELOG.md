@@ -8,6 +8,13 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 No changes yet.
 
+## [0.3.26] - 2026-12-17
+
+### Company cases
+
+- If your company uses delivery reconciliation, compare invoice lines with the agreed rates and leave a comment in the same case. Authorized reviewers can approve the checked lines or return the draft for revision.
+- If a reply goes missing, Desktop checks the receipt when you reopen Company cases. Select “Check receipt” to check again without resending your decision.
+
 ## [0.3.25] - 2026-12-17
 
 ### Cloud work
@@ -559,7 +566,8 @@ PiUI is now a desktop workbench for native agent harnesses and multi-agent pipel
 - Added cache-first session discovery, bounded transcript rendering, explicit project trust, personal chats, and typed local Pi RPC streaming.
 - Added safe rebuildable indexing, versioned host contracts, extension manifest validation, fake runtime scenarios, and platform/security foundations.
 
-[Unreleased]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.25...HEAD
+[Unreleased]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.26...HEAD
+[0.3.26]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.25...v0.3.26
 [0.3.25]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.24...v0.3.25
 [0.3.24]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.23...v0.3.24
 [0.3.23]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.22...v0.3.23

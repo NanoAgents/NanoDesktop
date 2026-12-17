@@ -2092,7 +2092,7 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
   };
 
   const initialize = await callDuringStartup("initialize", {
-    clientInfo: { name: "piui", title: "PiUI", version: "0.3.25" },
+    clientInfo: { name: "piui", title: "PiUI", version: "0.3.26" },
     capabilities: { experimentalApi: true, requestAttestation: false },
   });
   if (!isRecord(initialize) || typeof initialize.codexHome !== "string" || !path.isAbsolute(initialize.codexHome)) {

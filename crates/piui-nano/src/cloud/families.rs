@@ -20,6 +20,7 @@ pub(super) const IMPLEMENTED_FAMILIES: &[(&str, u64)] = &[
     ("conversations", 1),
     ("conversations", 2),
     ("business", 1),
+    ("business", 2),
     ("personas", 1),
     ("skills", 1),
     ("automation", 1),
@@ -203,13 +204,14 @@ pub(super) fn context(
             });
         }
     }
-    // The v2 calendar still contains all the runtime jobs of v1.
-    // Never expose the combined read without its baseline declaration.
-    if !families
-        .iter()
-        .any(|pair| pair.id == "automation" && pair.version == 1)
-    {
-        families.retain(|pair| pair.id != "automation" || pair.version != 2);
+    // Both extended views depend on a declared v1 baseline.
+    for family in ["automation", "business"] {
+        if !families
+            .iter()
+            .any(|pair| pair.id == family && pair.version == 1)
+        {
+            families.retain(|pair| pair.id != family || pair.version != 2);
+        }
     }
     families.sort();
     let current = NanoCloudLocationContextV2 {

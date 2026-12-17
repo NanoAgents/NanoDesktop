@@ -54,6 +54,7 @@
 //!   timeouts apply); JSON reads and small effects keep `API_TIMEOUT` like
 //!   the v1 commands.
 
+pub mod cases;
 mod handles;
 mod transfer;
 mod upload;
@@ -1058,11 +1059,21 @@ impl NanoCloud {
     /// still holds under the family's lock: an admission overtaken by a
     /// newer one never replaces the newer scope.
     fn admit_rich(&self, fence: &NanoCloudHostFenceV1) -> Answer<RichAdmitted> {
-        let admitted = self.admit_family(
+        self.admit_document(
             fence,
             NANO_CLOUD_RICH_FAMILY_ID,
             NANO_CLOUD_RICH_FAMILY_VERSION,
-        )?;
+        )
+    }
+
+    /// Family-specific permission with the same profile and document lifetime.
+    fn admit_document(
+        &self,
+        fence: &NanoCloudHostFenceV1,
+        family: &str,
+        version: u64,
+    ) -> Answer<RichAdmitted> {
+        let admitted = self.admit_family(fence, family, version)?;
         #[cfg(test)]
         tests::after_admission();
         let mut inner = self.rich.lock();

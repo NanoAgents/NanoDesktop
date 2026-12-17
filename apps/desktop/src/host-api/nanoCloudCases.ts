@@ -59,6 +59,9 @@ function detail(raw: unknown): NanoCloudCaseDetailV1 | undefined {
   return Object.freeze({ card: record, history, files, summary: amounts, question, receiptId });
 }
 
+/** v2 reuses only the original, exact projection fields. */
+export const caseProjection = { card, file, guid, text, count, decimal, summary };
+
 export function cloudCaseClient(current: () => RequestFenceV1 | undefined, invoke: HostInvoke = hostInvoke) {
   async function call(command: keyof typeof commands, request: Readonly<Record<string, string>>) {
     const issued = current();

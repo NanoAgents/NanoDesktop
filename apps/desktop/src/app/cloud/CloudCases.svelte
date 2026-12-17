@@ -1,34 +1,43 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import ExternalLink from '@lucide/svelte/icons/external-link';
-  import CaseFact from '../../shared/work/CaseFact.svelte';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
-  import type { NanoCloudCaseCardV1, NanoCloudCaseDetailV1 } from '../../../../../contracts/nano-cloud-cases-v1';
   import type { WorkStatusV1 } from '../../../../../contracts/work-status-v1';
   import { language, t } from '../../features/locale/language';
-  import { cloudCaseClient } from '../../host-api/nanoCloudCases';
-  import { nanoCloudError, NANO_CLOUD_ERROR_COPY } from '../../host-api/nanoCloudErrors';
   import { Button, EmptyState, IconButton, Skeleton } from '../../lib/ui';
-  import { requestFence } from '../../shared/location/workLocation';
+  import CaseFact from '../../shared/work/CaseFact.svelte';
   import WorkStatus from '../../shared/work/WorkStatus.svelte';
   import type { WorkLocationStore } from '../location/locationStore.svelte';
+  import { CaseFeed } from './caseFeed.svelte';
+  import CaseDecision from './CaseDecision.svelte';
+  import CaseDocuments from './CaseDocuments.svelte';
+  import CaseRows from './CaseRows.svelte';
+  import CaseRecovery from './CaseRecovery.svelte';
 
   let { owner, workspaceName }: { owner: WorkLocationStore; workspaceName: string | undefined } = $props();
-  let cards = $state.raw<readonly NanoCloudCaseCardV1[]>([]);
-  let detail = $state.raw<NanoCloudCaseDetailV1 | undefined>();
-  let issue = $state<string | undefined>();
-  let loading = $state(true);
-  let opening = $state(false);
+  // The enclosing shell keys the entire pane by cloudOwnerGeneration.
+  const feed = untrack(() => new CaseFeed(owner));
+  const detail = $derived(feed.detail);
+  const live = $derived(feed.live);
+  const locked = $derived(feed.opening || feed.writing);
   let heading = $state<HTMLElement>();
-  let mounted = false;
-  let sequence = 0;
-  const client = cloudCaseClient(() => {
-    const fence = owner.cloudFence;
-    return mounted && owner.casesShown && owner.canReadCases && fence
-      ? requestFence(fence, owner.cloudOwnerGeneration) : undefined;
-  });
+
+  function restoreFocus() {
+    const active = document.activeElement;
+    if (active === document.body || heading?.closest('section')?.contains(active)) {
+      void tick().then(() => heading?.focus());
+    }
+  }
+
+  onMount(() => feed.mount(restoreFocus));
+
+  async function navigate(id: string | undefined = undefined) {
+    await feed.refresh(id);
+    await tick();
+    heading?.focus();
+  }
 
   const label = (state: string) => {
     switch (state) {
@@ -76,90 +85,49 @@
     return Number.isFinite(instant.getTime()) ? instant.toLocaleString($language, { dateStyle: 'medium', timeStyle: 'short' }) : '—';
   }
 
-  function unavailable(error: unknown): void {
-    const { code } = nanoCloudError(error);
-    detail = undefined;
-    cards = [];
-    if (['stale-fence', 'workspace-not-found', 'profile-unavailable', 'sign-in-required', 'device-revoked'].includes(code)) {
-      owner.refreshContext();
-      return;
-    }
-    issue = code === 'not-found' ? 'This case is no longer available.'
-      : code === 'invalid' ? 'The case changed. Refresh the list to continue.' : NANO_CLOUD_ERROR_COPY[code];
-  }
-
-  async function refresh(id?: string, focus = false): Promise<void> {
-    if (!mounted || opening) return;
-    const request = ++sequence;
-    loading = true;
-    issue = undefined;
-    try {
-      const answer = id ? await client.read(id) : await client.list();
-      if (!mounted || request !== sequence) return;
-      if ('card' in answer) detail = answer;
-      else { cards = answer; detail = undefined; }
-    } catch (error) {
-      if (mounted && request === sequence) unavailable(error);
-    } finally {
-      if (mounted && request === sequence) {
-        loading = false;
-        if (focus) {
-          await tick();
-          if (mounted && request === sequence) heading?.focus();
-        }
-      }
-    }
-  }
-
-  async function openInCloud(id: string): Promise<void> {
-    if (!mounted || loading || opening || detail?.card.id !== id) return;
-    opening = true;
-    try {
-      await client.open('business', id);
-    } catch (error) {
-      if (mounted) unavailable(error);
-    } finally {
-      opening = false;
-    }
-  }
-
-  onMount(() => {
-    mounted = true;
-    void refresh();
-    const resume = () => { if (!loading && !opening) void refresh(detail?.card.id); };
-    window.addEventListener('focus', resume);
-    return () => {
-      mounted = false;
-      window.removeEventListener('focus', resume);
-    };
-  });
 </script>
 
 <section class="cases" aria-labelledby="case-heading">
   <header>
     {#if detail}
-      <IconButton label={$t('Company cases')} onclick={() => void refresh(undefined, true)} disabled={opening}><ArrowLeft size={16} /></IconButton>
+      <IconButton label={$t('Company cases')} onclick={() => void navigate()} disabled={locked}><ArrowLeft size={16} /></IconButton>
     {/if}
     <div>
       {#if workspaceName}<p>{workspaceName}</p>{/if}
       <h1 id="case-heading" bind:this={heading} tabindex="-1">{detail?.card.title ?? $t('Company cases')}</h1>
     </div>
-    <IconButton label={$t('Refresh cases')} disabled={loading || opening} onclick={() => void refresh(detail?.card.id)}><RefreshCw size={16} /></IconButton>
+    <IconButton label={$t('Refresh cases')} disabled={feed.loading || locked} onclick={() => void feed.refresh(detail?.card.id)}><RefreshCw size={16} /></IconButton>
   </header>
-  {#if loading}
+  {#if feed.writing}<p role="status">{$t('Waiting for the server…')}</p>{/if}
+  {#if feed.notice}<p role="status">{$t(feed.notice)}</p>{/if}
+  {#if feed.connection}<p role="status">{$t(feed.connection)}</p>{/if}
+  {#if feed.journalIssue}<p role="alert">{$t('Could not update the local request record. Check the case before continuing.')}</p>{/if}
+  {#if feed.recovered && feed.cards.some((card) => card.id === feed.recovered?.caseId)}
+    {@const recovered = feed.recovered}
+    <Button size="sm" disabled={locked || feed.loading} onclick={() => void navigate(recovered.caseId)}>{$t('Open confirmed case')}</Button>
+  {/if}
+  {#if !feed.writing}
+    {#each feed.pending as entry (entry.requestId)}
+      <CaseRecovery {entry} {feed} />
+    {/each}
+  {/if}
+  {#if feed.loading}
     <div role="status" aria-label={$t('Reading Nano Cloud…')}><Skeleton lines={5} /></div>
-  {:else if issue}
-    <p role="alert">{$t(issue)}</p>
-    <Button size="sm" onclick={() => void refresh()}>{$t('Refresh cases')}</Button>
+  {:else if feed.issue}
+    <p role="alert">{$t(feed.issue)}</p>
+    <Button size="sm" onclick={() => void navigate()}>{$t('Refresh cases')}</Button>
   {:else if detail}
     {@const current = detail}
     <div class="facts">
       <WorkStatus status={status(current.card.state)} />
       <p>{$t('Revision {0}', [current.card.revision])} · {$t(label(current.card.state))}</p>
-      <Button variant={current.card.canDecide ? 'primary' : 'secondary'} loading={opening} onclick={() => void openInCloud(current.card.id)}>
-        <ExternalLink size={15} />{$t(current.card.canDecide ? 'Review in Nano Cloud' : 'Open case in Nano Cloud')}
+      {#if live}<CaseDecision {feed} view={live} kind="control" />{/if}
+      <Button variant={!live && current.card.canDecide ? 'primary' : 'secondary'} loading={feed.opening}
+        disabled={feed.writing} onclick={() => void feed.openInCloud(current.card.id)}>
+        <ExternalLink size={15} />{$t(!live && current.card.canDecide ? 'Review in Nano Cloud' : 'Open case in Nano Cloud')}
       </Button>
     </div>
+    {#if live?.untilUtc}<p>{$t('Temporary access until {0}', [date(live.untilUtc)])}</p>{/if}
     {#if current.question}<CaseFact fact={{ kind: 'decision', question: current.question }} language={$language} />{/if}
     {#if current.summary}
       {@const report = current.summary}
@@ -173,34 +141,66 @@
         language={$language}
       />
     {/if}
+    {#if live}
+      {#if live.summary}<CaseFact fact={{ kind: 'cost', credits: live.credits }} language={$language} />{/if}
+      {#key [live.card.id, live.card.revision, live.deskVersion].join('/')}
+        {#if live.rows?.length}<CaseRows {feed} view={live} />{/if}
+        {#key live.decisionId}<CaseDecision {feed} view={live} kind="decision" />{/key}
+      {/key}
+    {/if}
+    {#if current.receiptId}<CaseFact fact={{ kind: 'receipt', receipt: current.receiptId }} language={$language} />{/if}
     {#if current.files.length}
       <h2>{$t('Case files')}</h2>
       <ul>
-        {#each current.files as file}
-          <li><CaseFact fact={{ kind: 'file', name: file.name, revision: file.revision }} language={$language} /></li>
+        {#each current.files as file, index (live ? file.id : index)}
+          <li>
+            <CaseFact fact={{ kind: 'file', name: file.name, revision: file.revision }} language={$language} />
+            {#if live && ['report', 'invoices', 'tariffs'].includes(file.kind)}
+              {@const snapshot = live}
+              <Button size="sm" disabled={feed.writing || !!feed.saving} loading={feed.saving === file.id}
+                aria-label={$t('Save {0}', [file.name])} onclick={() => void feed.save(snapshot, file)}>{$t('Save')}</Button>
+            {/if}
+          </li>
         {/each}
       </ul>
     {/if}
+    {#if live && feed.desk && live.actions.includes('replace')}
+      {#key [live.card.id, live.card.revision, live.deskVersion, live.card.state, live.decisionId].join('/')}
+        <CaseDocuments {feed} desk={feed.desk} view={live} />
+      {/key}
+    {/if}
     <h2>{$t('Case history')}</h2>
+    {#if live}
+      {#key [live.card.id, live.card.revision, live.deskVersion].join('/')}<CaseDecision {feed} view={live} kind="comment" />{/key}
+    {/if}
     <ol>
-      {#each current.history as item}
-        <li><span>{$t(activity(item.action))}</span><small>{$t('Revision {0}', [item.revision])} · {date(item.atUtc)}</small></li>
-      {/each}
-    </ol>
-    {#if current.receiptId}<CaseFact fact={{ kind: 'receipt', receipt: current.receiptId }} language={$language} />{/if}
-  {:else if cards.length === 0}
-    <EmptyState title={$t('No company cases available')} />
-  {:else}
-    <ul>
-      {#each cards as item (item.id)}
+      {#each current.history as item, index}
         <li>
-          <button type="button" onclick={() => void refresh(item.id, true)}>
-            <span><strong>{item.title}</strong><small>{$t(label(item.state))} · {date(item.updatedAtUtc)}</small></span>
-            <ChevronRight size={16} />
-          </button>
+          <span>{$t(activity(item.action))}
+            {#if live?.history[index]?.note}<span class="note">{live.history[index]?.note}</span>{/if}
+          </span>
+          <small>{$t('Revision {0}', [item.revision])} · {date(item.atUtc)}</small>
         </li>
       {/each}
-    </ul>
+    </ol>
+  {:else}
+    {#if feed.desk?.canCreate}
+      {#key feed.desk.deskVersion}<CaseDocuments {feed} desk={feed.desk} view={undefined} />{/key}
+    {/if}
+    {#if feed.cards.length === 0}
+      <EmptyState title={$t('No company cases available')} />
+    {:else}
+      <ul>
+        {#each feed.cards as item (item.id)}
+          <li>
+            <button type="button" onclick={() => void navigate(item.id)} disabled={locked}>
+              <span><strong>{item.title}</strong><small>{$t(label(item.state))} · {date(item.updatedAtUtc)}</small></span>
+              <ChevronRight size={16} />
+            </button>
+          </li>
+        {/each}
+      </ul>
+    {/if}
   {/if}
 </section>
 
@@ -221,6 +221,7 @@
   h1 { font-size: var(--piui-text-xl); }
   h2 { margin-top: var(--piui-space-6); font-size: var(--piui-text-md); }
   small, p { display: block; color: var(--piui-text-muted); font-size: var(--piui-text-sm); }
+  .note { display: block; white-space: pre-wrap; margin-top: var(--piui-space-1); }
   .facts, li { flex-wrap: wrap; }
   .facts > p { margin-right: auto; }
   ol, ul { list-style: none; padding: 0; }

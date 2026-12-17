@@ -35,7 +35,7 @@ export const NANO_CLOUD_CONTEXT_PROTOCOL_V2 = 2 as const;
 
 export const CLOUD_FAMILY_VERSIONS_V2 = {
   conversations: [1, 2],
-  business: [1],
+  business: [1, 2],
   graphs: [1],
   personas: [1],
   files: [1],

@@ -70,7 +70,7 @@ pub struct NanoCloudCaseFileV1 {
 
 /// Keep the decimal spelling from the .NET report. An intermediate f64 (even
 /// inside serde_json::Value) can lose a cent before the WebView sees it.
-fn money<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+pub(super) fn money<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
     let raw = Box::<serde_json::value::RawValue>::deserialize(d)?;
     let value = raw.get();
     if !value.contains(['e', 'E'])
