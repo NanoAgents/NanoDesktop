@@ -2484,6 +2484,15 @@ impl NativeRuntime {
             .map(|_| ())
     }
 
+    /// Inspect the live owner without fetching conversation blocks, models
+    /// or provider state. This does not reserve the turn for an interrupt.
+    pub async fn current_turn_v1(&self) -> Result<Option<NativeTurnV1>, NativeRuntimeError> {
+        let value = self
+            .request("currentTurnV1", json!({}), INTERRUPT_TIMEOUT, false)
+            .await?;
+        serde_json::from_value(value).map_err(|_| NativeRuntimeError::Protocol)
+    }
+
     /// The bridge compares the ID immediately before the adapter call. Never
     /// fall back to the unscoped broker interrupt, even on an old bridge.
     pub async fn interrupt_turn_v1(&self, turn_id: uuid::Uuid) -> Result<bool, NativeRuntimeError> {
@@ -6169,6 +6178,7 @@ mod tests {
             .await
             .unwrap();
         let a = runtime.snapshot().await.unwrap().turn_v1.unwrap();
+        assert_eq!(runtime.current_turn_v1().await.unwrap(), Some(a));
         assert_eq!(a.phase, NativeTurnPhaseV1::Active);
         assert!(matches!(
             events.recv().await,
@@ -6180,6 +6190,7 @@ mod tests {
         );
         assert_ne!(first.unwrap(), second.unwrap());
         let stopped = runtime.snapshot().await.unwrap().turn_v1.unwrap();
+        assert_eq!(runtime.current_turn_v1().await.unwrap(), None);
         assert_eq!(stopped.id, a.id);
         assert_eq!(stopped.phase, NativeTurnPhaseV1::Stopped);
         runtime

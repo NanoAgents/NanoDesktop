@@ -17,7 +17,9 @@ use super::remote_core::{
     AccountView, Command, Core, CoreConfig, Decision, DeviceView, Effect, Hooks, LinkStateV1,
     Moment, NanoRemoteStatusV1, RemoteError, UnavailableV1,
 };
-use super::remote_dispatch::{REMOTE_CHANNELS, REMOTE_COMMANDS, Refusal, SHELL_CONTRACTS, admit};
+use super::remote_dispatch::{
+    Admitted, REMOTE_CHANNELS, REMOTE_COMMANDS, Refusal, SHELL_CONTRACTS, WORK_STOP_COMMAND, admit,
+};
 use super::tests::test_dir;
 use crate::workspace_api::{
     ApprovalDecision, WORKSPACE_PROTOCOL, WorkspaceApproval, WorkspaceEvent, WorkspaceEventPayload,
@@ -209,6 +211,40 @@ fn valid_arguments() -> Vec<(&'static str, Value)> {
             json!({"command":{"workspaceId":"w","type":"list"}}),
         ),
     ]
+}
+
+#[test]
+fn stop_turn_v1_is_explicit_and_the_session_only_stop_always_refuses() {
+    let contract: Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../contracts/work-stop-v1.json"
+    )))
+    .expect("work.stop contract");
+    assert_eq!(contract["code"], "work.stop");
+    assert_eq!(contract["version"], 1);
+    assert_eq!(contract["owners"][1]["command"], WORK_STOP_COMMAND);
+    assert!(!REMOTE_COMMANDS.contains(&WORK_STOP_COMMAND));
+    let id = uuid::Uuid::new_v4();
+    let mut args = json!({ "request": { "sessionId": id, "turnId": uuid::Uuid::new_v4(), "commandId": uuid::Uuid::new_v4() } });
+    let admitted = admit(WORK_STOP_COMMAND, &args).expect("typed target");
+    assert_eq!(admitted.command(), WORK_STOP_COMMAND);
+    assert!(!format!("{admitted:?}").contains(&id.to_string()));
+    args["request"]["turnId"] = json!("invalid");
+    assert!(matches!(
+        admit(WORK_STOP_COMMAND, &args),
+        Err(Refusal::Invalid)
+    ));
+    args["request"]["turnId"] = json!(uuid::Uuid::new_v4());
+    args["request"]["extra"] = json!(true);
+    assert!(matches!(
+        admit(WORK_STOP_COMMAND, &args),
+        Err(Refusal::Invalid)
+    ));
+    let old = json!({ "command": { "type": "interrupt", "sessionId": id } });
+    assert!(matches!(
+        admit("workspace_command_v15", &old),
+        Ok(Admitted::StopRequiresTurn)
+    ));
 }
 
 #[test]
@@ -941,7 +977,9 @@ fn allowing_once_welcomes_without_remembering() {
     );
     assert_eq!(welcome["app"], json!({ "version": "0.3.1" }));
     assert_eq!(welcome["shell"], fixture["shellContracts"]);
-    assert_eq!(welcome["commands"], fixture["commands"]);
+    let mut expected = names(&fixture, "commands");
+    expected.push(WORK_STOP_COMMAND.to_owned());
+    assert_eq!(welcome["commands"], json!(expected));
     assert_eq!(welcome["channels"], fixture["channels"]);
     assert_eq!(core.welcomed(), 1);
     assert!(core.status().browsers.is_empty());

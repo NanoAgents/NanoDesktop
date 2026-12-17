@@ -3,7 +3,7 @@
 
 const MAX_FRAME_BYTES = 32 * 1024 * 1024;
 const METHODS = new Set([
-  "initialize", "snapshot", "prompt", "interrupt", "interruptTurnV1", "models", "resources", "catalogModels",
+  "initialize", "snapshot", "prompt", "interrupt", "currentTurnV1", "interruptTurnV1", "models", "resources", "catalogModels",
   "setModel", "respond", "rename", "dispose", "coordinatorResponse", "boardResponse", "sidekickResponse", "sessionsResponse", "browserFormResponse",
   "openSession", "sessionRequest", "composerCapabilities", "compact", "setMode", "stopTask", "composerCatalog", "nativeSessions",
 ]);
@@ -670,6 +670,11 @@ export function runBridge(factory, input = process.stdin, output = process.stdou
       current = adapter ?? await initializePromise;
       if (!accepting && request.method !== "dispose") {
         writeFrame(output, safeFailure(id, "not-running", "The native runtime is not running."));
+        return;
+      }
+      if (request.method === "currentTurnV1") {
+        // No adapter I/O or conversation payload on the stop path.
+        writeFrame(output, { id, ok: true, result: running ? turn : null });
         return;
       }
       const targeted = request.method === "interruptTurnV1";
