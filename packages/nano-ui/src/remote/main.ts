@@ -18,10 +18,11 @@ import { createAttemptCounter, parseLaunch, retryDelay, viewerSocketUrl, type Ga
 import { createResync } from './resync';
 import { installRemoteConnection } from './transport';
 import { pairedDeviceName } from '../../../../apps/desktop/src/app/nano/sessionWorkStatus';
+import { HEADLESS_STATUS_COMMAND, statusOnly } from '../../../../contracts/nano-headless-status-v1';
 
 /**
  * Entry of the Nano Web remote bundle (ADR-062). The host page supplies a device
- * id in the URL fragment and nothing else; the cookie session of the same origin
+ * id, appearance and optional navigation nonce in the URL fragment. The same-origin cookie
  * authorizes the relay socket. The desktop shell mounts only after the computer
  * welcomed this browser and agrees on the shell contract numbers.
  */
@@ -53,7 +54,7 @@ async function main(target: HTMLElement): Promise<void> {
   const launch = parseLaunch(location.hash);
   const attempts = createAttemptCounter(sessionStorageOrUndefined());
   stylePreference.apply();
-  installEscapeChord(window);
+  if (launch) installEscapeChord(window, launch.frameNonce);
   holdTheme(launch?.theme ?? 'system');
   const requested = launch?.language ?? 'ru';
   gateModel.language = requested;
@@ -129,6 +130,7 @@ async function main(target: HTMLElement): Promise<void> {
   };
 
   let sequence = 0;
+  let statusSession = false;
   let mountShell: (() => ReturnType<typeof mount>) | undefined;
 
   const lostShell = (): void => {
@@ -164,15 +166,40 @@ async function main(target: HTMLElement): Promise<void> {
   const apply = async (state: ConnectionState): Promise<void> => {
     const ticket = ++sequence;
     const view = viewForState(state);
+    if (state.kind === 'approval' && state.statusOnly) statusSession = true;
     if (view !== undefined) {
       resync.cancel();
       await hideShell();
       if (ticket !== sequence) return;
+      if (statusSession && state.kind === 'closed') {
+        show({ kind: 'status-ended' });
+        return;
+      }
       show(view);
       if (state.kind === 'closed') scheduleRetry(state.reason);
       return;
     }
     if (state.kind !== 'welcomed') return; // This side closed on purpose; the screen is already set.
+    if (statusOnly(state.welcome)) {
+      // A single read function, no desktop transport, command dispatcher or event stream.
+      try {
+        const { default: HeadlessStatus } = await import('./HeadlessStatus.svelte');
+        if (ticket !== sequence) return;
+        await hideGate();
+        if (ticket !== sequence) return;
+        attempts.reset();
+        shell = mount(HeadlessStatus, { target, props: {
+          name: state.welcome.device.name,
+          language: requested,
+          read: () => connection.request(HEADLESS_STATUS_COMMAND, {}),
+        } });
+        window.frameElement?.setAttribute('data-nano-connected', '');
+      } catch {
+        connection.close();
+        show({ kind: 'status-ended' });
+      }
+      return;
+    }
     if (!shellMatches(state.welcome.shell)) {
       show({ kind: 'versions' });
       connection.close();

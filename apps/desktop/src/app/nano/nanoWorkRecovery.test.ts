@@ -35,6 +35,8 @@ describe('local Nano transfer recovery', () => {
     expect(sessionWorkStatus({ ...session, id: 'next' }, snapshot, false, null, false)).toEqual(unknownWorkStatus);
     expect(sessionWorkStatus({ ...session, status: 'idle' }, snapshot, false, null, false)).toEqual(unknownWorkStatus);
     expect(sessionWorkStatus(session, snapshot, false, moved, false)).toEqual(unknownWorkStatus);
+    const closed = { ...session, status: 'closed' as const };
+    expect(sessionWorkStatus(closed, { ...snapshot, session: closed }, false, null, false).state).toBe('idle');
     expect(workDependency(sessionWorkStatus(session, snapshot, false, waiting, false))).toContain('Keep the computer on');
   });
 
@@ -45,6 +47,22 @@ describe('local Nano transfer recovery', () => {
     await expect(selected).resolves.toEqual(waiting);
     expect(recover).toHaveBeenCalledExactlyOnceWith('selected');
     expect(nanoWorkRecovery.get('selected')).toEqual(waiting);
+  });
+
+  it('reports only compatible owner states for an identified turn', () => {
+    const session: WorkspaceSession = { id: 's', harness: 'pi', workspaceId: 'w', status: 'running', title: 'test', updatedAt: 'today' };
+    const status = (phase: NonNullable<WorkspaceSession['turnV1']>['phase'], state: 'running' | 'idle', stale = false) => {
+      const current = { ...session, status: state, turnV1: { id: '9ee7a116-2f42-44c8-a828-9a4ab12ed5d7', phase } };
+      const snapshot = { session: current, approvals: [] } as unknown as SessionSnapshot;
+      return sessionWorkStatus(current, snapshot, stale, null, false).state;
+    };
+    expect(status('stopping', 'running')).toBe('stopping');
+    expect(status('stopped', 'running')).toBe('unknown');
+    expect(status('stopped', 'idle')).toBe('stopped');
+    expect(status('stopped', 'idle', true)).toBe('unknown');
+    expect(status('completed', 'idle')).toBe('completed');
+    expect(status('failed', 'idle')).toBe('failed');
+    expect(status('unknown', 'running')).toBe('unknown');
   });
 
   it('discards an old no-transfer answer while a refresh is pending and after an error', async () => {

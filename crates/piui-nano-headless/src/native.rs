@@ -282,6 +282,15 @@ impl TurnGate {
 }
 
 impl Sessions {
+    /// Ordinary transferred sessions only. The status viewer receives no IDs,
+    /// contents, provider details, web imports or Fusion work.
+    pub(crate) fn open_transfer_count(&self) -> usize {
+        self.0
+            .values()
+            .filter(|session| !session.runner.is_finished())
+            .count()
+    }
+
     pub fn contains(&self, id: CommandId) -> bool {
         self.0
             .get(&id)
@@ -655,8 +664,8 @@ async fn run_session(
                 }
             }
             event = events.recv() => match event {
-                None | Some(NativeEvent::Status { status: SessionStatus::Failed | SessionStatus::Closed }) => break,
-                Some(NativeEvent::Status { status }) => gate.status(status),
+                None | Some(NativeEvent::Status { status: SessionStatus::Failed | SessionStatus::Closed, .. }) => break,
+                Some(NativeEvent::Status { status, .. }) => gate.status(status),
                 Some(NativeEvent::Approval { approval }) if authority.native_provider => {
                     // Deny authority requests when no interactive native
                     // approval channel is attached to this headless runner.
@@ -857,6 +866,7 @@ fn confirmed_binding(events: &mut NativeEventReceiver, prepared: &PreparedCheckp
             }
             NativeEvent::Status {
                 status: SessionStatus::Failed | SessionStatus::Closed,
+                ..
             } => {
                 return false;
             }

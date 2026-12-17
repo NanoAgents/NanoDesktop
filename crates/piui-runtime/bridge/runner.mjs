@@ -3,7 +3,7 @@
 
 const MAX_FRAME_BYTES = 32 * 1024 * 1024;
 const METHODS = new Set([
-  "initialize", "snapshot", "prompt", "interrupt", "models", "resources", "catalogModels",
+  "initialize", "snapshot", "prompt", "interrupt", "currentTurnV1", "interruptTurnV1", "models", "resources", "catalogModels",
   "setModel", "respond", "rename", "dispose", "coordinatorResponse", "boardResponse", "sidekickResponse", "sessionsResponse", "browserFormResponse",
   "openSession", "sessionRequest", "composerCapabilities", "compact", "setMode", "stopTask", "composerCatalog", "nativeSessions",
 ]);
@@ -284,6 +284,17 @@ export function runBridge(factory, input = process.stdin, output = process.stdou
   let initializePromise;
   let adapter;
   let accepting = true;
+  // A random per-turn reference, never a native thread or provider ID. The
+  // runner observes the adapter synchronously, ahead of any queued host events.
+  let turn;
+  // Kept across an idle/failed event without a preceding turnCompleted.
+  let latestTurnId;
+  let running = false;
+  const turnForStatus = (status) => {
+    if (!turn) return undefined;
+    if (status === "running") return ["active", "stopping", "unknown"].includes(turn.phase) ? turn : undefined;
+    return status === "idle" && !["active", "stopping"].includes(turn.phase) ? turn : undefined;
+  };
   let disposing;
   const inFlight = new Set();
   // Request ids are `<kind>-<epoch>-<sequence>`. The epoch is random per bridge
@@ -456,7 +467,25 @@ export function runBridge(factory, input = process.stdin, output = process.stdou
     if (event && typeof event === "object") {
       try {
         if (event.type === 'pooledEvent') { writeFrame(output, {sessionId:event.sessionId,event:event.event}); return; }
-        if (event.type === "turnCompleted") rejectCoordinatorPending();
+        if (event.type === "status") {
+          if (event.status === "running" && (!running || !turnForStatus("running"))) {
+            turn = { id: globalThis.crypto.randomUUID(), phase: "active" };
+            latestTurnId = turn.id;
+          } else if (event.status !== "running") {
+            turn = turnForStatus(event.status);
+          }
+          running = event.status === "running";
+          if (turn) event = { ...event, turnV1: turn };
+        }
+        if (event.type === "turnCompleted") {
+          if (running && turn) {
+            const phase = event.outcome === "interrupted" ? "stopped"
+              : event.outcome === "succeeded" ? "completed" : event.outcome === "failed" ? "failed" : "unknown";
+            turn = { id: turn.id, phase };
+          }
+          running = false;
+          rejectCoordinatorPending();
+        }
         writeFrame(output, { event });
       } catch {
         // An event that cannot be encoded or written must not throw into the
@@ -643,7 +672,13 @@ export function runBridge(factory, input = process.stdin, output = process.stdou
         writeFrame(output, safeFailure(id, "not-running", "The native runtime is not running."));
         return;
       }
-      const operation = current?.[request.method];
+      if (request.method === "currentTurnV1") {
+        // No adapter I/O or conversation payload on the stop path.
+        writeFrame(output, { id, ok: true, result: running ? turn : null });
+        return;
+      }
+      const targeted = request.method === "interruptTurnV1";
+      const operation = current?.[targeted ? "interrupt" : request.method];
       if (typeof operation !== "function") {
         writeFrame(output, safeFailure(id, "unsupported-method", "The native runtime does not support this method."));
         return;
@@ -652,9 +687,41 @@ export function runBridge(factory, input = process.stdin, output = process.stdou
       // serialize interrupt or approval responses behind another operation.
       let result;
       if (request.method === "dispose") result = await disposeAdapter();
-      else if (request.method === "interrupt") {
-        try { result = await operation.call(current, params); }
-        finally { rejectCoordinatorPending(); }
+      else if (targeted || request.method === "interrupt") {
+        // The check, reservation, and adapter invocation share one JS task.
+        // A second viewer cannot interrupt again, even before the first reply.
+        if (targeted && (!running || turn?.phase !== "active" || params.turnId !== turn.id)) {
+          result = false;
+        } else {
+          // Broker interrupts keep their own transport and settlement semantics.
+          const stopping = running && turn?.phase === "active" ? turn = { id: turn.id, phase: "stopping" } : undefined;
+          const interruptedId = latestTurnId;
+          const uncertain = () => {
+            if (stopping && turn === stopping) {
+              turn = { id: stopping.id, phase: "unknown" };
+              emit({ type: "status", status: "running" });
+            }
+          };
+          try {
+            const outcome = operation.call(current, targeted ? {} : params);
+            if (stopping && turn === stopping) emit({ type: "status", status: "running" });
+            const receipt = await outcome;
+            if (receipt?.interrupted === false) uncertain();
+            result = targeted ? receipt?.interrupted !== false : receipt;
+          } catch (error) {
+            uncertain();
+            throw error;
+          } finally {
+            // Late transport replies belong to the old turn only.
+            if (latestTurnId === interruptedId) rejectCoordinatorPending();
+          }
+        }
+      }
+      else if (request.method === "snapshot") {
+        const before = turn;
+        result = await operation.call(current, params);
+        // Never give a snapshot of A the action target of a newer turn B.
+        if (before && before.id === turn?.id && turnForStatus(result?.status)) result = { ...result, turnV1: turn };
       } else result = await operation.call(current, params);
       writeFrame(output, { id, ok: true, result: result ?? null });
     } catch (error) {

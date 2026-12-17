@@ -992,7 +992,7 @@ async fn pump(pump: Pump) {
             }
             event = events.recv() => match event {
                 None => break SessionStatus::Failed,
-                Some(NativeEvent::Status { status }) => {
+                Some(NativeEvent::Status { status, .. }) => {
                     let previous = *live.turns.borrow();
                     live.turns.send_replace(TurnState { status, ..previous });
                     if matches!(status, SessionStatus::Failed | SessionStatus::Closed) {

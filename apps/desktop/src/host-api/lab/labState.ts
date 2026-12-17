@@ -11,7 +11,7 @@ import type { DictationProviderIdV1, DictationSourceV1 } from '../../../../../co
 import type { SessionTaskV1 } from '../../../../../contracts/workspace-session-tasks-v1';
 import type { LabRun } from './orchestration/runEngine';
 import { apiFailure } from './labErrors';
-import type { LabIdSource } from './labRandom';
+import { labUuid, type LabIdSource } from './labRandom';
 
 export type LabScenarioName = 'demo' | 'empty' | 'safe' | 'long' | 'many';
 /** Native catalog probes: `slow` answers after seconds, `no-resources` degrades resource discovery. */
@@ -40,6 +40,7 @@ export interface LabQueue {
 /** Present while a native runtime is "open" for the session. */
 export interface LabLiveState {
   status: SessionStatus;
+  turnV1?: WorkspaceSession['turnV1'];
   approvals: WorkspaceApproval[];
   /** Set by the first composer command, like the host's composer notifier. */
   composerNotify: boolean;
@@ -178,8 +179,13 @@ export function newQueue(): LabQueue {
   return { revision: 0, paused: false, items: [] };
 }
 
-export function newLiveState(status: SessionStatus): LabLiveState {
-  return { status, approvals: [], composerNotify: false, composerPaused: false, composerWaiting: false, pendingPrompts: [], tasks: [] };
+export function labTurn(record: LabSessionRecord): NonNullable<WorkspaceSession['turnV1']> {
+  return { id: labUuid(`turn:${record.id}:${record.revision}:${record.turnSerial}`), phase: 'active' };
+}
+
+export function newLiveState(status: SessionStatus, record: LabSessionRecord): LabLiveState {
+  return { status, ...(status === 'running' ? { turnV1: labTurn(record) } : {}),
+    approvals: [], composerNotify: false, composerPaused: false, composerWaiting: false, pendingPrompts: [], tasks: [] };
 }
 
 /** Queued, sending and uncertain messages still need a decision. */
@@ -225,6 +231,7 @@ export function sessionSummary(record: LabSessionRecord): WorkspaceSession {
     harness: record.harness,
     title: record.title,
     status: sessionStatus(record),
+    ...(record.live?.turnV1 ? { turnV1: record.live.turnV1 } : {}),
     updatedAt: record.updatedAt,
     ...(record.model === undefined ? {} : { model: record.model }),
     ...(record.profileId === undefined ? {} : { profileId: record.profileId }),

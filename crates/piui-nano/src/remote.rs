@@ -29,6 +29,7 @@
 pub mod frames;
 pub mod grants;
 pub mod link;
+pub mod observer;
 pub mod pairing;
 
 #[cfg(test)]

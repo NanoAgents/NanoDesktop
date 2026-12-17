@@ -142,6 +142,7 @@ impl LinkSender {
 #[derive(Debug, Clone)]
 pub(crate) struct Settings {
     pub(crate) url: Url,
+    pub(crate) profile: ViewerProfile,
     pub(crate) backoff_start: Duration,
     pub(crate) backoff_max: Duration,
     pub(crate) handshake_timeout: Duration,
@@ -153,10 +154,27 @@ pub(crate) struct Settings {
     pub(crate) stable_after: Duration,
 }
 
+/// Informational presence on the authenticated link. Never a browser grant.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum ViewerProfile {
+    Desktop,
+    HeadlessStatus,
+}
+
+impl ViewerProfile {
+    pub(super) fn header(self) -> &'static str {
+        match self {
+            Self::Desktop => "desktop-v1",
+            Self::HeadlessStatus => "headless-status-v1",
+        }
+    }
+}
+
 impl Settings {
     pub(crate) fn new(url: Url) -> Self {
         Self {
             url,
+            profile: ViewerProfile::Desktop,
             backoff_start: Duration::from_secs(1),
             backoff_max: Duration::from_secs(60),
             handshake_timeout: Duration::from_secs(15),
@@ -297,6 +315,11 @@ impl Task {
                     }
                 },
             }
+            // A one-time observer must never advertise itself again. The
+            // interactive owner can issue a new offer on a new link.
+            if matches!(self.settings.profile, ViewerProfile::HeadlessStatus) {
+                return;
+            }
             if !self.emit(LinkEvent::State(LinkState::Retrying)).await {
                 return;
             }
@@ -342,6 +365,7 @@ impl Task {
                         .header(SEC_WEBSOCKET_VERSION, "13")
                         .header(SEC_WEBSOCKET_KEY, key.as_str())
                         .header(SEC_WEBSOCKET_PROTOCOL, SUBPROTOCOL)
+                        .header("X-Nano-Viewer-Profile", self.settings.profile.header())
                 }),
         );
         let answer = tokio::select! {

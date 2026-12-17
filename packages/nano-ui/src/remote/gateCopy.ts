@@ -9,6 +9,10 @@ interface Words {
   readonly connecting: string;
   readonly approvalTitle: string;
   readonly approvalDetail: string;
+  readonly statusTitle: string;
+  readonly statusApproval: string;
+  readonly statusEnded: string;
+  readonly statusRestart: string;
   readonly code: string;
   readonly refused: string;
   readonly timeout: string;
@@ -40,6 +44,10 @@ const en: Words = {
   connecting: 'Connecting…',
   approvalTitle: 'Confirm on your computer',
   approvalDetail: 'Allow this browser on that computer. It must show the same code.',
+  statusTitle: 'Confirm read-only status',
+  statusApproval: 'In the server console, enter view-web followed by this code. Only the count of open transfer sessions will be shared.',
+  statusEnded: 'Status view ended',
+  statusRestart: 'To view again, enter view-web on the server and reopen the device.',
   code: 'Code',
   refused: 'Connection refused',
   timeout: 'Not confirmed in time',
@@ -71,6 +79,10 @@ const ru: Words = {
   connecting: 'Подключение…',
   approvalTitle: 'Подтвердите подключение на компьютере',
   approvalDetail: 'Сверьте код в Нано Десктоп и разрешите подключение, если цифры совпадают.',
+  statusTitle: 'Подтвердите просмотр состояния',
+  statusApproval: 'В консоли сервера введите view-web и через пробел этот код. В браузере будет видно только число открытых сеансов передачи.',
+  statusEnded: 'Просмотр завершён',
+  statusRestart: 'Для нового просмотра введите view-web на сервере и снова откройте устройство.',
   code: 'Код',
   refused: 'Подключение отклонено',
   timeout: 'Не подтверждено вовремя',
@@ -113,7 +125,10 @@ export function gateText(view: GateView, language: GateLanguage): GateText {
     case 'connecting':
       return { title: words.connecting, detail: undefined, reconnect: false };
     case 'approval':
+      if (view.statusOnly) return { title: words.statusTitle, detail: words.statusApproval, reconnect: false };
       return { title: words.approvalTitle, detail: words.approvalDetail, reconnect: false };
+    case 'status-ended':
+      return { title: words.statusEnded, detail: words.statusRestart, reconnect: false };
     case 'denied':
       if (view.reason === 'timeout') return { title: words.timeout, detail: words.timeoutDetail, reconnect: true };
       if (view.reason === 'busy') return { title: words.busy, detail: words.busyDetail, reconnect: true };

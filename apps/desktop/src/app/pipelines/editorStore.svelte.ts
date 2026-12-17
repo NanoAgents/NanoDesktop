@@ -5,7 +5,7 @@
  * previous editor: connection checks, structural issues, native catalog
  * preflight and the host's atomic save.
  */
-import { hostSupports, remoteMode } from '../nano/remoteMode';
+import { pipelineAccess, remoteMode } from '../nano/remoteMode';
 import { remoteDefinitionSupported, remoteGraphIssue, remoteGraphSupported } from './remotePolicy';
 import { cachedHarnessModels, catalogSettled, harnessModels, nativeHarnessModels } from '../../host-api/harnessModels';
 import { nanoAccount } from '../nano/nanoAccount.svelte';
@@ -140,7 +140,7 @@ export class PipelineEditorStore {
   }
 
   get readOnly(): boolean {
-    return this.safeMode || this.busy || (remoteMode && (!hostSupports('orchestration_save_graph_v6') || !this.remoteEditable));
+    return this.safeMode || this.busy || (remoteMode && (!pipelineAccess().edit || !this.remoteEditable));
   }
 
   // ---- document ------------------------------------------------------------
@@ -252,6 +252,7 @@ export class PipelineEditorStore {
   }
 
   newGraph(): void {
+    if (remoteMode && !pipelineAccess().edit) return;
     this.guard(() => {
       this.supersedeOpen();
       this.load(emptyGraph(), new Map());
@@ -772,7 +773,7 @@ export class PipelineEditorStore {
         return false;
       }
     }
-    if ((!launchStored && this.readOnly) || (run && !hostSupports('orchestration_start_run_v6'))) return false;
+    if ((!launchStored && this.readOnly) || (run && !pipelineAccess().start)) return false;
     this.validationShown = true;
     this.errors = [];
     this.issues = launchPreview ? [] : this.structuralIssues();

@@ -366,6 +366,25 @@ pub enum SessionStatus {
     Failed,
 }
 
+/// Host-private turn control v1. The random reference dies with the bridge.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NativeTurnV1 {
+    pub id: uuid::Uuid,
+    pub phase: NativeTurnPhaseV1,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum NativeTurnPhaseV1 {
+    Active,
+    Stopping,
+    Stopped,
+    Completed,
+    Failed,
+    Unknown,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum PermissionMode {
@@ -818,6 +837,8 @@ pub struct NativeApproval {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NativeSnapshot {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turn_v1: Option<NativeTurnV1>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking_level: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub service_tier: Option<String>,
@@ -1169,6 +1190,8 @@ pub enum NativeEvent {
     },
     Status {
         status: SessionStatus,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        turn_v1: Option<NativeTurnV1>,
     },
     Approval {
         approval: NativeApproval,
@@ -2461,6 +2484,29 @@ impl NativeRuntime {
             .map(|_| ())
     }
 
+    /// Inspect the live owner without fetching conversation blocks, models
+    /// or provider state. This does not reserve the turn for an interrupt.
+    pub async fn current_turn_v1(&self) -> Result<Option<NativeTurnV1>, NativeRuntimeError> {
+        let value = self
+            .request("currentTurnV1", json!({}), INTERRUPT_TIMEOUT, false)
+            .await?;
+        serde_json::from_value(value).map_err(|_| NativeRuntimeError::Protocol)
+    }
+
+    /// The bridge compares the ID immediately before the adapter call. Never
+    /// fall back to the unscoped broker interrupt, even on an old bridge.
+    pub async fn interrupt_turn_v1(&self, turn_id: uuid::Uuid) -> Result<bool, NativeRuntimeError> {
+        self.request(
+            "interruptTurnV1",
+            json!({ "turnId": turn_id }),
+            INTERRUPT_TIMEOUT,
+            false,
+        )
+        .await?
+        .as_bool()
+        .ok_or(NativeRuntimeError::Protocol)
+    }
+
     pub async fn resources(&self) -> Result<NativeResourceCatalog, NativeRuntimeError> {
         let value = self
             .request("resources", json!({}), RESOURCES_TIMEOUT, false)
@@ -3033,6 +3079,7 @@ fn notify_failure(sender: mpsc::Sender<NativeEvent>, message: &'static str) {
         let _ = sender
             .send(NativeEvent::Status {
                 status: SessionStatus::Failed,
+                turn_v1: None,
             })
             .await;
         let _ = sender
@@ -3085,7 +3132,8 @@ async fn route_bridge_frame(
             if matches!(
                 event,
                 NativeEvent::Status {
-                    status: SessionStatus::Failed
+                    status: SessionStatus::Failed,
+                    ..
                 }
             ) {
                 shared.release_lease();
@@ -5694,6 +5742,7 @@ mod tests {
             delta("one", "c"),
             NativeEvent::Status {
                 status: SessionStatus::Idle,
+                turn_v1: None,
             },
             delta("one", "d"),
             delta("two", "e"),
@@ -5730,6 +5779,7 @@ mod tests {
             delta("one", "b"),
             NativeEvent::Status {
                 status: SessionStatus::Running,
+                turn_v1: None,
             },
             delta("one", "c"),
             delta("two", "d"),
@@ -5741,7 +5791,8 @@ mod tests {
         assert!(matches!(
             events.try_recv(),
             Some(NativeEvent::Status {
-                status: SessionStatus::Running
+                status: SessionStatus::Running,
+                ..
             })
         ));
         assert_eq!(delta_text(events.try_recv(), "one"), "c");
@@ -5939,7 +5990,8 @@ mod tests {
         assert!(matches!(
             receiver.recv().await,
             Some(NativeEvent::Status {
-                status: SessionStatus::Failed
+                status: SessionStatus::Failed,
+                ..
             })
         ));
     }
@@ -6094,9 +6146,63 @@ mod tests {
         assert!(matches!(
             receiver.recv().await,
             Some(NativeEvent::Status {
-                status: SessionStatus::Idle
+                status: SessionStatus::Idle,
+                ..
             })
         ));
+    }
+
+    #[tokio::test]
+    async fn targeted_stop_turn_v1_cannot_cancel_the_next_turn() {
+        let factory = r#"
+            const capability = {supported:true, enforcement:'native'};
+            let status = 'idle';
+            return {
+                prompt() { emit({type:'status', status:status='running'}); return {accepted:true}; },
+                interrupt() {
+                    emit({type:'turnCompleted', outcome:'interrupted'});
+                    emit({type:'status', status:status='idle'});
+                },
+                snapshot() {
+                    return {nativeId:'synthetic', title:'Mock', status, blocks:[], approvals:[], models:[],
+                        capabilities:{prompt:capability,resume:capability,models:capability,approvals:capability,
+                            instructions:capability,toolPolicy:capability,nativeSubagents:capability}};
+                },
+                dispose() {}
+            };
+        "#;
+        let (runtime, mut events) = spawn_test_bridge(factory).await.expect("bridge");
+        assert!(runtime.snapshot().await.unwrap().turn_v1.is_none());
+        runtime
+            .prompt("A".into(), PromptMode::Prompt)
+            .await
+            .unwrap();
+        let a = runtime.snapshot().await.unwrap().turn_v1.unwrap();
+        assert_eq!(runtime.current_turn_v1().await.unwrap(), Some(a));
+        assert_eq!(a.phase, NativeTurnPhaseV1::Active);
+        assert!(matches!(
+            events.recv().await,
+            Some(NativeEvent::Status { status: SessionStatus::Running, turn_v1: Some(turn) }) if turn == a
+        ));
+        let (first, second) = tokio::join!(
+            runtime.interrupt_turn_v1(a.id),
+            runtime.interrupt_turn_v1(a.id)
+        );
+        assert_ne!(first.unwrap(), second.unwrap());
+        let stopped = runtime.snapshot().await.unwrap().turn_v1.unwrap();
+        assert_eq!(runtime.current_turn_v1().await.unwrap(), None);
+        assert_eq!(stopped.id, a.id);
+        assert_eq!(stopped.phase, NativeTurnPhaseV1::Stopped);
+        runtime
+            .prompt("B".into(), PromptMode::Prompt)
+            .await
+            .unwrap();
+        let b = runtime.snapshot().await.unwrap().turn_v1.unwrap();
+        assert_ne!(b.id, a.id);
+        assert!(!runtime.interrupt_turn_v1(a.id).await.unwrap());
+        assert_eq!(runtime.snapshot().await.unwrap().turn_v1, Some(b));
+        assert!(runtime.interrupt_turn_v1(b.id).await.unwrap());
+        runtime.dispose().await.unwrap();
     }
 
     #[tokio::test]
@@ -6147,7 +6253,8 @@ mod tests {
         assert!(matches!(
             events.recv().await,
             Some(NativeEvent::Status {
-                status: SessionStatus::Failed
+                status: SessionStatus::Failed,
+                ..
             })
         ));
         runtime.terminate().await.expect("terminate containment");

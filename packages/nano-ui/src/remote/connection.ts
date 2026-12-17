@@ -22,6 +22,8 @@ import {
   type NanoRemoteWelcomeV1,
 } from '../../../../contracts/nano-remote-v1';
 import { fromBase64Url, pairingCode, toBase64Url, utf8Length, type ViewerIdentity } from './identity';
+import { WORK_STOP_COMMAND } from '../../../../contracts/work-stop-v1';
+import { HEADLESS_PROFILE, HEADLESS_STATUS_COMMAND, statusOnly } from '../../../../contracts/nano-headless-status-v1';
 
 /** Why a session ended. The first four come from the computer, the rest from the relay or the network. */
 export type ClosedReason =
@@ -43,7 +45,7 @@ export type ClosedReason =
 
 export type ConnectionState =
   | { readonly kind: 'connecting' }
-  | { readonly kind: 'approval'; readonly code: string; readonly deviceName: string; readonly expiresIn: number }
+  | { readonly kind: 'approval'; readonly code: string; readonly deviceName: string; readonly expiresIn: number; readonly statusOnly?: true }
   | { readonly kind: 'denied'; readonly reason: NanoRemoteDeniedReasonV1 }
   | { readonly kind: 'welcomed'; readonly welcome: NanoRemoteWelcomeV1 }
   | { readonly kind: 'closed'; readonly reason: ClosedReason };
@@ -153,6 +155,11 @@ function parseWelcome(frame: Record<string, unknown>): NanoRemoteWelcomeV1 | und
   if (typeof device.id !== 'string' || typeof device.name !== 'string' || typeof app.version !== 'string') return undefined;
   if (frame.grant !== 'once' && frame.grant !== 'always') return undefined;
   if (!isStringArray(frame.commands) || !isStringArray(frame.channels)) return undefined;
+  // A repeated capability is ambiguous. Keep other negotiated actions and
+  // reads available but do not route a stop through an older command.
+  const commands = frame.commands.filter((name) => name === WORK_STOP_COMMAND).length > 1
+    ? frame.commands.filter((name) => name !== WORK_STOP_COMMAND)
+    : frame.commands;
   const number = (key: keyof NanoRemoteShellContractsV1): number => {
     const value = shell[key];
     return typeof value === 'number' ? value : -1;
@@ -165,7 +172,7 @@ function parseWelcome(frame: Record<string, unknown>): NanoRemoteWelcomeV1 | und
     grant: frame.grant,
     // A missing number is a mismatch, which shows the "versions differ" screen, not a protocol error.
     shell: { workspace: number('workspace'), composer: number('composer'), settings: number('settings'), history: number('history'), models: number('models') },
-    commands: frame.commands,
+    commands,
     channels: frame.channels,
   };
 }
@@ -201,6 +208,7 @@ export class RemoteConnection implements RemoteLink {
   private deviceName = '';
   private rawKey: Uint8Array | undefined;
   private expectedCode: string | undefined;
+  private statusApproval = false;
   private welcome: NanoRemoteWelcomeV1 | undefined;
   private commandSet: ReadonlySet<string> = new Set();
   private channelSet: ReadonlySet<string> = new Set();
@@ -418,10 +426,13 @@ export class RemoteConnection implements RemoteLink {
     // substituted the key would make the computer show a different one, and a host that
     // disagrees with the local value is not a host to pair with.
     if (this.expectedCode === undefined || code !== this.expectedCode) return this.fail('protocol');
+    if (frame.profile !== undefined && frame.profile !== HEADLESS_PROFILE) return this.fail('protocol');
+    this.statusApproval = frame.profile === HEADLESS_PROFILE;
     const seconds = Math.min(Math.max(Math.round(expiresIn), 1), 600);
     this.phase = 'approval';
     this.arm(seconds * 1000 + STEP_MS);
-    this.publish({ kind: 'approval', code: this.expectedCode, deviceName: this.deviceName, expiresIn: seconds });
+    this.publish({ kind: 'approval', code: this.expectedCode, deviceName: this.deviceName, expiresIn: seconds,
+      ...(this.statusApproval ? { statusOnly: true as const } : {}) });
   }
 
   private handleDenied(frame: Record<string, unknown>): void {
@@ -434,6 +445,11 @@ export class RemoteConnection implements RemoteLink {
     if (!this.is('proof') && !this.is('approval')) return this.fail('protocol');
     const welcome = parseWelcome(frame);
     if (welcome === undefined || welcome.device.id !== this.options.deviceId) return this.fail('protocol');
+    if (this.statusApproval || welcome.commands.includes(HEADLESS_STATUS_COMMAND)) {
+      if (!this.statusApproval || !statusOnly(welcome) || !Array.isArray(frame.commands) || frame.commands.length !== 1) {
+        return this.fail('protocol');
+      }
+    }
     this.welcome = welcome;
     this.commandSet = new Set(welcome.commands);
     this.channelSet = new Set(welcome.channels);

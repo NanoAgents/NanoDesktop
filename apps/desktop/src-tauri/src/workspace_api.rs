@@ -19,6 +19,9 @@ pub(crate) mod placement;
 #[path = "workspace_work_transfer.rs"]
 pub(crate) mod work_transfer;
 
+#[path = "workspace_turn_stop.rs"]
+pub mod turn_stop;
+
 use crate::acp_agents::{AcpAgents, AcpRefusal};
 #[path = "workspace_attachments.rs"]
 pub(crate) mod attachments;
@@ -49,8 +52,8 @@ use piui_runtime::workspace_runtime::{
     CLAUDE_SIGN_IN_MESSAGE, CoordinatorOperation, CoordinatorResponse, HarnessAvailability,
     HostTool, NativeApproval, NativeBlock, NativeEvent, NativeEventReceiver, NativeFork,
     NativeNoticeCode, NativeRuntime, NativeRuntimeConfig, NativeRuntimeError, NativeSessionModes,
-    NativeSnapshot, NativeTask, NativeTaskStatus, SidekickCallIdentity,
-    offline_harness_capabilities, probe_native_harnesses,
+    NativeSnapshot, NativeTask, NativeTaskStatus, NativeTurnPhaseV1, NativeTurnV1,
+    SidekickCallIdentity, offline_harness_capabilities, probe_native_harnesses,
 };
 pub use piui_runtime::workspace_runtime::{
     ApprovalDecision, ApprovalOption, HarnessCapabilities, HarnessKind, PermissionMode, PromptMode,
@@ -127,6 +130,9 @@ pub struct WorkspaceSession {
     pub harness: HarnessKind,
     pub title: String,
     pub status: SessionStatus,
+    /// Additive v15 control projection. Never persisted or restored from history.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub turn_v1: Option<NativeTurnV1>,
     pub updated_at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub model: Option<WorkspaceModel>,
@@ -932,6 +938,7 @@ struct LiveState {
     composer_waiting: Mutex<Option<u64>>,
     composer_paused: AtomicBool,
     status: Mutex<SessionStatus>,
+    turn_v1: Mutex<Option<NativeTurnV1>>,
     approvals: Mutex<HashMap<String, WorkspaceApproval>>,
     revision: AtomicU64,
     binding_persisted: AtomicBool,
@@ -2701,6 +2708,7 @@ impl WorkspaceHost {
             composer_waiting: Mutex::new(None),
             composer_paused: AtomicBool::new(false),
             status: Mutex::new(native.status),
+            turn_v1: Mutex::new(native.turn_v1),
             approvals: Mutex::new(approval_map(&record.id, &native.approvals)),
             revision: AtomicU64::new(record.revision),
             binding_persisted: AtomicBool::new(binding_persisted),
@@ -2793,7 +2801,10 @@ impl WorkspaceHost {
     ) -> Result<SessionSnapshot, WorkspaceError> {
         let record = self.record(session_id)?;
         Ok(SessionSnapshot {
-            session: session_from_record(&record, native.status),
+            session: WorkspaceSession {
+                turn_v1: native.turn_v1,
+                ..session_from_record(&record, native.status)
+            },
             revision: state.revision.load(Ordering::Acquire),
             blocks: native.blocks,
             approvals: native
@@ -5364,6 +5375,12 @@ pub async fn workspace_command_v15(
     state: State<'_, HostState>,
     command: WorkspaceCommand,
 ) -> Result<WorkspaceResult, WorkspaceError> {
+    if matches!(command, WorkspaceCommand::Interrupt { .. }) {
+        return Err(WorkspaceError {
+            message: "Update the desktop app to stop a specific turn. No stop was sent.",
+            ..WorkspaceError::not_supported()
+        });
+    }
     dispatch_workspace_command(state.inner(), command, event_publisher(app)).await
 }
 
@@ -5739,7 +5756,10 @@ fn spawn_event_forwarder(forwarding: EventForwarding) -> JoinHandle<()> {
                     next = coalesce_text_deltas(&mut events, &block_id, &mut text);
                     WorkspaceEventPayload::TextDelta { block_id, text }
                 }
-                NativeEvent::Status { status } => {
+                NativeEvent::Status { status, turn_v1 } => {
+                    if let Ok(mut current) = state.turn_v1.lock() {
+                        *current = turn_v1;
+                    }
                     if let Ok(mut current) = state.status.lock() {
                         *current = status;
                     }
@@ -6297,8 +6317,32 @@ fn publish(
     publisher: &WorkspaceEventPublisher,
     state: &LiveState,
     session_id: &str,
-    event: WorkspaceEventPayload,
+    mut event: WorkspaceEventPayload,
 ) {
+    // Keep the same target on rename, model and usage events. Never attach a
+    // running target to an idle or closed record, or restore one from disk.
+    if let WorkspaceEventPayload::Session { session } = &mut event {
+        session.turn_v1 =
+            state
+                .turn_v1
+                .lock()
+                .ok()
+                .and_then(|turn| *turn)
+                .filter(|turn| match turn.phase {
+                    NativeTurnPhaseV1::Active => session.status == SessionStatus::Running,
+                    NativeTurnPhaseV1::Stopping => matches!(
+                        session.status,
+                        SessionStatus::Running | SessionStatus::Stopping
+                    ),
+                    NativeTurnPhaseV1::Unknown => {
+                        matches!(
+                            session.status,
+                            SessionStatus::Running | SessionStatus::Stopping | SessionStatus::Idle
+                        )
+                    }
+                    _ => session.status == SessionStatus::Idle,
+                });
+    }
     let revision = advance_revision(&state.revision);
     publisher(WorkspaceEvent {
         protocol: WORKSPACE_PROTOCOL,
@@ -6357,6 +6401,7 @@ fn session_from_record(record: &PersistedSession, status: SessionStatus) -> Work
         harness: record.harness,
         title: record.title.clone(),
         status,
+        turn_v1: None,
         updated_at: record.updated_at.clone(),
         model: record.model.clone(),
         profile_id: record.profile_id.clone(),
@@ -7133,6 +7178,7 @@ Board."
             harness: serde_json::from_value(value["harness"].clone()).expect("harness"),
             title: value["title"].as_str().expect("title").into(),
             status: serde_json::from_value(value["status"].clone()).expect("status"),
+            turn_v1: None,
             updated_at: value["updatedAt"].as_str().expect("updatedAt").into(),
             model: value
                 .get("model")
@@ -8437,6 +8483,7 @@ mod native_host_tests {
           },
           prompt({ text }) {
             setStatus('running');
+            if (text === 'hold-for-targeted-stop') return {accepted:true};
             const deltas = Number(/deltas:(\d+)/.exec(text)?.[1] ?? 0);
             const usage = Number(/usage:(\d+)/.exec(text)?.[1] ?? 0);
             if (text.includes('surfaces')) {
@@ -8450,7 +8497,13 @@ mod native_host_tests {
             setStatus('idle');
             return {accepted:true};
           },
-          interrupt() { return null; },
+          interrupt() {
+            if (status === 'running') {
+              emit({type:'turnCompleted',outcome:'interrupted'});
+              setStatus('idle');
+            }
+            return null;
+          },
           dispose() { return null; },
         };
     "#;
@@ -9381,6 +9434,7 @@ mod native_host_tests {
             delta("answer", "2"),
             NativeEvent::Status {
                 status: SessionStatus::Idle,
+                turn_v1: None,
             },
             delta("answer", "3"),
             delta("other", "4"),
@@ -9706,6 +9760,107 @@ mod native_host_tests {
     fn cleanup(host: Arc<HostState>, root: PathBuf) {
         drop(host);
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn stop_turn_v1_cannot_replay_against_the_next_native_turn() {
+        use super::turn_stop::{StopTurnOutcome, StopTurnRequestV1, stop_turn};
+        use piui_runtime::workspace_runtime::NativeTurnPhaseV1;
+        use uuid::Uuid;
+        let root = test_root("stop-turn-v1");
+        let host = Arc::new(HostState::open(&root, false).expect("host"));
+        test_adapter_spawner(&host.workspace);
+        let id = session_of(
+            dispatch(
+                &host,
+                create_command(&host.personal_workspace.project_id, "Work"),
+            )
+            .await,
+        )
+        .session
+        .id;
+        let (_, live) = host
+            .workspace
+            .live_runtime(&id)
+            .unwrap()
+            .expect("live session");
+        let send = || WorkspaceCommand::Send {
+            session_id: id.clone(),
+            text: "hold-for-targeted-stop".into(),
+            mode: PromptMode::Prompt,
+        };
+        let read = || WorkspaceCommand::Snapshot {
+            session_id: id.clone(),
+        };
+        dispatch(&host, send()).await.unwrap();
+        let first = session_of(dispatch(&host, read()).await)
+            .session
+            .turn_v1
+            .unwrap();
+        assert_eq!(first.phase, NativeTurnPhaseV1::Active);
+        let stop = StopTurnRequestV1 {
+            session_id: id.clone(),
+            turn_id: first.id,
+            command_id: Uuid::new_v4(),
+        };
+        assert!(
+            stop_turn(
+                &host,
+                StopTurnRequestV1 {
+                    turn_id: Uuid::nil(),
+                    ..stop.clone()
+                }
+            )
+            .await
+            .is_err()
+        );
+        let (one, two) = tokio::join!(
+            stop_turn(&host, stop.clone()),
+            stop_turn(&host, stop.clone())
+        );
+        let outcomes = [one.unwrap().outcome, two.unwrap().outcome];
+        assert!(outcomes.contains(&StopTurnOutcome::Accepted));
+        assert!(outcomes.contains(&StopTurnOutcome::Stale));
+        assert!(live.composer_paused.load(AtomicOrdering::Acquire));
+        let stopped = session_of(dispatch(&host, read()).await)
+            .session
+            .turn_v1
+            .unwrap();
+        assert_eq!(stopped.id, first.id);
+        assert_eq!(stopped.phase, NativeTurnPhaseV1::Stopped);
+        dispatch(&host, send()).await.unwrap();
+        let next = session_of(dispatch(&host, read()).await)
+            .session
+            .turn_v1
+            .unwrap();
+        assert_ne!(first.id, next.id);
+        assert_eq!(next.phase, NativeTurnPhaseV1::Active);
+        live.composer_paused.store(false, AtomicOrdering::Release);
+        let late = stop_turn(&host, stop.clone()).await.unwrap();
+        assert_eq!(late.outcome, StopTurnOutcome::Stale);
+        assert_eq!(late.turn_id, first.id);
+        assert_eq!(late.command_id, stop.command_id);
+        assert!(!live.composer_paused.load(AtomicOrdering::Acquire));
+        assert_eq!(
+            session_of(dispatch(&host, read()).await).session.turn_v1,
+            Some(next)
+        );
+        assert_eq!(
+            stop_turn(
+                &host,
+                StopTurnRequestV1 {
+                    turn_id: next.id,
+                    command_id: Uuid::new_v4(),
+                    ..stop
+                }
+            )
+            .await
+            .unwrap()
+            .outcome,
+            StopTurnOutcome::Accepted
+        );
+        host.workspace.shutdown_all().await;
+        cleanup(host, root);
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -10499,6 +10654,20 @@ mod native_host_tests {
         );
 
         // The broker alone stops it; the WebView's interrupt is refused.
+        let denied = super::turn_stop::stop_turn(
+            &host,
+            super::turn_stop::StopTurnRequestV1 {
+                session_id: sidekick.clone(),
+                turn_id: uuid::Uuid::new_v4(),
+                command_id: uuid::Uuid::new_v4(),
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            denied.outcome,
+            super::turn_stop::StopTurnOutcome::Unsupported
+        );
         refused(
             dispatch(
                 &host,

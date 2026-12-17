@@ -1,0 +1,40 @@
+{
+  "code": "work.stop",
+  "version": 1,
+  "scope": "one-active-turn",
+  "owners": [
+    {
+      "owner": "local",
+      "command": "workspace_stop_turn_v1",
+      "requires": ["trusted-session", "turnV1.active", "matching-turn-id"],
+      "bridge": "interruptTurnV1"
+    },
+    {
+      "owner": "paired",
+      "command": "workspace_stop_turn_v1",
+      "requires": ["welcome.commands", "trusted-session", "turnV1.active", "matching-turn-id"],
+      "bridge": "interruptTurnV1"
+    },
+    {
+      "owner": "managed",
+      "method": "POST",
+      "path": "/api/hermes/chat/turns/{turnId}/stop",
+      "read": { "method": "GET", "path": "/api/hermes/chat/turns/{turnId}" },
+      "requires": ["authorized-current-turn"],
+      "terminal": ["matching-turn-stopped-event", "matching-turn-completedAtUtc-and-outcome-stopped"]
+    }
+  ],
+  "effects": {
+    "accepted": "stopping",
+    "stale": "refresh",
+    "unsupported": "read-only",
+    "unknown": "refresh"
+  },
+  "fallback": "read-only",
+  "examples": [
+    { "action": "stop", "target": "A", "active": "A", "allowed": true, "outcome": "accepted" },
+    { "action": "stop", "target": "A", "active": "B", "allowed": true, "outcome": "stale" },
+    { "action": "stop", "target": "A", "active": null, "allowed": true, "outcome": "stale" },
+    { "action": "stop", "target": "A", "active": "A", "allowed": false, "outcome": "unsupported" }
+  ]
+}

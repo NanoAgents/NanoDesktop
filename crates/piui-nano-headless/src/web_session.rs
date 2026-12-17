@@ -431,8 +431,8 @@ async fn run_session(
                 }
             }
             event = events.recv() => match event {
-                None | Some(NativeEvent::Status { status: SessionStatus::Failed | SessionStatus::Closed }) => break,
-                Some(NativeEvent::Status { status }) => idle = status == SessionStatus::Idle,
+                None | Some(NativeEvent::Status { status: SessionStatus::Failed | SessionStatus::Closed, .. }) => break,
+                Some(NativeEvent::Status { status, .. }) => idle = status == SessionStatus::Idle,
                 Some(NativeEvent::Block { block })
                     if block.kind == BlockKind::Assistant && block.status == BlockStatus::Complete =>
                 {

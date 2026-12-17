@@ -23,6 +23,17 @@ export function pipelineSectionAvailable(section: PipelineSection): boolean {
   }
 }
 
+/** A start may use an unchanged saved graph without permission to save. The
+ * project trust, graph contents and live host checks still apply to each call. */
+export function pipelineAccess() {
+  const read = pipelineSectionAvailable('systems');
+  return {
+    read,
+    start: read && hostSupports('orchestration_start_run_v6'),
+    edit: read && hostSupports('orchestration_save_graph_v6'),
+  };
+}
+
 export function routeAvailable(route: Route): boolean {
   if (!hostRemote) return true;
   switch (route.name) {

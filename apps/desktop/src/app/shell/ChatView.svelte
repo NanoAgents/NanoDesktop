@@ -303,6 +303,12 @@
     snapshot !== undefined && !workRecovery && !store.safeMode && !isSidekick && !snapshot.session.runId && snapshot.session.status !== 'closed' && snapshot.capabilities.prompt.supported,
   );
   const composerStops = $derived(composerShown && (session?.status === 'running' || session?.status === 'stopping'));
+  const stopReason = $derived(store.stopReason(sessionId));
+  const stopDisplayedTurn = $derived.by(() => {
+    const id = sessionId;
+    const target = snapshot?.session.turnV1?.id ?? null;
+    return () => store.interrupt(id, target);
+  });
 
   async function reply(text: string): Promise<boolean> {
     if (!composerShown || running) return false;
@@ -427,17 +433,20 @@
           {/if}
           {#if running && !composerStops}
             <!-- Fusion stops through the broker: a lead stops the pair, a sidekick stops its round (the store routes it). -->
+            {#key snapshot?.session.turnV1?.id}
             <Button
               size="sm"
               variant="ghost"
-              onclick={() => void store.interrupt(session.id)}
+              onclick={stopDisplayedTurn}
               loading={store.interruptBusy}
-              disabled={isSidekick && !fusion?.leadSessionId}
-              aria-label={isSidekick ? $t('Stop sidekick') : isLead ? $t('Stop lead and sidekick') : undefined}
+              disabled={!!stopReason || (isSidekick && !fusion?.leadSessionId)}
+              title={stopReason ? $t(stopReason) : undefined}
+              aria-label={stopReason ? $t(stopReason) : isSidekick ? $t('Stop sidekick') : isLead ? $t('Stop lead and sidekick') : undefined}
             >
               {#snippet leading()}<Square />{/snippet}
               {$t('Stop')}
             </Button>
+            {/key}
           {/if}
           <IconButton label={$t('Search this chat')} shortcut="Mod+F" active={searchOpen} onclick={() => (searchOpen = !searchOpen)}><SearchIcon /></IconButton>
           {#if !remoteMode && roomy}
@@ -639,7 +648,8 @@
                   images={store.attachmentsFor(snapshot.session.id)}
                   updateImages={(images) => store.updateAttachments(snapshot.session.id, images)}
                   refresh={() => void store.reconcileSession(snapshot.session.id)}
-                  interrupt={() => store.interrupt(snapshot.session.id)}
+                  interrupt={stopDisplayedTurn}
+                  {stopReason}
                   interruptBusy={store.interruptBusy}
                   safeMode={store.safeMode}
                   {active}

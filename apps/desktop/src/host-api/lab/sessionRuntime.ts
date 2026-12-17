@@ -8,7 +8,7 @@ import {
 } from './labContracts';
 import { NativeRejection } from './labErrors';
 import {
-  newLiveState, queuePending, sessionSummary,
+  labTurn, newLiveState, queuePending, sessionSummary,
   type LabQueue, type LabSessionRecord, type LabState,
 } from './labState';
 import { chatTurn, compactionTurn, withImageMarkers, type ApprovalStep, type TurnContext, type TurnStep } from './turnScripts';
@@ -97,7 +97,7 @@ export class LabSessions {
 
   /** Starts a native runtime. The caller snapshots first, then publishes the session event. */
   open(record: LabSessionRecord, status: SessionStatus = 'idle'): void {
-    record.live = newLiveState(status);
+    record.live = newLiveState(status, record);
   }
 
   /** Disposes the runtime without further events; the watermark advances like `close_session`. */
@@ -158,7 +158,7 @@ export class LabSessions {
     }
     this.resolveAllApprovals(record);
     if (record.live) record.live.pendingPrompts = [];
-    this.setStatus(record, 'idle');
+    this.setStatus(record, 'idle', 'interrupted');
     turn?.onEnd?.('interrupted');
     this.notifyIdle(record);
   }
@@ -282,7 +282,7 @@ export class LabSessions {
     this.touch(record);
     // A turn that did not succeed pauses the outbox before the final idle, as the host does.
     if (outcome !== 'succeeded') this.pauseQueue(record);
-    this.setStatus(record, 'idle');
+    this.setStatus(record, 'idle', outcome);
     turn.onEnd?.(outcome);
     const next = record.live?.pendingPrompts.shift();
     if (next !== undefined) {
@@ -296,8 +296,13 @@ export class LabSessions {
     for (const listener of this.idleListeners) listener(record);
   }
 
-  private setStatus(record: LabSessionRecord, status: SessionStatus): void {
+  private setStatus(record: LabSessionRecord, status: SessionStatus, outcome?: TurnOutcome): void {
     if (record.live === undefined || record.live.status === status) return;
+    if (status === 'running') record.live.turnV1 = labTurn(record);
+    else if (status === 'idle' && record.live.turnV1 && outcome) {
+      const phase = outcome === 'succeeded' ? 'completed' : outcome === 'interrupted' ? 'stopped' : outcome === 'failed' ? 'failed' : 'unknown';
+      record.live.turnV1 = { id: record.live.turnV1.id, phase };
+    } else delete record.live.turnV1;
     record.live.status = status;
     this.touch(record);
     this.publishSession(record);

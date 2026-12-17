@@ -56,6 +56,56 @@ describe('WorkspaceStore and Fusion chats over the transport', () => {
     vi.useRealTimers();
   });
 
+  it('cancels a pending local selection before membership resolves, without retargeting a later turn', async () => {
+    const ordinary = store.catalog.sessions.find((item) => item.status === 'running' && !item.runId);
+    if (!ordinary?.turnV1) throw new Error('Expected a seeded active turn');
+    const id = ordinary.id;
+    await store.reconcileSession(id);
+    const first = store.snapshots[id];
+    if (!first?.session.turnV1) throw new Error('Expected the selected turn');
+    const { lazyPipelines } = await import('./chatPipelines/lazyPipelines.svelte');
+    const cancel = vi.fn();
+    vi.doMock('./chatPipelines/pipelineCode', () => ({ chatPipelines: { cancelAutomatic: cancel } }));
+    try {
+      await lazyPipelines.load();
+    } finally {
+      vi.doUnmock('./chatPipelines/pipelineCode');
+    }
+    const stop = vi.spyOn(await import('../host-api/workStopClient'), 'stopWorkTurn');
+    const refresh = vi.spyOn(store, 'reconcileSession').mockResolvedValue(undefined);
+    let release!: () => void;
+    vi.spyOn(fusionMembership, 'load').mockImplementationOnce(() => new Promise<void>((resolve) => { release = resolve; }));
+    const stopping = store.interrupt(id);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    const turnV1 = { id: crypto.randomUUID(), phase: 'active' as const };
+    store.snapshots = { ...store.snapshots, [id]: { ...first, session: { ...first.session, turnV1 } } };
+    release();
+    expect(await stopping).toBe(false);
+    expect(refresh).toHaveBeenCalledWith(id);
+    expect(stop).not.toHaveBeenCalled();
+    expect(await store.interrupt(id, first.session.turnV1.id)).toBe(false);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(stop).not.toHaveBeenCalled();
+  });
+
+  it('refreshes once after an unknown reply and ignores a keyboard repeat while stopping', async () => {
+    const ordinary = store.catalog.sessions.find((item) => item.status === 'running' && !item.runId);
+    if (!ordinary?.turnV1) throw new Error('Expected a seeded active turn');
+    const id = ordinary.id;
+    await store.reconcileSession(id);
+    const current = store.snapshots[id];
+    if (!current?.session.turnV1) throw new Error('Expected the selected turn');
+    const stop = vi.spyOn(await import('../host-api/workStopClient'), 'stopWorkTurn').mockResolvedValue('unknown');
+    const refresh = vi.spyOn(store, 'reconcileSession').mockResolvedValue(undefined);
+    expect(await store.interrupt(id)).toBe(false);
+    expect(stop).toHaveBeenCalledWith(id, current.session.turnV1.id);
+    const turnV1 = { ...current.session.turnV1, phase: 'stopping' as const };
+    store.snapshots = { ...store.snapshots, [id]: { ...current, session: { ...current.session, turnV1 } } };
+    expect(await store.interrupt(id)).toBe(false);
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
   it('routes the primary Stop of a lead through stopPair with its own id', async () => {
     const { lead } = await runningPair(store);
     expect((await stateOf(lead)).sidekick).toBe('working');

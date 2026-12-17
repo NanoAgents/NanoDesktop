@@ -695,7 +695,8 @@ mod tests {
                 if matches!(
                     event,
                     NativeEvent::Status {
-                        status: SessionStatus::Failed
+                        status: SessionStatus::Failed,
+                        ..
                     }
                 ) {
                     return true;

@@ -31,6 +31,7 @@ use super::grants::{RemoteStore, StoreError, StoredBrowser};
 use super::link::{
     LinkEvent, LinkHandle, LinkSender, LinkState, Settings, accept_key, backoff_delay, spawn_with,
 };
+use super::observer::{Notice, StatusViewer};
 use super::pairing::{
     RawKey, decode_key, encode_key, fingerprint, new_nonce, pairing_code, proof_message,
     sanitize_label, verify_proof,
@@ -259,6 +260,7 @@ fn host_messages_serialize_to_the_contract() {
             HostMessage::Approval {
                 code: "908621".to_owned(),
                 expires_in: 120,
+                profile: None,
             },
             json!({ "k": "approval", "code": "908621", "expiresIn": 120 }),
         ),
@@ -818,6 +820,7 @@ async fn expect_closed(events: &mut mpsc::Receiver<LinkEvent>) {
 #[derive(Debug, Default)]
 struct SeenRequest {
     uri: String,
+    profile: Option<String>,
     authorization: Option<String>,
     client: Option<String>,
     protocol: Option<String>,
@@ -848,6 +851,7 @@ impl Callback for Recorder {
         };
         self.0.lock().expect("seen").push(SeenRequest {
             uri: request.uri().to_string(),
+            profile: header("x-nano-viewer-profile"),
             authorization: header("authorization"),
             client: header("x-nano-client"),
             protocol: header("sec-websocket-protocol"),
@@ -907,6 +911,186 @@ async fn closes(socket: &mut Socket) -> bool {
     .is_ok()
 }
 
+async fn observer_step(view: &mut StatusViewer) -> Notice {
+    tokio::time::timeout(WAIT, view.advance(|| 3))
+        .await
+        .expect("observer event")
+}
+
+async fn observer_request(
+    server: &mut Socket,
+    view: &mut StatusViewer,
+    viewer: &str,
+    message: Value,
+) -> Notice {
+    let envelope = json!({"t":"msg", "viewer":viewer, "d":message});
+    server
+        .send(Message::text(envelope.to_string()))
+        .await
+        .expect("send");
+    observer_step(view).await
+}
+
+async fn observer_frame(server: &mut Socket) -> Value {
+    serde_json::from_str(&read_text(server).await).expect("observer frame")
+}
+
+async fn observer_offer(env: &Env, proof_viewer: &str) -> (Socket, StatusViewer, Option<String>) {
+    let (listener, url) = bind().await;
+    let generation = env.account.generation();
+    let workspace = env
+        .account
+        .status()
+        .selected_workspace_id
+        .expect("signed-in workspace");
+    assert!(StatusViewer::open(&env.account, generation, "ws_unrelated").is_none());
+    let mut view = StatusViewer::open_with(&env.account, generation, &workspace, settings(url))
+        .expect("offer");
+    assert_eq!(observer_step(&mut view).await, Notice::Continue);
+    let seen = Seen::default();
+    let mut server = accept(&listener, &seen).await;
+    assert_eq!(
+        seen.lock().expect("request")[0].profile.as_deref(),
+        Some("headless-status-v1")
+    );
+    server.send(hello(&env.device)).await.expect("hello");
+    assert_eq!(observer_step(&mut view).await, Notice::Online);
+    server
+        .send(Message::text(
+            json!({"t":"viewer-open","viewer":VIEWER}).to_string(),
+        ))
+        .await
+        .expect("open");
+    assert_eq!(observer_step(&mut view).await, Notice::Continue);
+    let (pair, key) = key_pair();
+    assert_eq!(
+        observer_request(
+            &mut server,
+            &mut view,
+            VIEWER,
+            json!({"k":"hello","proto":1,"key":encode_key(&key)})
+        )
+        .await,
+        Notice::Continue
+    );
+    let challenge = observer_frame(&mut server).await;
+    let nonce = challenge["d"]["nonce"].as_str().expect("challenge");
+    let proof = sign(&pair, &proof_message(&env.device, proof_viewer, nonce));
+    let notice = observer_request(
+        &mut server,
+        &mut view,
+        VIEWER,
+        json!({"k":"proof","sig":proof}),
+    )
+    .await;
+    if proof_viewer != VIEWER {
+        assert_eq!(notice, Notice::Closed);
+        return (server, view, None);
+    }
+    assert_eq!(notice, Notice::EnterCode);
+    let approval = observer_frame(&mut server).await;
+    let code = pairing_code(&key, nonce).expect("code");
+    assert_eq!(approval["d"]["profile"], "headless-status-v1");
+    assert_eq!(approval["d"]["code"], code);
+    (server, view, Some(code))
+}
+
+#[tokio::test]
+async fn headless_status_binds_one_browser_and_cannot_dispatch_commands() {
+    let env = env().await;
+    let (mut server, mut view, code) = observer_offer(&env, VIEWER).await;
+    assert!(view.approve(&code.expect("code")));
+    let welcomed = observer_frame(&mut server).await;
+    assert_eq!(welcomed["d"]["commands"], json!(["headless_status_v1"]));
+    assert_eq!(welcomed["d"]["grant"], "once");
+    assert_eq!(welcomed["d"]["shell"]["workspace"], 0);
+    assert_eq!(welcomed["d"]["channels"], json!([]));
+    let read = json!({"k":"req","cmd":"headless_status_v1","id":1,"args":{}});
+    assert_eq!(
+        observer_request(&mut server, &mut view, "vw_other", read.clone()).await,
+        Notice::Continue
+    );
+    assert_eq!(observer_frame(&mut server).await["t"], "drop");
+    assert_eq!(
+        observer_request(&mut server, &mut view, VIEWER, read).await,
+        Notice::Continue
+    );
+    assert_eq!(
+        observer_frame(&mut server).await["d"]["value"],
+        json!({"protocol":1,"openTransfers":3})
+    );
+    for (command, args, refusal) in [
+        ("workspace_command_v15", json!({}), "remote-not-allowed"),
+        ("workspace_stop_turn_v1", json!({}), "remote-not-allowed"),
+        (
+            "headless_status_v1",
+            json!({"path":"anything"}),
+            "remote-invalid",
+        ),
+    ] {
+        let request = json!({"k":"req","cmd":command,"id":2,"args":args});
+        assert_eq!(
+            observer_request(&mut server, &mut view, VIEWER, request).await,
+            Notice::Continue
+        );
+        assert_eq!(
+            observer_frame(&mut server).await["d"]["error"]["code"],
+            refusal
+        );
+    }
+    server
+        .send(Message::text(
+            json!({"t":"viewer-close","viewer":VIEWER}).to_string(),
+        ))
+        .await
+        .expect("end");
+    assert_eq!(observer_step(&mut view).await, Notice::Closed);
+    assert!(!view.approve("000000"));
+}
+
+#[tokio::test]
+async fn headless_status_refuses_replayed_proof_unapproved_reads_and_revoked_accounts() {
+    let env = env().await;
+    let (_, mut view, _) = observer_offer(&env, "vw_another").await;
+    assert!(!view.approve("000000"));
+    let (mut server, mut view, code) = observer_offer(&env, VIEWER).await;
+    let read = json!({"k":"req","id":1,"cmd":"headless_status_v1","args":{}});
+    assert_eq!(
+        observer_request(&mut server, &mut view, VIEWER, read).await,
+        Notice::Closed
+    );
+    assert!(!view.approve(&code.expect("already closed")));
+    let (mut server, mut view, code) = observer_offer(&env, VIEWER).await;
+    assert!(!view.approve("wrong"));
+    assert!(!view.approve(&code.expect("one attempt")));
+    assert!(closes(&mut server).await);
+    let (mut server, mut view, code) = observer_offer(&env, VIEWER).await;
+    env.account.sign_out(false).await.expect("sign out");
+    assert!(!view.approve(&code.expect("revoked")));
+    assert!(closes(&mut server).await);
+}
+
+#[tokio::test]
+async fn headless_view_retires_on_disconnect_or_local_switch_off() {
+    let env = env().await;
+    for approve in [false, true] {
+        let (mut server, mut view, code) = observer_offer(&env, VIEWER).await;
+        let code = code.expect("code");
+        if approve {
+            assert!(view.approve(&code));
+            assert_eq!(observer_frame(&mut server).await["d"]["k"], "welcome");
+        }
+        drop(server);
+        assert_eq!(observer_step(&mut view).await, Notice::Closed);
+        assert!(!view.approve(&code));
+    }
+    let (mut server, mut view, code) = observer_offer(&env, VIEWER).await;
+    assert!(view.approve(&code.expect("code")));
+    assert_eq!(observer_frame(&mut server).await["d"]["k"], "welcome");
+    drop(view);
+    assert!(closes(&mut server).await);
+}
+
 #[tokio::test]
 async fn the_link_authenticates_and_relays_in_both_directions() {
     let env = env().await;
@@ -932,6 +1116,7 @@ async fn the_link_authenticates_and_relays_in_both_directions() {
         assert!(!request.uri.contains(&token), "no token in the URL");
         assert!(request.client.is_some(), "X-Nano-Client is sent");
         assert_eq!(request.protocol.as_deref(), Some(SUBPROTOCOL));
+        assert_eq!(request.profile.as_deref(), Some("desktop-v1"));
     }
 
     // Unknown, malformed and well-formed frames: the first two carry nothing.

@@ -25,7 +25,7 @@ import { browserTimers, LabClock, LAB_BASE_TIME, labIso, type LabTimers } from '
 import { LabDecodeFailure, tauriArgumentError } from './labErrors';
 import type { LabHandlers } from './labHandlers';
 import { LabIdSource } from './labRandom';
-import { LAB_SCENARIOS, wire, type LabCatalogBehavior, type LabScenarioName, type LabState } from './labState';
+import { LAB_SCENARIOS, labTurn, wire, type LabCatalogBehavior, type LabScenarioName, type LabState } from './labState';
 import { orchestrationHandlers } from './orchestration/orchestrationFake';
 import { EMPTY_NATIVE_HISTORY, piHistoryHandlers } from './piHistoryFake';
 import { pipelineLibraryHandlers } from './pipelineLibraryFake';
@@ -177,6 +177,7 @@ export function createLabHost(options: LabHostOptions = {}): LabHost {
   let computerUseEnabled = computerUseFixture?.live !== undefined;
   if (computerUseFixture?.live !== undefined) {
     computerUseFixture.live.status = 'running';
+    computerUseFixture.live.turnV1 = labTurn(computerUseFixture);
     computerUseFixture.blocks.push({
       id: 'lab-computer-use', kind: 'tool', label: 'Computer Use', status: 'streaming',
       toolName: 'mcp__nano-computer-use__computer_use',

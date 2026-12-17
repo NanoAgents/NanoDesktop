@@ -27,6 +27,22 @@ describe('escape chord', () => {
     expect(chord(press('Escape', 1100, true))).toBe(false);
   });
 
+  it('binds a v2 navigation message to one frame and no other payload', () => {
+    const postMessage = vi.fn();
+    const addEventListener = vi.fn();
+    const frameNonce = '138df3d7-a0d6-417f-b1ba-1b8b7cbd589b';
+    const frame = { addEventListener, parent: { postMessage }, location: { origin: 'https://nano.example' } };
+    installEscapeChord(frame as unknown as Window, frameNonce);
+    const listener = addEventListener.mock.calls[0]![1];
+    listener(press('Escape', 1));
+    listener(press('Escape', 100));
+    expect(postMessage.mock.calls).toEqual([[{ nanoRemote: 2, type: 'focus-bar', frameNonce }, frame.location.origin]]);
+    frame.location.origin = 'null';
+    listener(press('Escape', 300));
+    listener(press('Escape', 400));
+    expect(postMessage).toHaveBeenCalledTimes(1);
+  });
+
   it('tells only a framed page, with a fixed message to its own origin', () => {
     const listeners: ((event: ReturnType<typeof press>) => void)[] = [];
     const post = vi.fn();

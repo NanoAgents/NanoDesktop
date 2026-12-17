@@ -1080,6 +1080,7 @@ impl Core {
             HostMessage::Approval {
                 code,
                 expires_in: PAIRING_SECONDS,
+                profile: None,
             },
         );
         effects.push(Effect::ShowMain);
@@ -1125,6 +1126,7 @@ impl Core {
                 shell: remote_dispatch::SHELL_CONTRACTS,
                 commands: remote_dispatch::REMOTE_COMMANDS
                     .iter()
+                    .chain([&remote_dispatch::WORK_STOP_COMMAND])
                     .map(|command| (*command).to_owned())
                     .collect(),
                 channels: remote_dispatch::REMOTE_CHANNELS

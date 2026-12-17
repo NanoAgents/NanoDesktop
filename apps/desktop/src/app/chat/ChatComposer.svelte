@@ -59,13 +59,14 @@
     updateImages?: (images: readonly ComposerImage[]) => void;
     refresh: () => void;
     interrupt: () => Promise<boolean>;
+    stopReason?: string;
     interruptBusy?: boolean;
     safeMode?: boolean;
     onEditMacro?: (macroId: string) => void;
     /** False in a split pane that is not the selected chat: it takes neither focus on open nor dropped files. */
     active?: boolean;
   }
-  let { snapshot, draft, updateDraft, images = [], updateImages = () => undefined, refresh, interrupt, interruptBusy = false, safeMode = false, onEditMacro, active = true }: Props = $props();
+  let { snapshot, draft, updateDraft, images = [], updateImages = () => undefined, refresh, interrupt, stopReason, interruptBusy = false, safeMode = false, onEditMacro, active = true }: Props = $props();
 
   const store = useWorkspace();
 
@@ -127,7 +128,7 @@
   const imageState = $derived(imageSupport(harness, composer ? Boolean(composer.capabilities.images) : undefined));
   const identityKey = $derived(`piui.composer.request.${sessionId}`);
   const running = $derived(snapshot.session.status === 'running');
-  const stopping = $derived(snapshot.session.status === 'stopping');
+  const stopping = $derived(snapshot.session.status === 'stopping' || snapshot.session.turnV1?.phase === 'stopping');
   const canSteer = $derived(Boolean(composer?.capabilities.steer));
   // While dictating, Send (button or Enter) stops the recording and sends what was said.
   let dictate = $state<{ stopAndSend: () => void } | null | undefined>();
@@ -967,16 +968,19 @@
           <DictateButton bind:this={dictate} bind:active={dictationActive} onText={dictated} prepareSend={prepareDictatedSend} scope={`chat:${sessionId}`} disabled={busy || safeMode} />
         {/if}
         {#if showStop}
+          {#key snapshot.session.turnV1?.id}
           <button
             type="button"
             data-nano-composer="send"
-            onclick={() => void interrupt()}
-            disabled={interruptBusy || stopping}
-            aria-label={interruptBusy || stopping ? $t('Stopping…') : $t('Stop turn')}
+            onclick={interrupt}
+            disabled={interruptBusy || stopping || !!stopReason}
+            title={stopReason ? $t(stopReason) : undefined}
+            aria-label={interruptBusy || stopping ? $t('Stopping…') : stopReason ? $t(stopReason) : $t('Stop turn')}
             aria-keyshortcuts="Control+."
           >
             {#if interruptBusy || stopping}<Spinner size={14} />{:else}<Square size={12} fill="currentColor" />{/if}
           </button>
+          {/key}
         {:else}
           <button
             type="button"
@@ -994,6 +998,7 @@
       <div class="composer__drop" aria-hidden="true">{$t('Drop images or files to attach')}</div>
     {/if}
   </div>
+  {#if showStop && stopReason && !stopping && stopReason !== 'Checking status…'}<p class="composer__warning" role="status">{$t(stopReason)}</p>{/if}
   {#if error}<p class="error" role="alert">{$t(error)}</p>{/if}
 </div>
 {#if attachments.references.length}

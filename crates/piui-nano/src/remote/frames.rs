@@ -253,6 +253,8 @@ pub enum HostMessage {
         code: String,
         #[serde(rename = "expiresIn")]
         expires_in: u64,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        profile: Option<&'static str>,
     },
     Denied {
         reason: DeniedReason,

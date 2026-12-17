@@ -16,6 +16,16 @@ describe('parseLaunch', () => {
     expect(parseLaunch('#device=dev_abc123&lang=fr&theme=sepia')).toEqual({ device: 'dev_abc123', language: 'ru', theme: 'system' });
   });
 
+  it('does not downgrade a duplicate or malformed frame identity to legacy navigation', () => {
+    const nonce = '138df3d7-a0d6-417f-b1ba-1b8b7cbd589b';
+    const fragment = `#device=dev_abc123&frameNonce=${nonce}`;
+    expect(parseLaunch(fragment)?.frameNonce).toBe(nonce);
+    expect(parseLaunch(`${fragment}&frameNonce=${nonce}`)).toBeUndefined();
+    expect(parseLaunch(`${fragment}&device=dev_abc123`)).toBeUndefined();
+    expect(parseLaunch('#device=dev_abc123&frameNonce=')).toBeUndefined();
+    expect(parseLaunch('#device=dev_abc123&frameNonce=1')).toBeUndefined();
+  });
+
   it('refuses a missing or malformed device id', () => {
     expect(parseLaunch('')).toBeUndefined();
     expect(parseLaunch('#lang=en')).toBeUndefined();

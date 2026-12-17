@@ -474,6 +474,7 @@ async fn real_installed_nano_restores_the_owned_native_session() {
             }
             NativeEvent::Status {
                 status: SessionStatus::Failed | SessionStatus::Closed,
+                ..
             } => panic!("native turn did not run"),
             _ => {}
         }

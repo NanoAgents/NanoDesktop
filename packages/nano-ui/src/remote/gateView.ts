@@ -4,7 +4,8 @@ import type { ClosedReason, ConnectionState } from './connection';
 /** What the gate shows before and after the shell. */
 export type GateView =
   | { readonly kind: 'connecting' }
-  | { readonly kind: 'approval'; readonly code: string; readonly deviceName: string }
+  | { readonly kind: 'approval'; readonly code: string; readonly deviceName: string; readonly statusOnly?: true }
+  | { readonly kind: 'status-ended' }
   | { readonly kind: 'denied'; readonly reason: NanoRemoteDeniedReasonV1 }
   | { readonly kind: 'offline' }
   | { readonly kind: 'versions' }
@@ -17,7 +18,8 @@ export function viewForState(state: ConnectionState): GateView | undefined {
     case 'connecting':
       return { kind: 'connecting' };
     case 'approval':
-      return { kind: 'approval', code: state.code, deviceName: state.deviceName };
+      return { kind: 'approval', code: state.code, deviceName: state.deviceName,
+        ...(state.statusOnly ? { statusOnly: true as const } : {}) };
     case 'denied':
       return { kind: 'denied', reason: state.reason };
     case 'welcomed':

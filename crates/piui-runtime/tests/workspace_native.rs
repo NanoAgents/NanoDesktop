@@ -161,6 +161,7 @@ async fn wait_for_live_turn(events: &mut NativeEventReceiver, kind: HarnessKind)
             }
             NativeEvent::Status {
                 status: SessionStatus::Idle,
+                ..
             } if outcome.is_some() => idle_after_terminal = true,
             NativeEvent::Error { message } => safe_errors.push(message),
             _ => {}

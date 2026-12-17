@@ -2,7 +2,7 @@
 //! runs (ADR-062, `contracts/nano-remote-v1.ts`).
 //!
 //! [`admit`] is the only admission: a command name outside
-//! [`REMOTE_COMMANDS`] is refused, every argument object is read into a
+//! [`REMOTE_COMMANDS`] or a negotiated extension is refused, every argument object is read into a
 //! private struct that rejects unknown fields, and sensitive variants are narrowed. The
 //! workbench routes use the typed requests and policies in `remote_workbench`. Nothing of settings, projects'
 //! trust, plugins, files, accounts or the `nano_remote_*` commands themselves
@@ -26,11 +26,15 @@ use crate::api;
 use crate::harness_registry_api::{self, HarnessRegistryCommand};
 use crate::state::HostState;
 use crate::workspace_api::composer::{self, ComposerCommand};
+use crate::workspace_api::turn_stop::{self, StopTurnRequestV1};
 use crate::workspace_api::{
     self, HarnessModelsRequestV19, RuntimeSettingsCommand, SessionModeRequestV1, WorkspaceCommand,
     WorkspaceHistoryRequestV1,
 };
 use piui_nano::remote::frames::ShellContracts;
+
+/// Additive capability. Keep the frozen v1 base and its fixtures unchanged.
+pub(crate) const WORK_STOP_COMMAND: &str = "workspace_stop_turn_v1";
 
 /// `NANO_REMOTE_COMMANDS`: the host commands a welcomed viewer may call.
 pub(crate) const REMOTE_COMMANDS: [&str; 34] = [
@@ -118,6 +122,10 @@ pub(crate) enum Admitted {
     Workbench(Box<super::remote_workbench::WorkbenchRequest>),
     Bootstrap,
     WorkspaceCommand(WorkspaceCommand),
+    StopTurn(StopTurnRequestV1),
+    // Old callers still receive a useful, typed refusal. They cannot
+    // accidentally dispatch an unscoped interrupt through the desktop API.
+    StopRequiresTurn,
     WorkspaceHistory(WorkspaceHistoryRequestV1),
     WorkspaceSettings(RuntimeSettingsCommand),
     SessionMode(SessionModeRequestV1),
@@ -156,7 +164,8 @@ impl Admitted {
         match self {
             Self::Workbench(request) => request.name(),
             Self::Bootstrap => "bootstrap_v10",
-            Self::WorkspaceCommand(_) => "workspace_command_v15",
+            Self::WorkspaceCommand(_) | Self::StopRequiresTurn => "workspace_command_v15",
+            Self::StopTurn(_) => WORK_STOP_COMMAND,
             Self::WorkspaceHistory(_) => "workspace_history_v1",
             Self::WorkspaceSettings(_) => "workspace_settings_v16",
             Self::SessionMode(_) => "workspace_session_mode_v1",
@@ -242,7 +251,7 @@ pub(super) fn read<T: DeserializeOwned>(arguments: &Value) -> Result<T, Refusal>
 /// Decides whether `command` with `arguments` (the object `hostInvoke` passes;
 /// `null` counts as no arguments) may run for a remote viewer.
 pub(crate) fn admit(command: &str, arguments: &Value) -> Result<Admitted, Refusal> {
-    if !REMOTE_COMMANDS.contains(&command) {
+    if !REMOTE_COMMANDS.contains(&command) && command != WORK_STOP_COMMAND {
         return Err(Refusal::NotAllowed);
     }
     let none = Value::Object(serde_json::Map::new());
@@ -253,8 +262,14 @@ pub(crate) fn admit(command: &str, arguments: &Value) -> Result<Admitted, Refusa
     };
     match command {
         "bootstrap_v10" => read::<NoArguments>(arguments).map(|_| Admitted::Bootstrap),
-        "workspace_command_v15" => read::<CommandArgument<WorkspaceCommand>>(arguments)
-            .map(|found| Admitted::WorkspaceCommand(found.command)),
+        "workspace_command_v15" => {
+            read::<CommandArgument<WorkspaceCommand>>(arguments).map(|found| match found.command {
+                WorkspaceCommand::Interrupt { .. } => Admitted::StopRequiresTurn,
+                command => Admitted::WorkspaceCommand(command),
+            })
+        }
+        WORK_STOP_COMMAND => read::<RequestArgument<StopTurnRequestV1>>(arguments)
+            .map(|found| Admitted::StopTurn(found.request)),
         "workspace_history_v1" => read::<RequestArgument<WorkspaceHistoryRequestV1>>(arguments)
             .map(|found| Admitted::WorkspaceHistory(found.request)),
         "workspace_settings_v16" => read::<CommandArgument<RuntimeSettingsCommand>>(arguments)
@@ -379,6 +394,13 @@ pub(crate) async fn run(app: &AppHandle, admitted: Admitted) -> Result<Value, Va
             let state = state!();
             to_json(workspace_api::workspace_command_v15(app.clone(), state, command).await)
         }
+        Admitted::StopTurn(request) => {
+            to_json(turn_stop::workspace_stop_turn_v1(state!(), request).await)
+        }
+        Admitted::StopRequiresTurn => to_json::<(), _>(Err(workspace_api::WorkspaceError {
+            message: "Update the remote viewer to stop a specific turn. No stop was sent.",
+            ..workspace_api::WorkspaceError::not_supported()
+        })),
         Admitted::WorkspaceHistory(request) => {
             let state = state!();
             to_json(workspace_api::workspace_history_v1(state, request).await)
