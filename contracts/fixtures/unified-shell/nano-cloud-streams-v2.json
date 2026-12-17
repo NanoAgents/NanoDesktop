@@ -1,0 +1,992 @@
+{
+  "$comment": "Synthetic vectors for contracts/nano-cloud-v2.ts (ADR-060 decision 10), consumed by crates/piui-nano/src/cloud/tests/readers.rs and apps/desktop/src/host-api/nanoCloudStreamWire.test.ts. hostAnswers.valid is exactly what the Rust host serializes, in order. compatibility lists the answers each protocol refuses of the other. All identifiers are synthetic.",
+  "identity": {
+    "accountId": "usr_synthetic01",
+    "workspaceId": "ws_synthetic01",
+    "profileId": "prf_101",
+    "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+    "otherTurnId": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+    "sessionId": "sess_synthetic01",
+    "streamId": "str_synthetic01"
+  },
+  "fence": {
+    "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+    "accountGeneration": 4
+  },
+  "hostAnswers": {
+    "valid": [
+      {
+        "command": "send",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "outcome": "streaming",
+          "streamId": "str_synthetic01",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+          "sessionId": null
+        }
+      },
+      {
+        "command": "send",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "outcome": "answered",
+          "sessionId": "sess_synthetic01"
+        }
+      },
+      {
+        "command": "send",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "outcome": "busy"
+        }
+      },
+      {
+        "command": "send",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "outcome": "interrupted"
+        }
+      },
+      {
+        "command": "turnEvents",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "outcome": "streaming",
+          "streamId": "str_synthetic01",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+          "sessionId": "sess_synthetic01"
+        }
+      },
+      {
+        "command": "turnEvents",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "outcome": "turn-lost"
+        }
+      },
+      {
+        "command": "turnEvents",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "outcome": "interrupted"
+        }
+      },
+      {
+        "command": "readStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "streamId": "str_synthetic01",
+          "outcome": "frame",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+          "frame": {
+            "type": "event",
+            "event": {
+              "seq": 1,
+              "name": "message",
+              "message": {
+                "type": "text",
+                "sessionId": "sess_synthetic01",
+                "text": "Привет"
+              }
+            }
+          }
+        }
+      },
+      {
+        "command": "readStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "streamId": "str_synthetic01",
+          "outcome": "frame",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+          "frame": {
+            "type": "event",
+            "event": {
+              "seq": 3,
+              "name": "complete"
+            }
+          }
+        }
+      },
+      {
+        "command": "readStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "streamId": "str_synthetic01",
+          "outcome": "frame",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+          "frame": {
+            "type": "end",
+            "end": {
+              "reason": "complete"
+            },
+            "cursor": 3
+          }
+        }
+      },
+      {
+        "command": "readStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "streamId": "str_synthetic01",
+          "outcome": "frame",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+          "frame": {
+            "type": "end",
+            "end": {
+              "reason": "ended"
+            },
+            "cursor": 2
+          }
+        }
+      },
+      {
+        "command": "readStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "streamId": "str_synthetic01",
+          "outcome": "frame",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+          "frame": {
+            "type": "end",
+            "end": {
+              "reason": "interrupted"
+            },
+            "cursor": 2
+          }
+        }
+      },
+      {
+        "command": "readStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "streamId": "str_synthetic01",
+          "outcome": "frame",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+          "frame": {
+            "type": "end",
+            "end": {
+              "reason": "revoked"
+            },
+            "cursor": 1
+          }
+        }
+      },
+      {
+        "command": "readStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "streamId": "str_synthetic01",
+          "outcome": "frame",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+          "frame": {
+            "type": "end",
+            "end": {
+              "reason": "closed"
+            },
+            "cursor": 1
+          }
+        }
+      },
+      {
+        "command": "readStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "streamId": "str_synthetic01",
+          "outcome": "frame",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+          "frame": {
+            "type": "end",
+            "end": {
+              "reason": "protocol-error",
+              "problem": "gap"
+            },
+            "cursor": 1
+          }
+        }
+      },
+      {
+        "command": "readStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "streamId": "str_synthetic01",
+          "outcome": "not-open"
+        }
+      },
+      {
+        "command": "closeStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "closed": true
+        }
+      },
+      {
+        "command": "closeStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "closed": false
+        }
+      }
+    ],
+    "invalid": [
+      {
+        "case": "send answer of protocol 1",
+        "command": "send",
+        "value": {
+          "protocol": 1,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "outcome": "streaming",
+          "streamId": "str_synthetic01",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+          "sessionId": null
+        }
+      },
+      {
+        "case": "send answer of protocol 3",
+        "command": "send",
+        "value": {
+          "protocol": 3,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "outcome": "busy"
+        }
+      },
+      {
+        "case": "send answer without protocol",
+        "command": "send",
+        "value": {
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "outcome": "busy"
+        }
+      },
+      {
+        "case": "send streaming without stream id",
+        "command": "send",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "outcome": "streaming",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+          "sessionId": null
+        }
+      },
+      {
+        "case": "send streaming with a blank stream id",
+        "command": "send",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "outcome": "streaming",
+          "streamId": " ",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+          "sessionId": null
+        }
+      },
+      {
+        "case": "send turn-lost is not a send outcome",
+        "command": "send",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "outcome": "turn-lost"
+        }
+      },
+      {
+        "case": "send answer with a pushed frame",
+        "command": "send",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "outcome": "streaming",
+          "streamId": "str_synthetic01",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+          "sessionId": null,
+          "frame": {
+            "type": "event",
+            "event": {
+              "seq": 1,
+              "name": "message",
+              "message": {
+                "type": "text",
+                "sessionId": "sess_synthetic01",
+                "text": "Привет"
+              }
+            }
+          }
+        }
+      },
+      {
+        "case": "events answered is not an events outcome",
+        "command": "turnEvents",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "outcome": "answered",
+          "sessionId": null
+        }
+      },
+      {
+        "case": "events answer of protocol 1",
+        "command": "turnEvents",
+        "value": {
+          "protocol": 1,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "outcome": "turn-lost"
+        }
+      },
+      {
+        "case": "read answer of protocol 1",
+        "command": "readStream",
+        "value": {
+          "protocol": 1,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "streamId": "str_synthetic01",
+          "outcome": "frame",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+          "frame": {
+            "type": "event",
+            "event": {
+              "seq": 1,
+              "name": "message",
+              "message": {
+                "type": "text",
+                "sessionId": "sess_synthetic01",
+                "text": "Привет"
+              }
+            }
+          }
+        }
+      },
+      {
+        "case": "read answer without stream id",
+        "command": "readStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "outcome": "not-open"
+        }
+      },
+      {
+        "case": "read frame without turn id",
+        "command": "readStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "streamId": "str_synthetic01",
+          "outcome": "frame",
+          "frame": {
+            "type": "event",
+            "event": {
+              "seq": 1,
+              "name": "message",
+              "message": {
+                "type": "text",
+                "sessionId": "sess_synthetic01",
+                "text": "Привет"
+              }
+            }
+          }
+        }
+      },
+      {
+        "case": "read frame with a bad turn id",
+        "command": "readStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "streamId": "str_synthetic01",
+          "outcome": "frame",
+          "turnId": "TURN",
+          "frame": {
+            "type": "event",
+            "event": {
+              "seq": 1,
+              "name": "message",
+              "message": {
+                "type": "text",
+                "sessionId": "sess_synthetic01",
+                "text": "Привет"
+              }
+            }
+          }
+        }
+      },
+      {
+        "case": "read not-open with a turn id",
+        "command": "readStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "streamId": "str_synthetic01",
+          "outcome": "not-open",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f"
+        }
+      },
+      {
+        "case": "read not-open with a frame",
+        "command": "readStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "streamId": "str_synthetic01",
+          "outcome": "not-open",
+          "frame": {
+            "type": "event",
+            "event": {
+              "seq": 1,
+              "name": "message",
+              "message": {
+                "type": "text",
+                "sessionId": "sess_synthetic01",
+                "text": "Привет"
+              }
+            }
+          }
+        }
+      },
+      {
+        "case": "read of an unknown outcome",
+        "command": "readStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "streamId": "str_synthetic01",
+          "outcome": "pending"
+        }
+      },
+      {
+        "case": "read frame of an unknown type",
+        "command": "readStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "streamId": "str_synthetic01",
+          "outcome": "frame",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+          "frame": {
+            "type": "ack"
+          }
+        }
+      },
+      {
+        "case": "read end of an unknown reason",
+        "command": "readStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "streamId": "str_synthetic01",
+          "outcome": "frame",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+          "frame": {
+            "type": "end",
+            "end": {
+              "reason": "dropped"
+            },
+            "cursor": 1
+          }
+        }
+      },
+      {
+        "case": "read end without a cursor",
+        "command": "readStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "streamId": "str_synthetic01",
+          "outcome": "frame",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+          "frame": {
+            "type": "end",
+            "end": {
+              "reason": "closed"
+            }
+          }
+        }
+      },
+      {
+        "case": "read end with a negative cursor",
+        "command": "readStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "streamId": "str_synthetic01",
+          "outcome": "frame",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+          "frame": {
+            "type": "end",
+            "end": {
+              "reason": "closed"
+            },
+            "cursor": -1
+          }
+        }
+      },
+      {
+        "case": "read frame with a zero seq",
+        "command": "readStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "streamId": "str_synthetic01",
+          "outcome": "frame",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+          "frame": {
+            "type": "event",
+            "event": {
+              "seq": 0,
+              "name": "complete"
+            }
+          }
+        }
+      },
+      {
+        "case": "read answer of a local fence",
+        "command": "readStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"local\"]",
+            "accountGeneration": null
+          },
+          "streamId": "str_synthetic01",
+          "outcome": "not-open"
+        }
+      },
+      {
+        "case": "read answer of a fence without a generation",
+        "command": "readStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]"
+          },
+          "streamId": "str_synthetic01",
+          "outcome": "not-open"
+        }
+      },
+      {
+        "case": "close answer of protocol 1",
+        "command": "closeStream",
+        "value": {
+          "protocol": 1,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "closed": true
+        }
+      },
+      {
+        "case": "close answer that is not a boolean",
+        "command": "closeStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "closed": "yes"
+        }
+      },
+      {
+        "case": "close answer with a frame",
+        "command": "closeStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "closed": true,
+          "frame": {
+            "type": "end",
+            "end": {
+              "reason": "closed"
+            },
+            "cursor": 1
+          }
+        }
+      }
+    ]
+  },
+  "compatibility": {
+    "$comment": "A v2 decoder refuses every v1 answer of the same command and a v1 decoder refuses every v2 answer, so a host and a WebView of different stream protocols never take each other’s answers. The v1 requests of send, turnEvents and closeStream are the v2 requests unchanged; a v1 stream event is never a read answer.",
+    "v1AnswersRefusedByV2": [
+      {
+        "command": "send",
+        "value": {
+          "protocol": 1,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "outcome": "streaming",
+          "streamId": "str_synthetic01",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+          "sessionId": null
+        }
+      },
+      {
+        "command": "send",
+        "value": {
+          "protocol": 1,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "outcome": "interrupted"
+        }
+      },
+      {
+        "command": "turnEvents",
+        "value": {
+          "protocol": 1,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "outcome": "streaming",
+          "streamId": "str_synthetic01",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+          "sessionId": "sess_synthetic01"
+        }
+      },
+      {
+        "command": "closeStream",
+        "value": {
+          "protocol": 1,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "closed": true
+        }
+      }
+    ],
+    "v2AnswersRefusedByV1": [
+      {
+        "command": "send",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "outcome": "streaming",
+          "streamId": "str_synthetic01",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+          "sessionId": null
+        }
+      },
+      {
+        "command": "send",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "outcome": "interrupted"
+        }
+      },
+      {
+        "command": "turnEvents",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "outcome": "streaming",
+          "streamId": "str_synthetic01",
+          "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+          "sessionId": "sess_synthetic01"
+        }
+      },
+      {
+        "command": "closeStream",
+        "value": {
+          "protocol": 2,
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "closed": true
+        }
+      }
+    ],
+    "v1EventRefusedAsReadAnswer": {
+      "protocol": 1,
+      "fence": {
+        "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+        "accountGeneration": 4
+      },
+      "streamId": "str_synthetic01",
+      "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
+      "frame": {
+        "type": "event",
+        "event": {
+          "seq": 1,
+          "name": "message",
+          "message": {
+            "type": "text",
+            "sessionId": "sess_synthetic01",
+            "text": "Привет"
+          }
+        }
+      }
+    }
+  },
+  "errors": {
+    "valid": [
+      "read-pending",
+      "stale-fence",
+      "invalid",
+      "safe-mode"
+    ],
+    "invalid": [
+      {
+        "case": "camel case code",
+        "value": {
+          "code": "readPending"
+        }
+      },
+      {
+        "case": "extra field",
+        "value": {
+          "code": "read-pending",
+          "streamId": "str_synthetic01"
+        }
+      },
+      {
+        "case": "unknown code",
+        "value": {
+          "code": "stream-busy"
+        }
+      },
+      {
+        "case": "no code",
+        "value": {}
+      }
+    ]
+  },
+  "requests": {
+    "$comment": "nano_cloud_read_stream_v2 requests: the host refuses every invalid one with invalid before anything else.",
+    "readStream": {
+      "valid": [
+        {
+          "fence": {
+            "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+            "accountGeneration": 4
+          },
+          "streamId": "str_synthetic01"
+        }
+      ],
+      "invalid": [
+        {
+          "case": "no stream id",
+          "value": {
+            "fence": {
+              "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+              "accountGeneration": 4
+            }
+          }
+        },
+        {
+          "case": "a blank stream id",
+          "value": {
+            "fence": {
+              "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+              "accountGeneration": 4
+            },
+            "streamId": " "
+          }
+        },
+        {
+          "case": "an empty stream id",
+          "value": {
+            "fence": {
+              "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+              "accountGeneration": 4
+            },
+            "streamId": ""
+          }
+        },
+        {
+          "case": "a number stream id",
+          "value": {
+            "fence": {
+              "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+              "accountGeneration": 4
+            },
+            "streamId": 7
+          }
+        },
+        {
+          "case": "no fence",
+          "value": {
+            "streamId": "str_synthetic01"
+          }
+        },
+        {
+          "case": "a fence without a generation",
+          "value": {
+            "fence": {
+              "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]"
+            },
+            "streamId": "str_synthetic01"
+          }
+        },
+        {
+          "case": "an unknown field",
+          "value": {
+            "fence": {
+              "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
+              "accountGeneration": 4
+            },
+            "streamId": "str_synthetic01",
+            "after": 0
+          }
+        },
+        {
+          "case": "not an object",
+          "value": "str_synthetic01"
+        }
+      ]
+    }
+  }
+}

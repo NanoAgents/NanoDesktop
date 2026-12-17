@@ -31,7 +31,7 @@ use tokio::sync::{Mutex as AsyncMutex, oneshot, watch};
 use url::Url;
 
 use crate::config::NanoConfig;
-use crate::discovery::{ServerDescription, discover, site_url};
+use crate::discovery::{CloudConversationsOffer, ServerDescription, discover, site_url};
 use crate::error::NanoError;
 use crate::loopback::{CallbackListener, SIGN_IN_TIMEOUT};
 use crate::net::{
@@ -65,6 +65,14 @@ const SIGN_OUT_NETWORK_TIMEOUT: Duration = Duration::from_secs(5);
 /// with [`NanoError::SignInRequired`]. Opaque: compare with `==`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AccountGeneration(u64);
+
+impl AccountGeneration {
+    /// The counter itself, as `HostFenceV1.accountGeneration` names it.
+    #[cfg(test)]
+    pub(crate) const fn value(self) -> u64 {
+        self.0
+    }
+}
 
 /// A validated inference request and its fixed gateway route.
 pub(crate) enum GatewayRequest {
@@ -120,6 +128,8 @@ struct State {
     generation: u64,
     /// Changes only when avatar custody changes, including workspace A -> B -> A.
     avatar_epoch: u64,
+    /// Changes on every account, workspace or cloud entitlement transition.
+    cloud_epoch: u64,
     phase: NanoAccountStateV1,
     server: Option<Arc<ServerDescription>>,
     capabilities: Option<NanoCapabilitiesV1>,
@@ -137,6 +147,37 @@ struct State {
     refresh_token: Option<SecretString>,
     access: Option<AccessToken>,
     sign_in: Option<SignIn>,
+}
+
+/// What the custody of cloud requests and streams depends on (ADR-084): the
+/// generation, the selected workspace and whether that workspace's
+/// entitlements include `cloud`. The phase is not part of it: a transient
+/// failure (`offline`) keeps the custody, so the same fence is admitted again
+/// once signed in, while the cloud module admits nothing in between.
+fn cloud_custody_key(s: &State) -> (u64, Option<String>, bool) {
+    (s.generation, s.selected.clone(), cloud_eligible(s))
+}
+
+fn cloud_eligible(s: &State) -> bool {
+    s.entitlements.as_ref().is_some_and(|entitlements| {
+        entitlements.features.cloud
+            && s.selected.as_deref() == Some(entitlements.workspace_id.as_str())
+    })
+}
+
+/// The account's side of cloud custody, read under one lock so that the
+/// epoch and what it describes belong together. A watch wakeup alone cannot
+/// tell a round trip (workspace A -> B -> A) from no change, because status
+/// updates coalesce; the epoch can.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CloudCustody {
+    pub(crate) generation: u64,
+    /// Bumped whenever `cloud_custody_key` changes, even when it changes back.
+    pub(crate) epoch: u64,
+    pub(crate) signed_in: bool,
+    pub(crate) workspace: Option<String>,
+    /// The selected workspace's entitlements include `cloud`.
+    pub(crate) eligible: bool,
 }
 
 impl State {
@@ -183,9 +224,13 @@ impl Inner {
     fn mutate<R>(&self, change: impl FnOnce(&mut State) -> R) -> R {
         let mut s = self.lock();
         let avatar_before = avatar::custody_key(&s);
+        let cloud_before = cloud_custody_key(&s);
         let result = change(&mut s);
         if avatar_before != avatar::custody_key(&s) {
             s.avatar_epoch += 1;
+        }
+        if cloud_before != cloud_custody_key(&s) {
+            s.cloud_epoch += 1;
         }
         s.revision += 1;
         let status = self.snapshot(&s);
@@ -261,6 +306,7 @@ impl NanoAccount {
             revision: 1,
             generation: 0,
             avatar_epoch: 0,
+            cloud_epoch: 0,
             phase: NanoAccountStateV1::SignedOut,
             server: None,
             capabilities: None,
@@ -334,6 +380,79 @@ impl NanoAccount {
     pub fn status_with_generation(&self) -> (AccountGeneration, NanoAccountStatusV1) {
         let s = self.inner.lock();
         (AccountGeneration(s.generation), self.inner.snapshot(&s))
+    }
+
+    /// The cloud custody of the account now, for the cloud module.
+    pub(crate) fn cloud_custody(&self) -> CloudCustody {
+        self.with_cloud_custody(|custody| custody)
+    }
+
+    /// Runs `decide` on the cloud custody of the account while holding the
+    /// account's state lock, under which every custody change happens (a
+    /// sign-out, an expiry or another sign-in, a workspace or entitlement
+    /// change): none completes before `decide` returns. For one short
+    /// synchronous step that must not outlive its custody, such as the final
+    /// rename of a download. `decide` must not call into the account (the
+    /// lock is not reentrant) nor wait for anything that does.
+    pub(crate) fn with_cloud_custody<T>(&self, decide: impl FnOnce(CloudCustody) -> T) -> T {
+        let s = self.inner.lock();
+        decide(CloudCustody {
+            generation: s.generation,
+            epoch: s.cloud_epoch,
+            signed_in: s.phase == NanoAccountStateV1::SignedIn,
+            workspace: s.selected.clone(),
+            eligible: cloud_eligible(&s),
+        })
+    }
+
+    /// Whether the account's state lock is held right now, without waiting
+    /// for it (tests only: a probe of what serializes custody changes).
+    #[cfg(test)]
+    pub(crate) fn state_locked(&self) -> bool {
+        matches!(
+            self.inner.state.try_lock(),
+            Err(std::sync::TryLockError::WouldBlock)
+        )
+    }
+
+    /// What the server's meta document says of the cloud conversations
+    /// family, from the account's own discovery: no request while the server
+    /// is known, which it is whenever the account is signed in (the cloud
+    /// module asks only then). A server upgraded meanwhile is seen after the
+    /// account discovers it again (a sign-in, a restart, a refresh from
+    /// `offline` or `unsupported`).
+    ///
+    /// # Errors
+    /// The discovery failure, or [`NanoError::SignInRequired`] once
+    /// `generation` is over.
+    pub(crate) async fn cloud_offer(
+        &self,
+        generation: u64,
+    ) -> Result<CloudConversationsOffer, NanoError> {
+        let server = self.server().await?;
+        self.ensure_generation(generation)
+            .map_err(|_| NanoError::SignInRequired)?;
+        Ok(server.cloud_conversations)
+    }
+
+    /// Checks once, through the authorized boundary, whether the server
+    /// still accepts the credential of `generation`: `GET /me` with the one
+    /// refresh and retry of a 401 ([`Self::send_authorized`]). A revoked
+    /// device or a refused credential expires the account, which every
+    /// subscriber of the status sees; an unreachable server or any other
+    /// answer changes nothing, and nothing of the answer is applied. Nothing
+    /// is sent once `generation` is over. For the cloud module, after a turn
+    /// stream ended without its outcome.
+    pub(crate) async fn revalidate(&self, generation: u64) {
+        let url = self.inner.config.api_url(&["me"]);
+        let _ = self
+            .send_authorized(generation, |http, token| {
+                http.get(url.clone())
+                    .bearer_auth(token)
+                    .header(ACCEPT, "application/json")
+                    .timeout(API_TIMEOUT)
+            })
+            .await;
     }
 
     fn current_generation(&self) -> u64 {

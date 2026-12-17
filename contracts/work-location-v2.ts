@@ -1,0 +1,78 @@
+/**
+ * Additive cloud-family discovery (ADR-084).
+ *
+ * The v1 location identity, stable storage key and host fence are unchanged.
+ * `nano_cloud_context_v1` continues to return its exact v1 projection, containing
+ * only conversations version 1. A new client asks `nano_cloud_context_v2` for
+ * the families it can actually use. Neither command authorizes an operation.
+ *
+ * The HTTP context keeps conversations v1 and may add family/version pairs.
+ * The Rust host intersects that declaration with implementations registered in
+ * this build, under the same account custody and location epoch as v1. Unknown
+ * HTTP pairs are ignored; duplicate pairs invalidate the context. An operation
+ * requires its pair before making any request, then applies its normal owner,
+ * entitlement and resource policy. Advertising a family does not promise that
+ * a particular run, tool, model or write operation is permitted.
+ *
+ * This catalog names the families of the unified-shell registry. A catalog
+ * entry alone never registers, advertises or enables an implementation. A
+ * family is registered only when every operation in its version is wired.
+ * Local execution and connected-device discovery have their own host policy;
+ * they are never inferred from these cloud declarations.
+ */
+import type {
+  CloudWorkLocationV1,
+  HostFenceV1,
+  LocationKeyV1,
+  RequestFenceV1,
+  WorkLocationV1,
+} from './work-location-v1';
+
+export type { CloudWorkLocationV1, HostFenceV1, LocationKeyV1, RequestFenceV1, WorkLocationV1 };
+
+export const NANO_CLOUD_CONTEXT_COMMAND_V2 = 'nano_cloud_context_v2' as const;
+export const NANO_CLOUD_CONTEXT_PROTOCOL_V2 = 2 as const;
+
+export const CLOUD_FAMILY_VERSIONS_V2 = {
+  conversations: [1, 2],
+  business: [1],
+  graphs: [1],
+  personas: [1],
+  files: [1],
+  results: [1],
+  documents: [1],
+  publications: [1],
+  collaboration: [1],
+  automation: [1],
+  skills: [1],
+  memory: [1],
+  integrations: [1],
+  channels: [1],
+  sites: [1],
+  activity: [1],
+  screen: [1],
+  terminal: [1],
+  voice: [1],
+} as const;
+
+export type CloudFamilyIdV2 = keyof typeof CLOUD_FAMILY_VERSIONS_V2;
+export type CloudFamilyV2 = {
+  [Id in CloudFamilyIdV2]: {
+    readonly id: Id;
+    readonly version: (typeof CLOUD_FAMILY_VERSIONS_V2)[Id][number];
+  };
+}[CloudFamilyIdV2];
+
+export interface CloudLocationContextV2 {
+  readonly location: CloudWorkLocationV1;
+  readonly accountGeneration: number;
+  /** Each pair once, including conversations v1. Both conversation versions may be present. */
+  readonly families: readonly CloudFamilyV2[];
+}
+
+/** No credential, header, endpoint or selected JavaScript identity is returned. */
+export interface NanoCloudContextAnswerV2 {
+  readonly protocol: 2;
+  /** Absent under precisely the same custody/availability rules as context v1. */
+  readonly context: CloudLocationContextV2 | null;
+}

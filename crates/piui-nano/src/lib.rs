@@ -28,6 +28,7 @@
 
 pub mod account;
 pub mod agent_dir;
+pub mod cloud;
 pub mod config;
 pub mod connected_host;
 pub mod context_transfers;

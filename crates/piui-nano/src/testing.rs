@@ -2,6 +2,7 @@
 //! OAuth, account and gateway parts of `nano-server-v1` on a loopback port
 //! with synthetic tokens `access-<n>` / `refresh-<n>`.
 
+use std::collections::{HashMap, VecDeque};
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -84,7 +85,166 @@ pub(crate) struct FakeState {
     pub(crate) execution_host_registration_observer: Option<RegistrationObserver>,
     pub(crate) execution_host_registration_gate: Option<Arc<Notify>>,
     pub(crate) execution_host_revocations: Vec<String>,
+    /// Sends every cloud facade request, and `GET /me` once [`Forward::me`]
+    /// is set, to another server instead: the `.NET` loopback host of the
+    /// integration check (`cloud/tests/dotnet.rs`).
+    pub(crate) forward: Option<Forward>,
+    /// Every forwarded request: its method and path.
+    pub(crate) forwarded: Vec<(Method, String)>,
+    /// The access token every grant issues instead of `access-<n>`.
+    pub(crate) access_override: Option<String>,
+    /// The `GET /me` document instead of the fixture's.
+    pub(crate) me: Option<Value>,
+    /// The proposed cloud conversations facade; `None`: the server does not
+    /// offer it (its meta document has no `cloudConversations`).
+    pub(crate) cloud: Option<FakeCloud>,
 }
+
+/// Where [`FakeState::forward`] sends requests.
+#[derive(Debug, Clone)]
+pub(crate) struct Forward {
+    /// The other server's origin, `http://127.0.0.1:<port>`.
+    pub(crate) origin: String,
+    /// `GET /me` is forwarded too (the account check after an unexpected
+    /// end): the other server's refusal is answered as it is, and its success
+    /// with this fake's `/me` document.
+    pub(crate) me: bool,
+}
+
+/// One request to the fake cloud facade.
+#[derive(Debug, Clone)]
+pub(crate) struct CloudCall {
+    pub(crate) method: Method,
+    /// The path and the query.
+    pub(crate) uri: String,
+    pub(crate) authorization: String,
+    pub(crate) accept: String,
+    /// `X-Nano-Cloud-Profile` (empty when missing).
+    pub(crate) profile: String,
+    pub(crate) target: String,
+    pub(crate) body: Bytes,
+}
+
+/// How the fake facade answers one send or reconnect. For a send, every
+/// answer but [`CloudStream::Refuse`] and an unaccepted
+/// [`CloudStream::Raw`] means the facade accepted the message (an effect,
+/// recorded in [`FakeCloud::accepted`]) before the answer was written.
+pub(crate) enum CloudStream {
+    /// An event stream fed by the test; it ends cleanly when the sender is dropped.
+    Body(mpsc::UnboundedReceiver<Bytes>),
+    /// The same with a declared `Content-Length` larger than what is sent:
+    /// when the sender is dropped the client sees a truncated body.
+    Truncated(u64, mpsc::UnboundedReceiver<Bytes>),
+    /// A refusal with this status and body, written before anything was accepted.
+    Refuse(u16, Value),
+    /// A successful JSON answer instead of an event stream.
+    Json(Value),
+    /// Any status, content type and body: a refusal written before
+    /// acceptance (`accepted: false`) or an answer that replaced the real one
+    /// after the facade accepted the send (a proxy's `502` page, a typed
+    /// failure after acceptance).
+    Raw {
+        accepted: bool,
+        status: u16,
+        content_type: &'static str,
+        body: Bytes,
+    },
+    /// Accepted, then the connection is closed without an answer (a lost response).
+    Lost,
+}
+
+/// Holds the next request of one route after it arrived (`arrived`) until
+/// the test releases it (`release`).
+#[derive(Clone)]
+pub(crate) struct CloudHold {
+    pub(crate) arrived: Arc<Notify>,
+    pub(crate) release: Arc<Notify>,
+}
+
+impl CloudHold {
+    pub(crate) fn new() -> Self {
+        Self {
+            arrived: Arc::new(Notify::new()),
+            release: Arc::new(Notify::new()),
+        }
+    }
+}
+
+/// The proposed `/api/desktop/v1/workspaces/{workspaceId}/cloud/` facade
+/// (`cloud.rs`), synthetic.
+///
+/// Every route but the context read compares `X-Nano-Cloud-Profile` with the
+/// server's current profile of the account (`context.profileId`) before it
+/// reads or changes anything: a missing or non-canonical one answers
+/// `400 invalid_request`, another profile `409 profile_changed`.
+pub(crate) struct FakeCloud {
+    /// The context answer; `workspaceId` becomes the requested workspace and
+    /// `profileId` is the server's current profile of the account.
+    pub(crate) context: Value,
+    /// Fixed `(status, body)` answers by route: `context`, `sessions`,
+    /// `messages`, `turns`, `stop`, `approval`.
+    pub(crate) answers: HashMap<&'static str, (u16, Value)>,
+    /// One answer per send or reconnect, in order. Without one a send is
+    /// `500 internal` and a reconnect `404 turn_not_found` (a restarted server).
+    pub(crate) streams: VecDeque<CloudStream>,
+    /// Every cloud request answers `401` with this code.
+    pub(crate) refuse_auth: Option<&'static str>,
+    pub(crate) calls: Vec<CloudCall>,
+    pub(crate) meta_reads: u32,
+    /// Notified on every cloud request.
+    pub(crate) requested: Arc<Notify>,
+    /// One hold per route key (see [`cloud_key`]), taken by the next request
+    /// of that route.
+    pub(crate) holds: HashMap<&'static str, CloudHold>,
+    /// Every request the facade executed after its checks: the server
+    /// profile it ran under and the route key.
+    pub(crate) served: Vec<(String, &'static str)>,
+    /// The `clientMessageId`s of accepted sends, each once: a send the
+    /// facade already accepted resumes that turn (`HermesChatTurnHub`).
+    pub(crate) accepted: Vec<String>,
+    /// The account's `GET /me` answers `503 upstream_unavailable`: a
+    /// transient failure of an account refresh.
+    pub(crate) account_unreachable: bool,
+    /// `capabilities.cloudConversations` of the meta document.
+    pub(crate) meta_offer: Value,
+    /// `GET /me` requests received, whatever they answered.
+    pub(crate) me_reads: u32,
+    /// `GET /me` answers this refusal (a revoked device: `401
+    /// device_revoked`).
+    pub(crate) me_refusal: Option<(u16, &'static str)>,
+    /// `GET /me` is answered by closing the connection (an unreachable
+    /// server).
+    pub(crate) me_lost: bool,
+    /// Holds the next `GET /me` after it arrived until the test releases it.
+    pub(crate) me_hold: Option<CloudHold>,
+}
+
+impl FakeCloud {
+    pub(crate) fn new(context: Value) -> Self {
+        Self {
+            context,
+            answers: HashMap::new(),
+            streams: VecDeque::new(),
+            refuse_auth: None,
+            calls: Vec::new(),
+            meta_reads: 0,
+            requested: Arc::new(Notify::new()),
+            holds: HashMap::new(),
+            served: Vec::new(),
+            accepted: Vec::new(),
+            account_unreachable: false,
+            meta_offer: Value::Bool(true),
+            me_reads: 0,
+            me_refusal: None,
+            me_lost: false,
+            me_hold: None,
+        }
+    }
+}
+
+/// Marks a response the fake never writes: the connection is closed instead.
+#[derive(Debug, Clone, Copy)]
+struct DropConnection;
 
 /// Synthetic avatar responses; tests control a held body without real assets.
 pub(crate) struct FakeAvatar {
@@ -135,6 +295,11 @@ impl FakeNano {
             execution_host_registration_observer: None,
             execution_host_registration_gate: None,
             execution_host_revocations: Vec::new(),
+            forward: None,
+            forwarded: Vec::new(),
+            access_override: None,
+            me: None,
+            cloud: None,
         }));
         let (tx, mut rx) = oneshot::channel::<()>();
         let served = state.clone();
@@ -151,7 +316,14 @@ impl FakeNano {
                             let service = service_fn(move |request| {
                                 let state = state.clone();
                                 let origin = origin.clone();
-                                async move { Ok::<_, Infallible>(route(&state, &origin, request).await) }
+                                async move {
+                                    let response = route(&state, &origin, request).await;
+                                    if response.extensions().get::<DropConnection>().is_some() {
+                                        // hyper closes the connection without an answer.
+                                        return Err(std::io::Error::other("synthetic lost response"));
+                                    }
+                                    Ok(response)
+                                }
                             });
                             let _ = http1::Builder::new()
                                 .serve_connection(TokioIo::new(stream), service)
@@ -255,6 +427,47 @@ pub(crate) fn test_client() -> reqwest::Client {
         .expect("client")
 }
 
+/// One request sent on to `origin` with the headers a Nano server reads, its
+/// answer streamed back chunk by chunk as it arrives. A request the other
+/// server never answers drops the connection; a body that fails midway ends
+/// where it failed.
+async fn forward_to(
+    origin: &str,
+    method: Method,
+    uri: &str,
+    headers: [(&'static str, String); 6],
+    body: Bytes,
+) -> Response<Body> {
+    use futures_util::StreamExt as _;
+
+    let mut request = test_client().request(method, format!("{origin}{uri}"));
+    for (name, value) in headers {
+        if !value.is_empty() {
+            request = request.header(name, value);
+        }
+    }
+    let Ok(upstream) = request.body(body).send().await else {
+        let mut response = Response::new(full(Bytes::new()));
+        response.extensions_mut().insert(DropConnection);
+        return response;
+    };
+    let status = upstream.status();
+    let content_type = upstream.headers().get(http::header::CONTENT_TYPE).cloned();
+    let stream = upstream
+        .bytes_stream()
+        .take_while(|chunk| std::future::ready(chunk.is_ok()))
+        .filter_map(|chunk| std::future::ready(chunk.ok()))
+        .map(|chunk| Ok::<_, Infallible>(Frame::data(chunk)));
+    let mut response = Response::new(StreamBody::new(stream).boxed_unsync());
+    *response.status_mut() = status;
+    if let Some(content_type) = content_type {
+        response
+            .headers_mut()
+            .insert(http::header::CONTENT_TYPE, content_type);
+    }
+    response
+}
+
 fn full(bytes: impl Into<Bytes>) -> Body {
     Full::new(bytes.into()).boxed_unsync()
 }
@@ -340,7 +553,12 @@ async fn route(
     let authorization = header(&request, "authorization");
     let device = header(&request, "x-nano-device");
     let session = header(&request, "x-nano-session");
-    lock().clients.push(header(&request, "x-nano-client"));
+    let accept = header(&request, "accept");
+    let profile = header(&request, "x-nano-cloud-profile");
+    let target = header(&request, "x-nano-cloud-target");
+    let content_type = header(&request, "content-type");
+    let client = header(&request, "x-nano-client");
+    lock().clients.push(client.clone());
     let body = request
         .into_body()
         .collect()
@@ -348,8 +566,97 @@ async fn route(
         .map(|c| c.to_bytes())
         .unwrap_or_default();
     let authorized = || authorization == format!("Bearer {}", lock().current_access);
+    let cloud = || lock().cloud.is_some();
+
+    let forward = lock().forward.clone();
+    let me = path == "/api/desktop/v1/me";
+    if let Some(forward) = forward
+        && (path.contains("/cloud/") || (forward.me && me))
+    {
+        lock().forwarded.push((method.clone(), path.clone()));
+        let headers = [
+            ("authorization", authorization.clone()),
+            ("accept", accept.clone()),
+            ("x-nano-cloud-profile", profile.clone()),
+            ("x-nano-cloud-target", target.clone()),
+            ("x-nano-client", client),
+            ("content-type", content_type),
+        ];
+        let response = forward_to(&forward.origin, method, &uri, headers, body).await;
+        // The other server decides whether the token still holds; the
+        // document it would describe is this fake's.
+        if me && response.status().is_success() {
+            return json_response(
+                200,
+                &lock().me.clone().unwrap_or_else(|| server_fixture("me")),
+            );
+        }
+        return response;
+    }
 
     match (method, path.as_str()) {
+        (Method::GET, "/api/desktop/v1/meta") if cloud() => {
+            let mut meta = server_fixture("meta");
+            for key in ["billing", "devices", "signup", "cloud"] {
+                meta["links"][key] = Value::from(format!("{origin}/{key}"));
+            }
+            if let Some(cloud) = lock().cloud.as_mut() {
+                cloud.meta_reads += 1;
+                meta["capabilities"]["cloudConversations"] = cloud.meta_offer.clone();
+            }
+            json_response(200, &meta)
+        }
+        (method, path) if path.contains("/cloud/") && cloud() => {
+            let call = CloudCall {
+                method,
+                uri,
+                authorization,
+                accept,
+                profile,
+                target,
+                body,
+            };
+            if let Some(hold) = cloud_arrival(state, path, &call) {
+                hold.arrived.notify_one();
+                hold.release.notified().await;
+            }
+            cloud_route(state, path, call)
+        }
+        (Method::GET, "/api/desktop/v1/me") if cloud() => {
+            let (hold, refusal, lost, unreachable) = {
+                let mut s = lock();
+                let Some(cloud) = s.cloud.as_mut() else {
+                    return error(404, "not_found");
+                };
+                cloud.me_reads += 1;
+                (
+                    cloud.me_hold.take(),
+                    cloud.me_refusal,
+                    cloud.me_lost,
+                    cloud.account_unreachable,
+                )
+            };
+            if let Some(hold) = hold {
+                hold.arrived.notify_one();
+                hold.release.notified().await;
+            }
+            if lost {
+                let mut response = Response::new(full(Bytes::new()));
+                response.extensions_mut().insert(DropConnection);
+                response
+            } else if let Some((status, code)) = refusal {
+                error(status, code)
+            } else if unreachable {
+                error(503, "upstream_unavailable")
+            } else if authorized() {
+                json_response(
+                    200,
+                    &lock().me.clone().unwrap_or_else(|| server_fixture("me")),
+                )
+            } else {
+                error(401, "unauthorized")
+            }
+        }
         (Method::GET, "/.well-known/oauth-authorization-server") => {
             let mut metadata = server_fixture("oauthMetadata");
             for key in [
@@ -473,7 +780,10 @@ async fn route(
                 return json_response(400, &json!({ "error": "invalid_grant" }));
             }
             s.counter += 1;
-            s.current_access = format!("access-{}", s.counter);
+            s.current_access = s
+                .access_override
+                .clone()
+                .unwrap_or_else(|| format!("access-{}", s.counter));
             s.valid_refresh = format!("refresh-{}", s.counter);
             json_response(
                 200,
@@ -495,7 +805,7 @@ async fn route(
             json_response(200, &json!({}))
         }
         (Method::GET, "/api/desktop/v1/me") if authorized() => {
-            let mut me = server_fixture("me");
+            let mut me = lock().me.clone().unwrap_or_else(|| server_fixture("me"));
             if let Some(device) = lock().execution_host_device {
                 me["device"]["id"] = Value::from(device);
             }
@@ -585,5 +895,188 @@ async fn route(
             }
         }
         _ => error(401, "unauthorized"),
+    }
+}
+
+/// An event-stream answer whose body the test feeds through `receiver`.
+fn cloud_event_stream(
+    receiver: mpsc::UnboundedReceiver<Bytes>,
+    length: Option<u64>,
+) -> Response<Body> {
+    let stream = futures_util::stream::unfold(receiver, |mut receiver| async move {
+        receiver
+            .recv()
+            .await
+            .map(|chunk| (Ok::<_, Infallible>(Frame::data(chunk)), receiver))
+    });
+    let mut response = Response::new(StreamBody::new(stream).boxed_unsync());
+    response.headers_mut().insert(
+        http::header::CONTENT_TYPE,
+        http::HeaderValue::from_static("text/event-stream"),
+    );
+    if let Some(length) = length {
+        response.headers_mut().insert(
+            http::header::CONTENT_LENGTH,
+            http::HeaderValue::from(length),
+        );
+    }
+    response
+}
+
+/// The route under `.../cloud/` of a facade path.
+fn cloud_subroute(path: &str) -> &str {
+    path.split_once("/cloud/")
+        .map(|(_, route)| route)
+        .unwrap_or_default()
+}
+
+/// The key of a facade route, for holds and the served log.
+pub(crate) fn cloud_key(method: &Method, route: &str) -> &'static str {
+    let turn_route = |suffix: &str| route.starts_with("chat/turns/") && route.ends_with(suffix);
+    match (method, route) {
+        (&Method::GET, "context") => "context",
+        (&Method::GET, "business/cases") => "cases",
+        (&Method::GET, route) if route.starts_with("business/cases/") => "case",
+        (&Method::POST, "launch") => "launch",
+        (&Method::GET, "sessions") => "sessions",
+        (&Method::GET, route) if route.starts_with("sessions/") && route.ends_with("/messages") => {
+            "messages"
+        }
+        (&Method::POST, "chat/stream") => "send",
+        (&Method::GET, "chat/turns") => "turns",
+        (&Method::GET, _) if turn_route("/events") => "events",
+        (&Method::POST, _) if turn_route("/stop") => "stop",
+        (&Method::POST, _) if turn_route("/approval") => "approval",
+        _ => "other",
+    }
+}
+
+/// Records a facade request when it arrives and takes the hold of its route.
+fn cloud_arrival(state: &Mutex<FakeState>, path: &str, call: &CloudCall) -> Option<CloudHold> {
+    let mut s = state.lock().unwrap_or_else(PoisonError::into_inner);
+    let cloud = s.cloud.as_mut()?;
+    let key = cloud_key(&call.method, cloud_subroute(path));
+    cloud.calls.push(call.clone());
+    cloud.requested.notify_one();
+    cloud.holds.remove(key)
+}
+
+/// An answer with this status, content type and body.
+fn raw_response(status: u16, content_type: &'static str, body: Bytes) -> Response<Body> {
+    let mut response = Response::new(full(body));
+    *response.status_mut() = StatusCode::from_u16(status).expect("status");
+    response.headers_mut().insert(
+        http::header::CONTENT_TYPE,
+        http::HeaderValue::from_static(content_type),
+    );
+    response
+}
+
+/// The `clientMessageId` of a send body (empty when missing).
+fn client_message_id(body: &[u8]) -> String {
+    serde_json::from_slice::<Value>(body)
+        .ok()
+        .and_then(|body| body["clientMessageId"].as_str().map(str::to_owned))
+        .unwrap_or_default()
+}
+
+/// The fake cloud facade under `/api/desktop/v1/workspaces/{workspaceId}/cloud/`.
+fn cloud_route(state: &Mutex<FakeState>, path: &str, call: CloudCall) -> Response<Body> {
+    let mut s = state.lock().unwrap_or_else(PoisonError::into_inner);
+    let current = format!("Bearer {}", s.current_access);
+    let Some(cloud) = s.cloud.as_mut() else {
+        return error(404, "not_found");
+    };
+    let workspace = path.split('/').nth(5).unwrap_or_default().to_owned();
+    let route = cloud_subroute(path);
+    let method = call.method.clone();
+    let key = cloud_key(&method, route);
+    if let Some(code) = cloud.refuse_auth {
+        return error(401, code);
+    }
+    if call.authorization != current {
+        return error(401, "token_expired");
+    }
+    if key != "context" {
+        // The owner is resolved and compared with the profile the client
+        // expects before anything is read or changed.
+        let profile = cloud.context["profileId"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        if !crate::cloud::is_profile_id(&call.profile) {
+            return error(400, "invalid_request");
+        }
+        if call.profile != profile {
+            return error(409, "profile_changed");
+        }
+        cloud.served.push((profile, key));
+    }
+    let fixed = |cloud: &FakeCloud, key: &str| {
+        cloud
+            .answers
+            .get(key)
+            .map(|(status, body)| json_response(*status, body))
+    };
+    let stream = |stream: CloudStream| match stream {
+        CloudStream::Body(receiver) => cloud_event_stream(receiver, None),
+        CloudStream::Truncated(length, receiver) => cloud_event_stream(receiver, Some(length)),
+        CloudStream::Refuse(status, body) => json_response(status, &body),
+        CloudStream::Json(value) => json_response(200, &value),
+        CloudStream::Raw {
+            status,
+            content_type,
+            body,
+            ..
+        } => raw_response(status, content_type, body),
+        CloudStream::Lost => {
+            let mut response = Response::new(full(Bytes::new()));
+            response.extensions_mut().insert(DropConnection);
+            response
+        }
+    };
+    let turn_route = |suffix: &str| route.starts_with("chat/turns/") && route.ends_with(suffix);
+    if key == "send" {
+        let next = cloud.streams.pop_front();
+        let accepted = match &next {
+            None | Some(CloudStream::Refuse(..)) => false,
+            Some(CloudStream::Raw { accepted, .. }) => *accepted,
+            Some(_) => true,
+        };
+        let id = client_message_id(&call.body);
+        if accepted && !cloud.accepted.contains(&id) {
+            cloud.accepted.push(id);
+        }
+        return next.map_or_else(|| error(500, "internal"), stream);
+    }
+    match (&method, route) {
+        _ if matches!(key, "cases" | "case" | "launch") => {
+            fixed(cloud, key).unwrap_or_else(|| error(404, "case_not_found"))
+        }
+        (&Method::GET, "context") => fixed(cloud, "context").unwrap_or_else(|| {
+            let mut context = cloud.context.clone();
+            context["workspaceId"] = Value::from(workspace);
+            json_response(200, &context)
+        }),
+        (&Method::GET, "sessions") => {
+            fixed(cloud, "sessions").unwrap_or_else(|| json_response(200, &json!([])))
+        }
+        (&Method::GET, route) if route.starts_with("sessions/") && route.ends_with("/messages") => {
+            fixed(cloud, "messages").unwrap_or_else(|| error(404, "session_not_found"))
+        }
+        (&Method::GET, "chat/turns") => {
+            fixed(cloud, "turns").unwrap_or_else(|| json_response(200, &json!([])))
+        }
+        (&Method::GET, _) if turn_route("/events") => cloud
+            .streams
+            .pop_front()
+            .map_or_else(|| error(404, "turn_not_found"), stream),
+        (&Method::POST, _) if turn_route("/stop") => {
+            fixed(cloud, "stop").unwrap_or_else(|| error(404, "turn_not_found"))
+        }
+        (&Method::POST, _) if turn_route("/approval") => {
+            fixed(cloud, "approval").unwrap_or_else(|| error(404, "turn_not_found"))
+        }
+        _ => error(404, "not_found"),
     }
 }
