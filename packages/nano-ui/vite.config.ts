@@ -55,6 +55,7 @@ function sharedSurface(): Plugin {
       if (!artifacts.some(item => item.path === 'system-file-v5.schema.json')) artifacts.push({ path: 'system-file-v5.schema.json', sha256: sha256(schema) });
       this.emitFile({ type: 'asset', fileName: 'manifest.json', source: JSON.stringify({
         manifestVersion: 1, package: '@piui/nano-ui', packageVersion: '0.1.0', contractVersion: 1,
+        transport: 'owner-callbacks', exports: ['mountGraphEditor'], portableSchemaVersion: 5,
         entry: 'nano-graph.js', stylesheet: 'nano-graph.css', sourceEncoding: 'utf8-lf', sourceTreeSha256: sha256(JSON.stringify(sourceFiles)),
         sourceFiles, artifacts: artifacts.sort((a, b) => a.path.localeCompare(b.path)),
       }, null, 2) + '\n' });

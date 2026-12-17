@@ -6,6 +6,10 @@
   "description": "Shared Nano presentation bundles for authenticated web hosts",
   "scripts": {
     "build": "vite build",
+    "build:surfaces": "node surfaces.mjs",
+    "check:surfaces": "node surfaces.mjs --check",
+    "test:surfaces": "node --test surfaces.test.mjs",
+    "build:conversation": "vite build --config vite.conversation.config.ts",
     "build:remote": "vite build --config vite.remote.config.ts",
     "check": "svelte-check --tsconfig ./tsconfig.json && svelte-check --tsconfig ./tsconfig.remote.json",
     "test:integration": "pnpm build && playwright test",

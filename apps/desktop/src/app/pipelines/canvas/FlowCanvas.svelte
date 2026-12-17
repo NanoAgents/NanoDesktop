@@ -31,7 +31,6 @@
   const INPUT_ISSUES: ReadonlySet<string> = new Set(
     [RUN_INPUT_ISSUES.count, RUN_INPUT_ISSUES.names, RUN_INPUT_ISSUES.labels, RUN_INPUT_ISSUES.options, RUN_INPUT_ISSUES.defaults],
   );
-  import { remoteMode } from '../../nano/remoteMode';
   import FlowBridge, { type FlowApi } from './FlowBridge.svelte';
   import { connectionLabel } from './connectionLabel';
   import { outputConnections } from './outputConnections';
@@ -40,11 +39,13 @@
 
   interface Props {
     editor: GraphCanvasController;
+    /** Only the paired shell needs the restricted controls and phone viewport. */
+    remoteMode: boolean;
     /** Called when the user double-clicks empty canvas (flow coordinates). */
     onAddRequest: (position: { x: number; y: number }) => void;
     onready: (api: FlowApi) => void;
   }
-  let { editor, onAddRequest, onready }: Props = $props();
+  let { editor, remoteMode, onAddRequest, onready }: Props = $props();
 
   type FlowNode = AgentFlowNode | RouterFlowNode | StartFlowNode | OutputFlowNode;
   const nodeTypes = { agent: AgentNodeCard, router: RouterNodeCard, start: StartNodeCard, end: OutputNodeCard };

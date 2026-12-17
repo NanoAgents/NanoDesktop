@@ -205,7 +205,7 @@
     </div>
 
     <div class="workspace">
-      <div class="canvas-area"><FlowCanvas {editor} onAddRequest={addAgent} onready={(api) => { flow = api; }} /></div>
+      <div class="canvas-area"><FlowCanvas {editor} remoteMode={false} onAddRequest={addAgent} onready={(api) => { flow = api; }} /></div>
       <aside aria-label={$t('Step details')}>
         {#if editor.selected}
           {@const selected = editor.selected}

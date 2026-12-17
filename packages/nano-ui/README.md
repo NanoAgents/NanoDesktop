@@ -1,4 +1,27 @@
-# Shared Nano graph surface
+# Shared Nano web surfaces
+
+## Release one compatible set
+
+Use `pnpm --filter @piui/nano-ui build:surfaces` from a clean PIUI commit
+with the frozen workspace dependencies. It builds the transcript and composer,
+the paired remote, and the graph editor into their normal directories. It checks
+the UTF-8/LF fingerprints against tracked sources, compares every shared input and
+checks the exact artifact bytes before recording the same `sourceCommit` and
+`surfaceSetSha256` in all three manifests. `pnpm --filter @piui/nano-ui check:surfaces`
+repeats the verification without rebuilding. Single-entry builds are for development.
+
+Import `dist-conversation`, `dist-remote` and `dist` with the server's existing
+`import-nano-conversation.mjs`, `import-nano-remote.mjs` and `import-nano-graph.mjs`
+respectively. Verify each import with `--check` and compare both release fields
+before promotion. Roll back the set together. Release identity grants no commands.
+Only the remote uses a network transport. Its manifest lists protocol support,
+while a specific session is still limited to what the paired device advertises.
+
+The graph editor owns the version 1 draft interface and portable schema v5.
+It never speaks to the execution kernel. The server keeps its existing protocol 1
+kernel and admission checks. A release of this editor does not enable protocol 2.
+
+## Graph editor
 
 Build with `pnpm --filter @piui/nano-ui build` from this repository. The output
 is a versioned browser ES module, stylesheet, the exact portable v5 schema and
