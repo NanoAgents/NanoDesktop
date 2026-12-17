@@ -91,6 +91,7 @@ export interface GraphExecutionStateV1 {
   readonly descendants: readonly GraphCloudRunV1[];
   /** Only explicitly requested, accessible results of current descendant tasks. */
   readonly results: readonly GraphCloudResultV1[];
+  /** A host mutation owns the controls. Pending reads must leave stop available. */
   readonly busy: boolean;
   readonly pending: boolean;
   readonly disconnected: boolean;
@@ -120,7 +121,8 @@ export interface GraphExecutionOptionsV1 {
 }
 
 export interface GraphExecutionHandleV1 {
-  update(state: GraphExecutionStateV1 | null): void;
+  /** False on a detached or disposed panel, or after clearing a rejected snapshot. Keep host controls available on rejection. */
+  update(state: GraphExecutionStateV1 | null): boolean;
   setAppearance(value: 'light' | 'dark' | 'system'): void;
   dispose(): Promise<void>;
 }

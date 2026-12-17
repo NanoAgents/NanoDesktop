@@ -12,12 +12,15 @@
 
   let { current, onAction }: Props = $props();
   const t = useTranslation();
-  let sending = $state(false);
+  let reading = $state.raw<GraphExecutionActionV1>();
+  let cancelling = $state(false);
   let failed = $state(false);
   let confirm = $state.raw<ExecutionProjection['stop']>();
   let scope = '';
   let generation = 0;
-  let disabled = $derived(sending || !$current || $current.disabled);
+  let latest = 0;
+  const stopDisabled = $derived(cancelling || !$current || $current.disabled);
+  const readDisabled = $derived(!!reading || stopDisabled || !!confirm);
   let capabilities = $derived($current?.capabilities);
   let root = $derived($current?.rows[0]?.run);
   let check = $derived($current?.checked);
@@ -27,7 +30,8 @@
       scope = key;
       generation++;
       failed = false;
-      sending = false;
+      reading = undefined;
+      cancelling = false;
       confirm = undefined;
     }
     const stop = $current?.stop;
@@ -41,16 +45,29 @@
 
   async function request(action: GraphExecutionActionV1 | undefined) {
     const view = $current;
-    if (!action || !view || disabled) return;
-    if (action.type === 'cancel' && (view.stop !== action || action.rootId !== confirm?.rootId
-      || action.expectedRevision !== confirm.expectedRevision)) return;
+    if (!action || !view) return;
+    const cancel = action.type === 'cancel';
+    if (cancel) {
+      if (stopDisabled || view.stop !== action || action.rootId !== confirm?.rootId
+        || action.expectedRevision !== confirm.expectedRevision) return;
+      cancelling = true;
+      confirm = undefined;
+    } else {
+      if (readDisabled) return;
+      reading = action;
+    }
     const started = generation;
-    confirm = undefined;
+    const ticket = ++latest;
     failed = false;
-    sending = true;
     try { await onAction(action); }
-    catch { if (started === generation) failed = true; }
-    finally { if (started === generation) sending = false; }
+    // A late read error must never look like a failed stop, even if the stop finished first.
+    catch { if (started === generation && latest === ticket) failed = true; }
+    finally {
+      if (started === generation) {
+        if (cancel) cancelling = false;
+        else reading = undefined;
+      }
+    }
   }
 </script>
 
@@ -59,13 +76,14 @@
 {/snippet}
 
 {#if $current}
-  <section aria-label={$t('Cloud execution')} aria-busy={sending}>
+  <section aria-label={$t('Cloud execution')} aria-busy={cancelling}>
     {#if $current.disconnected}
       <p role="status">{$t('Connection lost. Refresh the run after reconnecting.')}</p>
     {/if}
     {#if capabilities?.kind === 'available' && capabilities.kernelProtocol === 2}
       <div class="line">
-        <Button size="sm" disabled={disabled || !$current.check} onclick={() => request($current?.check)}>{$t('Check in cloud')}</Button>
+        <Button size="sm" aria-busy={reading?.type === 'preflight'}
+          disabled={readDisabled || !$current.check} onclick={() => request($current?.check)}>{$t('Check in cloud')}</Button>
         <span class="hint">{$current.check
           ? $t('Checks saved version {0} without starting it.', [$current.revision])
           : $t('Save the draft before checking it.')}</span>
@@ -120,7 +138,7 @@
         {#if root.cancelRequested && (root.status === 'running' || root.status === 'uncertain')}
           <span role="status">{$t('Stop requested. Waiting for confirmation.')}</span>
         {:else if $current.stop && !confirm}
-          <Button size="sm" disabled={disabled} onclick={() => { confirm = $current?.stop; }}>{$t('Stop run')}</Button>
+          <Button size="sm" disabled={stopDisabled} onclick={() => { if (!stopDisabled) confirm = $current?.stop; }}>{$t('Stop run')}</Button>
         {/if}
       </div>
       {#if root.pauseCode}<p>{@render reason(root.pauseCode)}</p>{/if}
@@ -129,7 +147,7 @@
           <p>{$t('Stop this run and its nested runs? Completed steps will remain in history.')}</p>
           <div class="line">
             <Button size="sm" onclick={() => { confirm = undefined; }}>{$t('Keep running')}</Button>
-            <Button size="sm" disabled={disabled} variant="danger" onclick={() => request($current?.stop)}>{$t('Confirm stop')}</Button>
+            <Button size="sm" disabled={stopDisabled} variant="danger" onclick={() => request($current?.stop)}>{$t('Confirm stop')}</Button>
           </div>
         </div>
       {/if}
@@ -150,12 +168,16 @@
                   <bdi>{step.task.name || step.task.stepId}</bdi>
                   <span class="hint">{$t(executionStatus[step.task.status])}</span>
                   {#if step.child}
-                    <Button size="sm" disabled={disabled} onclick={() => request(step.child)}>
+                    <Button size="sm" disabled={readDisabled} onclick={() => request(step.child)}
+                      aria-busy={reading?.type === 'child' && reading.runId === row.run.id && reading.stepId === step.task.stepId}>
                       {$t(step.loaded ? 'Refresh nested run' : 'View nested run')}
                     </Button>
                   {/if}
                   {#if step.read}
-                    <Button size="sm" disabled={disabled} onclick={() => request(step.read)}>{$t('View result')}</Button>
+                    <Button size="sm" disabled={readDisabled} onclick={() => request(step.read)}
+                      aria-busy={reading?.type === 'result' && reading.runId === row.run.id && reading.stepId === step.task.stepId}>
+                      {$t('View result')}
+                    </Button>
                   {/if}
                 </div>
                 {#if step.task.failureCode}<p>{@render reason(step.task.failureCode)}</p>{/if}

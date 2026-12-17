@@ -9,6 +9,7 @@ declare global {
     execution: GraphExecutionHandleV1;
     requests: GraphExecutionActionV1[];
     rejectAction?: () => void;
+    resolveAction?: () => void;
     delay: boolean;
   }
 }
@@ -45,7 +46,8 @@ async function open(page: Page, language: 'ru' | 'en') {
       contractVersion: 1, language, state, appearance: 'dark',
       onAction(action) {
         window.requests.push(action);
-        if (window.delay) return new Promise<void>((_resolve, reject) => {
+        if (window.delay) return new Promise<void>((resolve, reject) => {
+          window.resolveAction = resolve;
           window.rejectAction = () => reject(new Error('do not show this to the user'));
         });
       },
@@ -177,4 +179,77 @@ test('an uncertain host response is visible only in the initiating scope', async
   await page.evaluate(() => window.rejectAction!());
   await expect(check).toBeEnabled();
   await expect(panel.getByRole('alert')).toHaveCount(0);
+});
+
+for (const [type, label] of [
+  ['preflight', 'Check in cloud'], ['child', 'View nested run'], ['result', 'View result'],
+] as const) {
+  test('a delayed ' + type + ' read leaves the confirmed root stop available', async ({ page }) => {
+    await open(page, 'en');
+    const state = type === 'result' ? { ...initial, descendants: [child] } : initial;
+    expect(await update(page, state)).toBe(true);
+    await page.evaluate(() => { window.delay = true; });
+    const panel = page.getByRole('region', { name: 'Cloud execution' });
+    const read = panel.getByRole('button', { name: label });
+    const stop = panel.getByRole('button', { name: 'Stop run' });
+    const confirm = panel.getByRole('button', { name: 'Confirm stop' });
+    await read.press('Enter');
+    const rejectRead = await page.evaluateHandle(() => window.rejectAction!);
+    await expect(read).toBeDisabled();
+    await expect(read).toHaveAttribute('aria-busy', 'true');
+    await expect(panel).toHaveAttribute('aria-busy', 'false');
+    await expect(stop).toBeEnabled();
+    await update(page, { ...state, busy: true });
+    await expect(stop).toBeDisabled();
+    await update(page, state);
+    await stop.press('Enter');
+    await update(page, state);
+    await confirm.press('Enter');
+    await expect(stop).toBeDisabled();
+    await rejectRead.evaluate(reject => reject());
+    await expect(stop).toBeDisabled();
+    await expect(panel.getByRole('alert')).toHaveCount(0);
+    await update(page, { ...state, pending: true });
+    await page.evaluate(() => window.resolveAction!());
+    await expect(stop).toBeDisabled();
+    expect(await requests(page)).toEqual([
+      expect.objectContaining({ type }), { protocol: 1, type: 'cancel', rootId: id, expectedRevision: 2 },
+    ]);
+  });
+}
+
+test('the host can keep its stop control when a snapshot is rejected', async ({ page }) => {
+  await open(page, 'en');
+  const panel = page.getByRole('region', { name: 'Cloud execution' });
+  expect(await update(page, initial)).toBe(true);
+  await expect(panel).toBeVisible();
+  expect(await update(page, { ...initial, root: { ...root, draftId: childId } })).toBe(false);
+  await expect(panel).toHaveCount(0);
+  expect(await update(page, null)).toBe(true);
+  expect(await update(page, initial)).toBe(true);
+  await expect(panel.getByRole('button', { name: 'Stop run' })).toBeEnabled();
+  expect(await page.evaluate(() => {
+    const target = document.querySelector('#second')!;
+    const detached = target.firstElementChild!;
+    detached.remove();
+    const accepted = window.execution.update(null);
+    target.append(detached);
+    return accepted;
+  })).toBe(false);
+  await expect(panel).toHaveCount(0);
+  expect(await update(page, initial)).toBe(true);
+  expect(await page.evaluate(state => {
+    const target = document.querySelector('#second')!;
+    const read = Array.from(target.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Check in cloud');
+    if (!read || read.disabled) throw new Error('No active preflight button.');
+    target.remove();
+    read.click();
+    const accepted = window.execution.update(state);
+    document.body.append(target);
+    return accepted;
+  }, initial)).toBe(false);
+  await expect(panel).toHaveCount(0);
+  await page.evaluate(() => window.execution.dispose());
+  expect(await update(page, initial)).toBe(false);
+  expect(await requests(page)).toHaveLength(0);
 });

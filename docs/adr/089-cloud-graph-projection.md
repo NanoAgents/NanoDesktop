@@ -34,7 +34,11 @@ The owner sends snapshots to the panel and accepts four kinds of request.
 
 An unavailable route for a new start leaves a previously admitted run visible.
 The owner verifies user, workspace, profile, relation to the selected root and
-expected revisions again, prevents overlapping requests, and drops late replies.
+expected revisions again, prevents overlapping mutations, and drops late replies.
+An unfinished check or read leaves confirmation and stop available on the
+current root. Only mutations set `busy`. Each panel update returns whether
+the supplied snapshot was accepted. An invalid snapshot clears the panel and
+leaves the host's own stop control available.
 Clear and dispose the panel before changing identity. The port has no storage,
 network access, native bridge or authorization logic.
 

@@ -120,6 +120,11 @@ for the saved draft and revision still selected. Publish the top-level run,
 accessible descendants and explicitly requested results. Keep the root's own
 step results, approvals and pending command receipts in the owner. Treat a
 callback as a request to check the active identity and revisions again.
+Set `busy` during mutations only. An outstanding check, child or result read
+can overlap one confirmed stop of the active root. An accepted update or
+intentional `update(null)` returns true. Keep the host's stop control on
+false. Older builds return undefined, so verify that the panel actually
+rendered before hiding a fallback control.
 On revocation or a scope switch discard responses, clear and dispose the mount.
 Protocol 1 preserves draft editing and the existing controls without cloud
 preflight or an inferred upgrade. See ADR-089 for how the host handles stop.
