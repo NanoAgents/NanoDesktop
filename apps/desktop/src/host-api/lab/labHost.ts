@@ -7,6 +7,7 @@ import { acpHandlers } from './acpFake';
 import { appUpdateHandlers, updateScenarioFromSearch, type LabUpdateScenario } from './appUpdateFake';
 import { classicHandlers } from './classicFake';
 import { createLabNanoAccount, nanoScenarioFromSearch, type LabNanoScenario } from './nanoAccountFake';
+import { caseScenario } from './nanoCaseActionsFake';
 import { createLabNanoBusiness } from './nanoBusinessFake';
 import { createLabNanoExecution } from './nanoExecutionFake';
 import { createLabNanoWebDialog, webContextScenarioFromSearch, webDialogScenarioFromSearch, type LabWebContextScenario, type LabWebDialogScenario } from './nanoWebDialogFake';
@@ -253,7 +254,7 @@ export function createLabHost(options: LabHostOptions = {}): LabHost {
     {
       rich: cloudRich,
       ...(schedules === 'runtime' || schedules === 'graphs' ? { schedules } : {}),
-      ...(cloudCases === 'ready' || cloudCases === 'missing' || cloudCases === 'conflict' || cloudCases === 'revoked'
+      ...(caseScenario(cloudCases) || cloudCases === 'ready' || cloudCases === 'missing' || cloudCases === 'conflict' || cloudCases === 'revoked'
         ? { cases: cloudCases } : {}),
     },
   );

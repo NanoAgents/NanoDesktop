@@ -32,6 +32,7 @@ import { NANO_CLOUD_CONTEXT_COMMAND_V2, type CloudLocationContextV2 } from '../.
 import type { LabEventBus } from './labBus';
 import { DAY, HOUR, MINUTE, seededIso, type LabClock } from './labClock';
 import { LabDecodeFailure } from './labErrors';
+import { caseLab, caseScenario, type CaseScenario } from './nanoCaseActionsFake';
 import type { LabArgs, LabHandlers } from './labHandlers';
 import { decodeArgument, enumOf, object, option, string, u32, u64, type Schema } from './labSchema';
 import type { LabNanoAccount } from './nanoAccountFake';
@@ -174,7 +175,7 @@ export interface LabNanoCloudOptions {
   /** The context declares `conversations` 2 (default); `false`: a location without the rich family. */
   readonly rich?: boolean;
   /** Explicit fixture only. Ordinary Lab data does not declare a business grant. */
-  readonly cases?: 'ready' | 'missing' | 'conflict' | 'revoked';
+  readonly cases?: CaseScenario | 'ready' | 'missing' | 'conflict' | 'revoked';
   /** Explicit legacy and revision-bound schedule fixtures. */
   readonly schedules?: 'runtime' | 'graphs';
 }
@@ -322,6 +323,7 @@ export function createLabNanoCloud(
       { id: 'conversations', version: 1 },
       ...(cloudOptions.rich === false ? [] : [{ id: 'conversations', version: 2 } as const]),
       ...(cloudOptions.cases ? [{ id: 'business', version: 1 } as const] : []),
+      ...(caseScenario(cloudOptions.cases) ? [{ id: 'business', version: 2 } as const] : []),
       ...(cloudOptions.schedules ? [{ id: 'automation', version: 1 } as const] : []),
       ...(cloudOptions.schedules === 'graphs' ? [{ id: 'automation', version: 2 } as const] : []),
     ] };
@@ -672,6 +674,7 @@ export function createLabNanoCloud(
     intervalMinutes: null, cronExpression: '0 9 * * *', runAt: null, nextRunAt: null, lastRunAt: null,
   }];
   const handlers: LabHandlers = {
+    ...(caseScenario(cloudOptions.cases) ? caseLab(cloudOptions.cases, card, gate, admitFence) : {}),
     [catalog.tasks]: async (args) => {
       await gate(catalog.tasks);
       const { fence } = admit(args, 'catalog');
@@ -712,7 +715,7 @@ export function createLabNanoCloud(
     [B.openTarget]: async (args) => {
       await gate(B.openTarget);
       const { fence, request } = admit<NanoCloudTargetRequestV1>(args, 'target');
-      if (request.kind === 'business' ? cloudOptions.cases !== 'ready' || request.id !== card.id : !NANO_CLOUD_TRANSFER_ID.test(request.id)) {
+      if (request.kind === 'business' ? (cloudOptions.cases !== 'ready' && !caseScenario(cloudOptions.cases)) || request.id !== card.id : !NANO_CLOUD_TRANSFER_ID.test(request.id)) {
         throw refusal('not-found');
       }
       // No browser, credentials or navigation in the Lab.
