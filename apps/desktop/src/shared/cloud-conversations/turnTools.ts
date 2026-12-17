@@ -7,6 +7,7 @@ import type { NanoCloudBranchV1, NanoCloudRichPolicyV1 } from '../../../../../co
 import { cell, failureCode, type PortFailureCode, type Readable } from '../cloud-transfer/transferPort';
 import { trimLikeHost } from './cloudText';
 import type { CloudConversationPort, OutgoingMessageV1, SendResult } from './richPort';
+import { catalogStep } from '../catalog/workCatalog';
 
 // ---- modes -------------------------------------------------------------------------
 
@@ -66,7 +67,7 @@ export function nextMode(modes: readonly ModeOption[], from: NanoModeIdV1 | unde
   if (available.length === 0) return undefined;
   let index = available.findIndex((mode) => mode.id === from);
   if (index < 0) index = available.findIndex((mode) => mode.id === modeTabStop(modes));
-  return available[(index + step + available.length) % available.length]!.id;
+  return catalogStep(available, index, step)?.id;
 }
 
 // ---- steering ----------------------------------------------------------------------

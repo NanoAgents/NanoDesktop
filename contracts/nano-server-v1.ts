@@ -132,6 +132,8 @@ export interface NanoDeviceV1 {
 export type NanoWorkspaceRoleV1 = 'owner' | 'admin' | 'member';
 
 export interface NanoWorkspaceV1 {
+  /** Native context imports require this profile from /me. */
+  readonly profileId?: string;
   readonly id: string;
   readonly name: string;
   readonly role: NanoWorkspaceRoleV1;

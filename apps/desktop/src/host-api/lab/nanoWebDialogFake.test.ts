@@ -132,6 +132,9 @@ describe('UI Lab incoming Web context', () => {
     const before = snapshotOfHost(host);
     const offers = await host.invoke<readonly NanoWebDialogOfferV1[]>(OFFERS);
     expect(offers.map((offer) => offer.transferId)).toEqual([LAB_WEB_CONTEXT_IDS.newer, LAB_WEB_CONTEXT_IDS.older]);
+    expect(offers[0]).not.toHaveProperty('messageCount');
+    const v2 = await host.invoke<readonly unknown[]>('nano_web_dialog_offers_v2');
+    expect(v2[0]).toEqual({ ...offers[0], messageCount: 4, fileCount: 1 });
     expect(new Set(offers.map((offer) => offer.workspaceId)).size).toBe(1);
     expect(offers.every((offer) => !offer.opened && offer.workspaceName !== '')).toBe(true);
     expect(JSON.stringify(offers)).not.toMatch(/https?:|\/archive|token|D:\//i);

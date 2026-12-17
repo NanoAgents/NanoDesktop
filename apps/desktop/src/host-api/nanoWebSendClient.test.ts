@@ -4,7 +4,7 @@ import {
   NANO_WEB_SEND_ERROR_COPY,
   NanoWebSendOperationError,
   createNanoWebSendClient,
-  decodeNanoWebSend,
+  decodeNanoWebSend, decodeNanoWebPreview,
   nanoWebSendError,
 } from './nanoWebSendClient';
 
@@ -19,7 +19,7 @@ const SENT = { workspaceName: 'Team', imported: 4, skipped: 1, attachments: 1, r
 
 const ALL_ERRORS: readonly NanoWebSendErrorV1[] = [
   'safe-mode', 'sign-in-required', 'busy', 'consent-required', 'invalid', 'not-found', 'workspace-not-allowed',
-  'file-unavailable', 'nothing-to-send', 'too-large', 'offline', 'rate-limited', 'credits-exhausted',
+  'profile-unavailable', 'selection-changed', 'file-unavailable', 'nothing-to-send', 'too-large', 'offline', 'rate-limited', 'credits-exhausted',
   'feature-unavailable', 'attachments-not-supported', 'invalid-archive', 'in-progress', 'conflict', 'unavailable',
 ];
 
@@ -32,6 +32,32 @@ describe('Nano Web send client', () => {
     expect(invoke).toHaveBeenCalledWith(NANO_WEB_SEND_COMMAND, {
       request: { sessionId: REQUEST.sessionId, workspaceId: REQUEST.workspaceId, attachmentIds: [...REQUEST.attachmentIds], consent: true },
     });
+  });
+
+  it('allows only complete visible rows, opaque ids and a scoped receipt lookup', async () => {
+    const ticket = 'c'.repeat(64);
+    const row = { role: 'user', id: 'f'.repeat(64), text: 'Approved note' };
+    const preview = { messages: [row], ticket, previousTransferId: null, pending: null };
+    expect(decodeNanoWebPreview(preview)).toEqual(preview);
+    for (const bad of [
+      { ticket: 'old' }, { previousTransferId: 'https://example.org' },
+      { messages: [{ ...row, role: 'tool' }] }, { messages: [row, row] },
+      { pending: { messages: ['d'.repeat(64)], attachmentIds: [], unavailable: false, canCheck: true } },
+      { pending: { messages: [row.id], attachmentIds: [], unavailable: true, canCheck: false } },
+    ]) expect(decodeNanoWebPreview({ ...preview, ...bad })).toBeUndefined();
+    const invoke = vi.fn().mockResolvedValueOnce(preview).mockResolvedValueOnce(null).mockResolvedValueOnce(SENT);
+    const api = createNanoWebSendClient(invoke);
+    expect(await api.preview(REQUEST)).toEqual(preview);
+    expect(await api.receipt({ ...REQUEST, ticket })).toBeNull();
+    expect(invoke).toHaveBeenLastCalledWith('nano_web_send_receipt_v1', {
+      request: { sessionId: REQUEST.sessionId, workspaceId: REQUEST.workspaceId, ticket },
+    });
+    const selection = { messages: [row.id], ticket, intent: 'copy' as const };
+    await api.send({ ...REQUEST, selection });
+    expect(invoke).toHaveBeenLastCalledWith('nano_web_send_v2', { request: { ...REQUEST, selection } });
+    await expect(api.send({ ...REQUEST, selection: null } as unknown as NanoWebSendRequestV1)).rejects.toMatchObject({ code: 'invalid' });
+    expect(invoke).toHaveBeenCalledTimes(3);
+    expect(decodeNanoWebSend({ ...SENT, transferId: 'hs_1' })).toBeUndefined();
   });
 
   it('never sends a request without the explicit consent, and never invents a workspace', async () => {
@@ -63,10 +89,11 @@ describe('Nano Web send client', () => {
     }
   });
 
-  it('says in every refusal that nothing was changed', () => {
+  it('confirms the unchanged local chat even when a network reply is ambiguous', () => {
     expect(Object.keys(NANO_WEB_SEND_ERROR_COPY).sort()).toEqual([...ALL_ERRORS].sort());
     for (const [code, copy] of Object.entries(NANO_WEB_SEND_ERROR_COPY)) {
-      expect(copy, code).toMatch(/Nothing was changed\.$/);
+      if (['offline', 'in-progress', 'unavailable'].includes(code)) expect(copy, code).toMatch(/local chat is unchanged/);
+      else expect(copy, code).toMatch(/Nothing was changed\.$/);
     }
   });
 

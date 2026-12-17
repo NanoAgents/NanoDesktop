@@ -126,6 +126,7 @@ impl Port for Fake {
 
 fn receipt(imported: u64, replayed: bool) -> ContextImportReceipt {
     ContextImportReceipt {
+        transfer_id: None,
         session_id: "hs_synthetic".into(),
         workspace_id: WORKSPACE.into(),
         imported,

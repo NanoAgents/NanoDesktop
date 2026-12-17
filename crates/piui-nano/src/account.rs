@@ -631,6 +631,7 @@ impl NanoAccount {
                 .workspaces
                 .iter()
                 .map(|workspace| NanoAccountWorkspaceV1 {
+                    profile_id: workspace.profile_id.clone(),
                     id: workspace.id.clone(),
                     name: workspace.name.clone(),
                     role: workspace.role,

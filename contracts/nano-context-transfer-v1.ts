@@ -31,6 +31,8 @@ export const NANO_CONTEXT_TRANSFER_ARCHIVE_TYPE = 'application/zip' as const;
 export type NanoContextTransferIdV1 = `ctr_${string}`;
 
 export interface NanoContextTransferOfferV1 {
+  readonly messageCount?: number;
+  readonly fileCount?: number;
   readonly transferId: NanoContextTransferIdV1;
   /** A client skips an offer of another kind. */
   readonly kind: typeof NANO_CONTEXT_TRANSFER_KIND;

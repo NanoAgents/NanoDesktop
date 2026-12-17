@@ -18,6 +18,9 @@ for (const scenario of ['ready', 'missing', 'conflict', 'revoked']) {
     if (scenario === 'ready' || scenario === 'revoked') {
       await expect(record.getByText('Approve this draft?')).toBeVisible();
       await expect(record.getByText('1.50 RUB', { exact: true })).toBeVisible();
+      await expect(record.locator('[data-nano-case-fact="decision"]')).toContainText('Approve this draft?');
+      await expect(record.locator('[data-nano-case-fact="result"]')).toContainText('1.50 RUB');
+      await expect(record.locator('[data-nano-case-fact="file"]').filter({ hasText: 'Reconciliation.csv' })).toBeVisible();
       await expect(record.getByText('Reconciliation.csv')).toBeVisible();
       await expect(record.getByText('Draft ready for review')).toBeVisible();
       await record.getByRole('button', { name: 'Review in Nano Cloud' }).click();

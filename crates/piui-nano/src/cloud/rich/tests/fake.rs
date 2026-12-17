@@ -172,6 +172,7 @@ pub(crate) fn key(method: &Method, route: &str) -> &'static str {
         (&Method::DELETE, ["chat", "uploads", "sessions", _]) => "cancel",
         (&Method::POST, ["chat", "uploads"]) => "whole",
         (&Method::POST, ["chat", "with-attachments"]) => "send",
+        (&Method::POST, ["catalog", "agents", _, "chat", "with-attachments"]) => "send",
         (&Method::GET, ["files", _]) => "file",
         _ => "other",
     }

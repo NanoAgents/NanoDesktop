@@ -935,6 +935,19 @@ pub(crate) fn cloud_key(method: &Method, route: &str) -> &'static str {
     let turn_route = |suffix: &str| route.starts_with("chat/turns/") && route.ends_with(suffix);
     match (method, route) {
         (&Method::GET, "context") => "context",
+        (&Method::GET, "catalog/agents") => "agents",
+        (&Method::GET, "catalog/tasks") => "tasks",
+        (&Method::GET, "catalog/schedules") => "schedules",
+        (&Method::GET, path)
+            if path.starts_with("catalog/agents/") && path.ends_with("/skills") =>
+        {
+            "skills"
+        }
+        (&Method::POST, path)
+            if path.starts_with("catalog/agents/") && path.ends_with("/chat/stream") =>
+        {
+            "send"
+        }
         (&Method::GET, "business/cases") => "cases",
         (&Method::GET, route) if route.starts_with("business/cases/") => "case",
         (&Method::POST, "launch") => "launch",
@@ -1050,6 +1063,9 @@ fn cloud_route(state: &Mutex<FakeState>, path: &str, call: CloudCall) -> Respons
         return next.map_or_else(|| error(500, "internal"), stream);
     }
     match (&method, route) {
+        _ if matches!(key, "agents" | "skills" | "tasks" | "schedules") => {
+            fixed(cloud, key).unwrap_or_else(|| error(404, "not_found"))
+        }
         _ if matches!(key, "cases" | "case" | "launch") => {
             fixed(cloud, key).unwrap_or_else(|| error(404, "case_not_found"))
         }

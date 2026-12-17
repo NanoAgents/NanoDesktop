@@ -25,6 +25,8 @@ fn id(text: &str) -> TransferId {
 
 fn offer(text: &str, workspace: &str) -> ContextTransferOffer {
     ContextTransferOffer {
+        message_count: None,
+        file_count: None,
         transfer_id: id(text),
         kind: "dialog-continuation".into(),
         schema: SCHEMA.into(),

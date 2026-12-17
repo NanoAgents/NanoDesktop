@@ -42,7 +42,7 @@
 //!    SHA-256 of the exact archive bytes: sending the same snapshot again
 //!    (a lost answer, a retry) repeats the key and the server answers
 //!    `replayed`; a changed chat is a different snapshot and a new dialog.
-//!    Nothing is stored locally;
+//!    A selected copy persists only the hashes, ids and retry key before upload;
 //! 7. the account is re-checked and the archive is streamed by the Rust account
 //!    client; the WebView never receives a token, an address, a path or the
 //!    archive.
@@ -54,6 +54,9 @@
 //! the only others. No size constant is invented here.
 
 mod archive;
+mod selection;
+
+use selection::{Owner, Preview, PreviewRequest, ReceiptRequest, Selection};
 
 use std::fs::{File, OpenOptions};
 use std::future::Future;
@@ -99,6 +102,8 @@ pub enum NanoWebSendError {
     NotFound,
     /// The workspace is not one of the account's workspaces.
     WorkspaceNotAllowed,
+    ProfileUnavailable,
+    SelectionChanged,
     /// An approved file is no longer available or changed while it was read.
     FileUnavailable,
     /// The chat has no complete user or assistant message to send.
@@ -130,12 +135,15 @@ pub struct NanoWebSendRequest {
     /// The person's explicit consent to send this chat and these files to
     /// the workspace. Anything but `true` is refused.
     consent: bool,
+    selection: Option<Selection>,
 }
 
 /// What the interface may show. No path, no Web dialog id, no address.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NanoWebSendV1 {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    transfer_id: Option<piui_nano::context_transfers::TransferId>,
     workspace_name: String,
     /// User and assistant messages Nano Web stored.
     imported: u64,
@@ -155,6 +163,7 @@ pub(crate) trait SendApi: Send + Sync {
         workspace: &'a ImportWorkspaceId,
         key: &'a ImportKey,
         archive: &'a File,
+        profile: Option<&'a str>,
     ) -> Pending<'a, Result<ContextImportReceipt, ContextImportError>>;
 }
 
@@ -166,8 +175,12 @@ impl SendApi for Live {
         workspace: &'a ImportWorkspaceId,
         key: &'a ImportKey,
         archive: &'a File,
+        profile: Option<&'a str>,
     ) -> Pending<'a, Result<ContextImportReceipt, ContextImportError>> {
-        Box::pin(self.0.import_archive(workspace, key, archive))
+        Box::pin(
+            self.0
+                .import_archive_for_profile(workspace, key, archive, profile),
+        )
     }
 }
 
@@ -209,13 +222,123 @@ impl Source for HostSource<'_> {
 /// One send at a time: the read, the spool and the upload are slow.
 static OPERATION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// Returns only complete, user-visible text rows and opaque local choices.
+/// No file read or upload takes place when choosing a destination.
+#[tauri::command]
+pub async fn nano_web_send_preview_v1(
+    nano: State<'_, Arc<NanoHost>>,
+    host: State<'_, HostState>,
+    request: PreviewRequest,
+) -> Result<Preview, NanoWebSendError> {
+    permitted(&nano, &host)?;
+    let _operation = OPERATION.try_lock().map_err(|_| NanoWebSendError::Busy)?;
+    let owner = Owner::current(&nano, &request.session_id, &request.workspace_id)?;
+    let folder = nano.connector_home(FOLDER);
+    let source = read_source(&host, &request.session_id, &[], &folder)
+        .await
+        .map_err(source_error)?;
+    let preview = owner.preview(&folder, &source.blocks)?;
+    permitted(&nano, &host)?;
+    owner.ensure(&nano, &request.session_id, &request.workspace_id)?;
+    Ok(preview)
+}
+
+/// Checks an existing copy without sending messages, staging an attachment,
+/// or letting the renderer choose the saved key.
+#[tauri::command]
+pub async fn nano_web_send_receipt_v1(
+    nano: State<'_, Arc<NanoHost>>,
+    host: State<'_, HostState>,
+    request: ReceiptRequest,
+) -> Result<Option<NanoWebSendV1>, NanoWebSendError> {
+    permitted(&nano, &host)?;
+    let _operation = OPERATION.try_lock().map_err(|_| NanoWebSendError::Busy)?;
+    let owner = Owner::current(&nano, &request.session_id, &request.workspace_id)?;
+    let workspace = ImportWorkspaceId::parse(&request.workspace_id)
+        .map_err(|_| NanoWebSendError::WorkspaceNotAllowed)?;
+    let name = nano
+        .status()
+        .workspaces
+        .into_iter()
+        .find(|item| item.id == workspace.as_str())
+        .ok_or(NanoWebSendError::WorkspaceNotAllowed)?
+        .name;
+    let folder = nano.connector_home(FOLDER);
+    let source = read_source(&host, &request.session_id, &[], &folder)
+        .await
+        .map_err(source_error)?;
+    let (journal, key, attachments) =
+        owner.receipt(&folder, &source.blocks, &request.ticket, &workspace)?;
+    let api = nano
+        .live_account()
+        .map_err(|_| NanoWebSendError::SignInRequired)?
+        .context_transfers(host.safe_mode || nano.safe_mode)
+        .map_err(connect_error)?;
+    owner.ensure(&nano, &request.session_id, &request.workspace_id)?;
+    let receipt = api
+        .recover_import(&workspace, &owner.profile, &key)
+        .await
+        .map_err(upload_error)?;
+    owner.ensure(&nano, &request.session_id, &request.workspace_id)?;
+    let Some(receipt) = receipt else {
+        return Ok(None);
+    };
+    journal.finish(&folder, receipt.transfer_id.as_ref())?;
+    Ok(Some(NanoWebSendV1 {
+        workspace_name: name,
+        transfer_id: receipt.transfer_id,
+        imported: receipt.imported,
+        skipped: receipt.skipped,
+        attachments,
+        replayed: true,
+    }))
+}
+
+/// V1 accepts only the historical, explicit whole-dialog request. Keeping
+/// this a distinct strict DTO prevents a null selection falling through.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct WholeDialog {
+    session_id: String,
+    workspace_id: String,
+    attachment_ids: Vec<String>,
+    consent: bool,
+}
+
+impl From<WholeDialog> for NanoWebSendRequest {
+    fn from(request: WholeDialog) -> Self {
+        Self {
+            session_id: request.session_id,
+            workspace_id: request.workspace_id,
+            attachment_ids: request.attachment_ids,
+            consent: request.consent,
+            selection: None,
+        }
+    }
+}
+
 /// Continues the chat as a new Nano Web dialog in a workspace of the account.
 #[tauri::command]
 pub async fn nano_web_send_v1(
     nano: State<'_, Arc<NanoHost>>,
     host: State<'_, HostState>,
+    request: WholeDialog,
+) -> Result<NanoWebSendV1, NanoWebSendError> {
+    let mut answer = run_send(&nano, &host, &OPERATION, &live_connect, request.into()).await?;
+    answer.transfer_id = None;
+    Ok(answer)
+}
+
+/// V2 never interprets a missing selection as consent to all rows.
+#[tauri::command]
+pub async fn nano_web_send_v2(
+    nano: State<'_, Arc<NanoHost>>,
+    host: State<'_, HostState>,
     request: NanoWebSendRequest,
 ) -> Result<NanoWebSendV1, NanoWebSendError> {
+    if request.selection.is_none() {
+        return Err(NanoWebSendError::Invalid);
+    }
     run_send(&nano, &host, &OPERATION, &live_connect, request).await
 }
 
@@ -254,9 +377,21 @@ pub(crate) async fn run_send(
         .map(|workspace| (workspace.id, workspace.name))
         .collect();
     let folder = nano.connector_home(FOLDER);
-    let allowed = || permitted(nano, host);
+    let owner = request
+        .selection
+        .as_ref()
+        .map(|_| Owner::current(nano, &request.session_id, &request.workspace_id))
+        .transpose()?;
+    let allowed = || {
+        permitted(nano, host)?;
+        if let Some(owner) = &owner {
+            owner.ensure(nano, &request.session_id, &request.workspace_id)?;
+        }
+        Ok(())
+    };
     let source = HostSource(host);
     let flow = Flow {
+        owner: owner.as_ref(),
         source: &source,
         api: api.as_ref(),
         folder: &folder,
@@ -278,6 +413,7 @@ fn connect_error(error: ContextTransferError) -> NanoWebSendError {
 
 /// Everything one send works with.
 pub(crate) struct Flow<'a> {
+    owner: Option<&'a Owner>,
     source: &'a dyn Source,
     api: &'a dyn SendApi,
     /// The spool folder.
@@ -313,11 +449,21 @@ async fn send(
     let staging = spool.path().join(STAGING);
     std::fs::create_dir(&staging).map_err(|_| NanoWebSendError::Unavailable)?;
 
-    let source = flow
+    let mut source = flow
         .source
         .read(&request.session_id, &request.attachment_ids, &staging)
         .await
         .map_err(source_error)?;
+    let plan = match (flow.owner, &request.selection) {
+        (Some(owner), Some(choice)) => Some(owner.select(
+            flow.folder,
+            &mut source.blocks,
+            choice,
+            &request.attachment_ids,
+        )?),
+        (None, None) => None, // Legacy clients approved the whole transcript.
+        _ => return Err(NanoWebSendError::Invalid),
+    };
     let messages = export_messages(&source.blocks, &source.files)?;
     // A dialog of files alone is not a conversation: some turn must have text.
     if messages
@@ -352,17 +498,52 @@ async fn send(
     {
         return Err(NanoWebSendError::Unavailable);
     }
-    let key = ImportKey::for_snapshot(&workspace, &built.sha256)
-        .map_err(|_| NanoWebSendError::Unavailable)?;
-
-    // Sign-out or safe mode may have happened while the archive was built.
+    // Sign-out or a workspace switch can happen during the read or build.
     (flow.gate)()?;
+    let (journal, key) = if let Some(plan) = plan {
+        let (journal, key) = plan.begin(flow.folder, &workspace, &built.sha256)?;
+        if let Err(error) = (flow.gate)() {
+            journal.refused(flow.folder)?;
+            return Err(error);
+        }
+        (Some(journal), key)
+    } else {
+        (
+            None,
+            ImportKey::for_snapshot(&workspace, &built.sha256)
+                .map_err(|_| NanoWebSendError::Unavailable)?,
+        )
+    };
     let receipt = flow
         .api
-        .upload(&workspace, &key, &spooled)
-        .await
-        .map_err(upload_error)?;
+        .upload(
+            &workspace,
+            &key,
+            &spooled,
+            flow.owner.map(|owner| owner.profile.as_str()),
+        )
+        .await;
+    let receipt = match receipt {
+        Ok(receipt) => receipt,
+        Err(error) => {
+            // A confirmed refusal must not replace a previously lost reply.
+            // Keep the saved attempt on an ambiguous network or protocol error.
+            if let Some(upload) = journal
+                && final_refusal(error)
+            {
+                upload.refused(flow.folder)?;
+            }
+            return Err(upload_error(error));
+        }
+    };
+    (flow.gate)()?;
+    if let Some(upload) = journal {
+        upload
+            .journal
+            .finish(flow.folder, receipt.transfer_id.as_ref())?;
+    }
     Ok(NanoWebSendV1 {
+        transfer_id: receipt.transfer_id,
         workspace_name: workspace_name.clone(),
         imported: receipt.imported,
         skipped: receipt.skipped,
@@ -387,6 +568,23 @@ fn build_error(error: archive::BuildError) -> NanoWebSendError {
         archive::BuildError::Changed => NanoWebSendError::FileUnavailable,
         archive::BuildError::Io => NanoWebSendError::Unavailable,
     }
+}
+
+fn final_refusal(error: ContextImportError) -> bool {
+    use ContextImportError as E;
+    use NanoError as N;
+    matches!(
+        error,
+        E::InvalidWorkspace
+            | E::InvalidKey
+            | E::AttachmentsNotSupported
+            | E::InvalidArchive
+            | E::IdempotencyConflict
+            | E::TooLarge
+            | E::Account(
+                N::CreditsExhausted | N::WorkspaceNotFound | N::FeatureUnavailable | N::RateLimited
+            )
+    )
 }
 
 fn upload_error(error: ContextImportError) -> NanoWebSendError {
@@ -486,6 +684,7 @@ mod tests {
     }
 
     struct Seen {
+        profile: Option<String>,
         workspace: String,
         key: String,
         archive: Vec<u8>,
@@ -564,6 +763,7 @@ mod tests {
             workspace: &'a ImportWorkspaceId,
             key: &'a ImportKey,
             archive: &'a File,
+            profile: Option<&'a str>,
         ) -> Pending<'a, Result<ContextImportReceipt, ContextImportError>> {
             use std::io::{Read as _, Seek as _, SeekFrom};
             let mut reader = archive.try_clone().expect("clone");
@@ -571,6 +771,7 @@ mod tests {
             let mut bytes = Vec::new();
             reader.read_to_end(&mut bytes).expect("read archive");
             self.seen.lock().expect("seen").push(Seen {
+                profile: profile.map(str::to_owned),
                 workspace: workspace.as_str().to_owned(),
                 key: key.as_str().to_owned(),
                 archive: bytes,
@@ -589,6 +790,7 @@ mod tests {
 
     fn receipt(imported: u64, skipped: u64, replayed: bool) -> ContextImportReceipt {
         ContextImportReceipt {
+            transfer_id: None,
             session_id: "hs_synthetic".into(),
             workspace_id: FIRST.into(),
             imported,
@@ -702,6 +904,7 @@ mod tests {
 
     fn request(workspace: &str, ids: &[&str]) -> NanoWebSendRequest {
         NanoWebSendRequest {
+            selection: None,
             session_id: SESSION.to_owned(),
             workspace_id: workspace.to_owned(),
             attachment_ids: ids.iter().map(|id| (*id).to_owned()).collect(),
@@ -716,6 +919,7 @@ mod tests {
         workspaces: &'a [(String, String)],
     ) -> Flow<'a> {
         Flow {
+            owner: None,
             source,
             api,
             folder: &rig.folder,
@@ -741,6 +945,7 @@ mod tests {
         assert_eq!(
             sent,
             NanoWebSendV1 {
+                transfer_id: None,
                 workspace_name: "Team".into(),
                 imported: 2,
                 skipped: 0,
@@ -883,6 +1088,7 @@ mod tests {
         for refusal in [NanoWebSendError::SafeMode, NanoWebSendError::SignInRequired] {
             let closed = move || -> Result<(), NanoWebSendError> { Err(refusal) };
             let gated = Flow {
+                owner: None,
                 source: &source,
                 api: &api,
                 folder: &rig.folder,
@@ -912,6 +1118,7 @@ mod tests {
             }
         };
         let flow = Flow {
+            owner: None,
             source: &source,
             api: &api,
             folder: &rig.folder,
@@ -1101,6 +1308,234 @@ mod tests {
         assert_eq!(seen[0].archive, seen[1].archive);
     }
 
+    fn owner(epoch: &str) -> Owner {
+        Owner {
+            scope: "d".repeat(64),
+            profile: "prf_2".to_owned(),
+            epoch: epoch.to_owned(),
+        }
+    }
+
+    #[tokio::test]
+    async fn restart_retries_the_saved_subset_and_files_without_new_text_or_another_profile() {
+        use piui_nano::context_transfers::TransferId;
+        use selection::Intent;
+        let rig = Rig::new("web-send-restart");
+        let data = data_file();
+        let mut source = rig.source(std::slice::from_ref(&data));
+        let mut result = receipt(1, 0, true);
+        let link = TransferId::parse("ctr_abcdefghijklmnopqrstuv").expect("link");
+        result.transfer_id = Some(link.clone());
+        let api = FakeApi::answering(vec![
+            Err(ContextImportError::Account(NanoError::Offline)),
+            Ok(result),
+        ]);
+        let list = workspaces();
+        let selected = owner("initial");
+        let preview = selected
+            .preview(&rig.folder, &source.blocks)
+            .expect("preview");
+        assert_eq!(preview.messages.len(), 2, "tools and reasoning hidden");
+        let mut req = request(FIRST, &[data.id]);
+        req.selection = Some(Selection {
+            ticket: preview.ticket,
+            messages: vec![preview.messages[0].id.clone()],
+            intent: Intent::Copy,
+        });
+        let first = Flow {
+            owner: Some(&selected),
+            ..flow(&rig, &source, &api, &list)
+        };
+        assert_eq!(send(&first, &req).await, Err(NanoWebSendError::Offline));
+        assert_eq!(
+            send(&first, &req).await,
+            Err(NanoWebSendError::SelectionChanged)
+        );
+        assert_eq!(rig.spool_entries(), 1, "only receipts, no archive");
+        let journal = std::fs::read_to_string(
+            rig.folder
+                .join("receipts")
+                .join(format!("{}.json", selected.scope)),
+        )
+        .expect("disk journal");
+        assert!(
+            !journal.contains("review")
+                && !journal.contains(SESSION)
+                && !journal.contains(data.name)
+        );
+
+        source
+            .blocks
+            .push(block("new", BlockKind::User, Some("never selected")));
+        let restarted = owner("restarted");
+        let refreshed = restarted
+            .preview(&rig.folder, &source.blocks)
+            .expect("preview after restart");
+        let (_, recovered_key, count) = restarted
+            .receipt(
+                &rig.folder,
+                &source.blocks,
+                &refreshed.ticket,
+                &ImportWorkspaceId::parse(FIRST).expect("workspace"),
+            )
+            .expect("recover without staging");
+        assert_eq!(count, 1);
+        assert_eq!(
+            recovered_key.as_str(),
+            api.seen.lock().expect("seen")[0].key
+        );
+        let pending = refreshed.pending.expect("lost reply");
+        assert_eq!(pending.messages.len(), 1);
+        assert_eq!(pending.attachment_ids, [data.id]);
+        assert!(!pending.unavailable);
+        req.selection = Some(Selection {
+            ticket: refreshed.ticket,
+            messages: pending.messages,
+            intent: Intent::Retry,
+        });
+        let changed = Owner {
+            profile: "prf_3".into(),
+            ..owner("another profile")
+        };
+        let blocked = changed
+            .preview(&rig.folder, &source.blocks)
+            .expect("separate");
+        let hidden = blocked.pending.expect("old attempt");
+        assert!(
+            hidden.unavailable && hidden.messages.is_empty() && hidden.attachment_ids.is_empty()
+        );
+        let foreign = Flow {
+            owner: Some(&changed),
+            ..flow(&rig, &source, &api, &list)
+        };
+        assert_eq!(
+            send(&foreign, &req).await,
+            Err(NanoWebSendError::SelectionChanged)
+        );
+        let next = Flow {
+            owner: Some(&restarted),
+            ..flow(&rig, &source, &api, &list)
+        };
+        req.attachment_ids.clear();
+        assert_eq!(
+            send(&next, &req).await,
+            Err(NanoWebSendError::SelectionChanged)
+        );
+        req.attachment_ids.push(data.id.to_owned());
+        let mut modified = data.bytes.clone();
+        modified[0] ^= 1;
+        std::fs::write(rig.originals.join(data.id), modified).expect("changed file");
+        assert_eq!(
+            send(&next, &req).await,
+            Err(NanoWebSendError::SelectionChanged)
+        );
+        assert_eq!(api.calls(), 1, "no changed copy");
+        std::fs::write(rig.originals.join(data.id), &data.bytes).expect("restored");
+        let done = send(&next, &req).await.expect("same bytes");
+        assert!(done.replayed);
+        let final_preview = restarted
+            .preview(&rig.folder, &source.blocks)
+            .expect("receipt");
+        assert!(final_preview.pending.is_none());
+        assert_eq!(final_preview.previous_transfer_id, Some(link));
+        assert!(
+            changed
+                .preview(&rig.folder, &source.blocks)
+                .expect("other profile")
+                .previous_transfer_id
+                .is_none()
+        );
+        let seen = api.seen.lock().expect("seen");
+        assert_eq!(seen.len(), 2);
+        assert!(
+            seen.iter()
+                .all(|call| call.profile.as_deref() == Some("prf_2"))
+        );
+        assert_eq!(seen[0].key, seen[1].key);
+        assert_eq!(seen[0].archive, seen[1].archive);
+        let entries = read_zip(&seen[0].archive);
+        let text = std::str::from_utf8(&entries[0].data).expect("text");
+        assert!(text.contains("Please review"));
+        assert!(!text.contains("Reviewed.") && !text.contains("never selected"));
+    }
+
+    #[tokio::test]
+    async fn a_confirmed_refusal_does_not_leave_a_false_pending_copy() {
+        let rig = Rig::new("web-send-refused");
+        let source = rig.source(&[]);
+        let api = FakeApi::answering(vec![Err(ContextImportError::TooLarge)]);
+        let list = workspaces();
+        let selected = owner("before");
+        let preview = selected
+            .preview(&rig.folder, &source.blocks)
+            .expect("preview");
+        let mut req = request(FIRST, &[]);
+        req.selection = Some(Selection {
+            ticket: preview.ticket,
+            messages: vec![preview.messages[0].id.clone()],
+            intent: selection::Intent::Copy,
+        });
+        let sending = Flow {
+            owner: Some(&selected),
+            ..flow(&rig, &source, &api, &list)
+        };
+        assert_eq!(send(&sending, &req).await, Err(NanoWebSendError::TooLarge));
+        assert!(
+            selected
+                .preview(&rig.folder, &source.blocks)
+                .expect("retry")
+                .pending
+                .is_none()
+        );
+    }
+
+    #[tokio::test]
+    async fn a_changed_owner_or_message_and_duplicate_approval_never_reach_upload() {
+        use selection::Intent;
+        let rig = Rig::new("web-send-stale");
+        let mut source = rig.source(&[]);
+        source.blocks[3].truncated = Some(true);
+        let api = FakeApi::answering(vec![]);
+        let list = workspaces();
+        let selected = owner("before");
+        let preview = selected
+            .preview(&rig.folder, &source.blocks)
+            .expect("preview");
+        assert_eq!(preview.messages.len(), 1, "no truncated content");
+        let mut req = request(FIRST, &[]);
+        let id = preview.messages[0].id.clone();
+        req.selection = Some(Selection {
+            ticket: preview.ticket,
+            messages: vec![id.clone(), id],
+            intent: Intent::Copy,
+        });
+        let before = Flow {
+            owner: Some(&selected),
+            ..flow(&rig, &source, &api, &list)
+        };
+        assert_eq!(send(&before, &req).await, Err(NanoWebSendError::Invalid));
+        req.selection.as_mut().expect("choice").messages.pop();
+        let replaced = owner("ABA");
+        let after = Flow {
+            owner: Some(&replaced),
+            ..flow(&rig, &source, &api, &list)
+        };
+        assert_eq!(
+            send(&after, &req).await,
+            Err(NanoWebSendError::SelectionChanged)
+        );
+        source.blocks[0].text = Some("changed".to_owned());
+        let edited = Flow {
+            owner: Some(&selected),
+            ..flow(&rig, &source, &api, &list)
+        };
+        assert_eq!(
+            send(&edited, &req).await,
+            Err(NanoWebSendError::SelectionChanged)
+        );
+        assert_eq!(api.calls(), 0);
+    }
+
     #[tokio::test]
     async fn a_stale_spool_from_a_crash_is_swept_and_foreign_entries_are_left_alone() {
         let rig = Rig::new("web-send-sweep");
@@ -1226,6 +1661,8 @@ mod tests {
             E::Invalid,
             E::NotFound,
             E::WorkspaceNotAllowed,
+            E::ProfileUnavailable,
+            E::SelectionChanged,
             E::FileUnavailable,
             E::NothingToSend,
             E::TooLarge,
@@ -1253,7 +1690,13 @@ mod tests {
         rust.sort();
         typescript.sort();
         assert_eq!(rust, typescript);
-        for literal in ["nano_web_send_v1", "nano-web-dialog-transfer-v1"] {
+        for literal in [
+            "nano_web_send_v1",
+            "nano_web_send_v2",
+            "nano_web_send_preview_v1",
+            "nano_web_send_receipt_v1",
+            "nano-web-dialog-transfer-v1",
+        ] {
             assert!(CONTRACT.contains(&format!("'{literal}'")), "{literal}");
         }
     }
@@ -1265,6 +1708,19 @@ mod tests {
         });
         let parsed: NanoWebSendRequest = serde_json::from_value(good.clone()).expect("request");
         assert!(parsed.consent);
+        let original: WholeDialog = serde_json::from_value(good.clone()).expect("v1 unchanged");
+        assert!(NanoWebSendRequest::from(original).selection.is_none());
+        let mut selected = good.clone();
+        selected["selection"] = serde_json::json!({"ticket":"a","messages":["b"],"intent":"copy"});
+        assert!(serde_json::from_value::<WholeDialog>(selected.clone()).is_err());
+        assert!(
+            serde_json::from_value::<NanoWebSendRequest>(selected.clone())
+                .expect("v2")
+                .selection
+                .is_some()
+        );
+        selected["selection"] = serde_json::Value::Null;
+        assert!(serde_json::from_value::<WholeDialog>(selected).is_err());
         let mut extra = good.clone();
         extra["path"] = serde_json::json!("C:/secret");
         assert!(serde_json::from_value::<NanoWebSendRequest>(extra).is_err());

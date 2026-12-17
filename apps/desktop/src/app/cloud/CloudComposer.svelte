@@ -10,6 +10,7 @@
   import type { PortFailureCode } from '../../shared/cloud-transfer/transferPort';
   import type { TrayItem } from '../../shared/cloud-transfer/uploadTray';
   import { NEW_CONVERSATION } from './cloudDrafts';
+  import CloudCatalog from './CloudCatalog.svelte';
   import { cloudErrorCopy, type CloudConversations } from './cloudConversations.svelte';
 
   interface Props {
@@ -88,6 +89,12 @@ ${correction}`);
 </script>
 
 <div class="cloud-composer" data-nano-composer="root">
+  {#if cloud.catalog}
+    {#key cloud.catalog}
+      <CloudCatalog {cloud} catalog={cloud.catalog} {conversation} attachments={files.length > 0}
+                    locked={sending || running || !cloud.canSend(conversation)} onPick={focusMessage} />
+    {/key}
+  {/if}
   {#if rich !== undefined}
     <CloudTurnTools
       modes={cloud.modes}

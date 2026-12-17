@@ -1,0 +1,20 @@
+/** Cloud catalogs and read-only schedule details. */
+export const cloudCatalogRu: Readonly<Record<string, string>> = {
+  'Choose a cloud agent': 'Кто отвечает',
+  'Cloud skills': 'Навыки в облаке',
+  'Cloud tasks': 'Задачи в облаке',
+  'Cloud schedules': 'Расписание в облаке',
+  'Schedule': 'Расписание',
+  'Scheduled': 'По расписанию',
+  'Blocked': 'Заблокировано',
+  'Choose a skill to add it to your draft. You decide when to send.': 'Выберите навык и проверьте черновик перед отправкой.',
+  'Each agent has a separate draft. Extra agent drafts stay in this window only.': 'У каждого помощника свой черновик. До первого сообщения черновик дополнительного помощника хранится только в этом окне.',
+  'Main agent': 'Основной агент',
+  'Filter this list': 'Найти в списке',
+  'No matches': 'Нет совпадений',
+  'Nothing to show here yet.': 'Здесь пока пусто.',
+  'Waiting for the team': 'Ждёт команду',
+  'Every {0} min': 'Каждые {0} мин',
+  'Next run · {0}': 'Следующий запуск · {0}',
+  'Scheduled task': 'Задача по времени',
+};

@@ -16,8 +16,14 @@ use super::{
 
 /// The operations actually registered in this host build. New families are
 /// added here only in the same change that wires all of their commands.
-pub(super) const IMPLEMENTED_FAMILIES: &[(&str, u64)] =
-    &[("conversations", 1), ("conversations", 2), ("business", 1)];
+pub(super) const IMPLEMENTED_FAMILIES: &[(&str, u64)] = &[
+    ("conversations", 1),
+    ("conversations", 2),
+    ("business", 1),
+    ("personas", 1),
+    ("skills", 1),
+    ("automation", 1),
+];
 
 /// A declared and implemented family/version pair.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]

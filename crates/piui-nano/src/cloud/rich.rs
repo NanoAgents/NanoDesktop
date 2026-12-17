@@ -2149,6 +2149,14 @@ impl NanoCloud {
         &self,
         request: NanoCloudSendRichRequestV1,
     ) -> RichAnswer<NanoCloudSendRichAnswerV1> {
+        self.send_rich_to(request, None).await
+    }
+
+    pub(super) async fn send_rich_to(
+        &self,
+        request: NanoCloudSendRichRequestV1,
+        agent_id: Option<i32>,
+    ) -> RichAnswer<NanoCloudSendRichAnswerV1> {
         let mut seen: Vec<&str> = Vec::with_capacity(request.files.len());
         for file in &request.files {
             if !is_handle(file) || seen.contains(&file.as_str()) {
@@ -2166,6 +2174,12 @@ impl NanoCloud {
             return refuse_rich(NanoCloudErrorCodeV1::Invalid);
         }
         let admitted = self.admit_rich(&request.fence)?;
+        let url = self.chat_url(
+            &admitted.admitted,
+            agent_id,
+            request.session_id.as_deref(),
+            "with-attachments",
+        )?;
         let policy = self.rich_policy(&admitted, true).await?;
         let document = self.readers.document();
         let files = self.take_send_files(&admitted, &request, &policy)?;
@@ -2205,10 +2219,6 @@ impl NanoCloud {
         let content_type = form.content_type();
         let length = form.length().to_string();
         let problem = BodyProblem::default();
-        let url = self.url(
-            &admitted.admitted.custody.workspace,
-            &["chat", "with-attachments"],
-        );
         let answer = |outcome| NanoCloudSendRichAnswerV1 {
             protocol: NanoCloudRichProtocolV1,
             fence: admitted.admitted.fence.clone(),

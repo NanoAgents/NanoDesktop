@@ -10,6 +10,7 @@ import {
   type NanoCloudStreamCommandV2,
 } from './nanoCloudStreamWire';
 import type { RequestFenceV1 } from '../../../../contracts/work-location-v1';
+import { cloudAgentTurn, NANO_CLOUD_CATALOG_COMMANDS_V1 } from '../../../../contracts/nano-cloud-catalog-v1';
 
 export type * from './nanoCloudStreamWire';
 
@@ -30,7 +31,7 @@ export type * from './nanoCloudStreamWire';
  */
 export interface NanoCloudStreamClient {
   /** Sends one message, once. `streaming` names a reader. */
-  send(fence: RequestFenceV1, send: NanoCloudSendInput): Promise<NanoCloudStreamAnswersV2['send']>;
+  send(fence: RequestFenceV1, send: NanoCloudSendInput, agentId?: number): Promise<NanoCloudStreamAnswersV2['send']>;
   /** The explicit reconnect after the cursor (the last accepted `seq`). */
   turnEvents(fence: RequestFenceV1, turnId: string, after: number): Promise<NanoCloudStreamAnswersV2['turnEvents']>;
   /**
@@ -60,7 +61,7 @@ export function nanoCloudStreamError(cause: unknown): NanoCloudOperationError {
 }
 
 export function createNanoCloudStreamClient(invoke: HostInvoke): NanoCloudStreamClient {
-  async function call<C extends NanoCloudStreamCommandV2>(command: C, request: () => unknown): Promise<NanoCloudStreamAnswersV2[C]> {
+  async function call<C extends NanoCloudStreamCommandV2>(command: C, request: () => unknown, selected = false): Promise<NanoCloudStreamAnswersV2[C]> {
     if (hostRemote) throw new NanoCloudOperationError('stale-fence');
     let built: unknown;
     try {
@@ -70,7 +71,7 @@ export function createNanoCloudStreamClient(invoke: HostInvoke): NanoCloudStream
     }
     let raw: unknown;
     try {
-      raw = await invoke<unknown>(NANO_CLOUD_COMMANDS_V2[command], { request: built });
+      raw = await invoke<unknown>(selected ? NANO_CLOUD_CATALOG_COMMANDS_V1.send : NANO_CLOUD_COMMANDS_V2[command], { request: built });
     } catch (error) {
       throw nanoCloudStreamError(error);
     }
@@ -80,7 +81,10 @@ export function createNanoCloudStreamClient(invoke: HostInvoke): NanoCloudStream
   }
 
   return {
-    send: (fence, send) => call('send', () => nanoCloudSendRequest(fence, send)),
+    send: (fence, send, agentId) => call('send', () => {
+      const turn = nanoCloudSendRequest(fence, send);
+      return agentId === undefined ? turn : cloudAgentTurn(agentId, turn);
+    }, agentId !== undefined),
     turnEvents: (fence, turnId, after) => call('turnEvents', () => nanoCloudTurnEventsRequest(fence, turnId, after)),
     readStream: (fence, streamId) => call('readStream', () => nanoCloudReadStreamRequest(fence, streamId)),
     closeStream: (fence, streamId) => call('closeStream', () => nanoCloudCloseStreamRequest(fence, streamId)),

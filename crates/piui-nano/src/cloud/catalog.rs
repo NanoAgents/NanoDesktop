@@ -1,0 +1,238 @@
+//! Profile-scoped cloud catalog. Only typed list rows reach the WebView. An
+//! explicit persona is valid on the first turn alone. No browser-supplied
+//! route, token, permission or model policy is accepted here.
+
+use reqwest::header::ACCEPT;
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use std::collections::HashSet;
+use url::Url;
+
+use super::{
+    Admitted, Answer, NanoCloud, NanoCloudErrorCodeV1 as Code, NanoCloudErrorV1,
+    NanoCloudFencedRequestV1, NanoCloudHostFenceV1, NanoCloudProtocolV1, NanoCloudRichErrorV1,
+    NanoCloudSendAnswerV2, NanoCloudSendRequestV1, NanoCloudSendRichAnswerV1,
+    NanoCloudSendRichRequestV1, Operation, json_body, refuse,
+};
+use crate::net::API_TIMEOUT;
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NanoCloudSkillsRequestV1 {
+    pub fence: NanoCloudHostFenceV1,
+    pub agent_id: i32,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NanoCloudSendAgentRequestV1<T> {
+    pub agent_id: i32,
+    pub turn: T,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct NanoCloudAgentV1 {
+    pub id: i32,
+    pub name: String,
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct NanoCloudSkillV1 {
+    pub name: String,
+    pub description: Option<String>,
+    pub category: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NanoCloudTaskV1 {
+    pub id: i32,
+    pub title: String,
+    pub state: String,
+    pub assigned_agent_name: Option<String>,
+    pub created_at_utc: String,
+    pub completed_at_utc: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NanoCloudScheduleV1 {
+    pub id: String,
+    pub name: String,
+    pub schedule_kind: String,
+    pub interval_minutes: Option<i32>,
+    pub cron_expression: Option<String>,
+    pub run_at: Option<String>,
+    pub enabled: bool,
+    pub state: String,
+    pub next_run_at: Option<String>,
+    pub last_run_at: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct NanoCloudCatalogAnswerV1<T> {
+    pub protocol: NanoCloudProtocolV1,
+    pub fence: NanoCloudHostFenceV1,
+    pub items: Vec<T>,
+}
+
+impl NanoCloud {
+    async fn catalog_rows<T: DeserializeOwned>(
+        &self,
+        fence: &NanoCloudHostFenceV1,
+        family: &str,
+        path: &[&str],
+        field: &str,
+    ) -> Answer<NanoCloudCatalogAnswerV1<T>> {
+        let admitted = self.admit_family(fence, family, 1)?;
+        let url = self.url(&admitted.custody.workspace, path);
+        let reply = self
+            .fenced(Operation::Catalog, &admitted, |http, token| {
+                http.get(url.clone())
+                    .bearer_auth(token)
+                    .header(ACCEPT, "application/json")
+                    .timeout(API_TIMEOUT)
+            })
+            .await?;
+        let mut body = self.deliver(&admitted, json_body(reply).await)?;
+        let rows = body.get_mut(field).ok_or(Code::UnsupportedServer)?.take();
+        let items = serde_json::from_value(rows)
+            .map_err(|_| NanoCloudErrorV1::from(Code::UnsupportedServer))?;
+        self.deliver(
+            &admitted,
+            Ok(NanoCloudCatalogAnswerV1 {
+                protocol: NanoCloudProtocolV1,
+                fence: admitted.fence.clone(),
+                items,
+            }),
+        )
+    }
+
+    /// Primary agent (id 0) and active personal agents, in server order.
+    ///
+    /// # Errors
+    /// Missing capability, stale owner, unavailable or malformed catalog.
+    pub async fn agents(
+        &self,
+        request: NanoCloudFencedRequestV1,
+    ) -> Answer<NanoCloudCatalogAnswerV1<NanoCloudAgentV1>> {
+        let rows = self
+            .catalog_rows::<NanoCloudAgentV1>(
+                &request.fence,
+                "personas",
+                &["catalog", "agents"],
+                "agents",
+            )
+            .await?;
+        let mut ids = HashSet::new();
+        if rows.items.first().is_none_or(|main| main.id != 0)
+            || rows
+                .items
+                .iter()
+                .any(|agent| agent.id < 0 || !ids.insert(agent.id) || agent.name.trim().is_empty())
+        {
+            return refuse(Code::UnsupportedServer);
+        }
+        Ok(rows)
+    }
+
+    /// Allowed skills for this agent, never tool grants.
+    ///
+    /// # Errors
+    /// As for agents, or the selected agent is unavailable.
+    pub async fn skills(
+        &self,
+        request: NanoCloudSkillsRequestV1,
+    ) -> Answer<NanoCloudCatalogAnswerV1<NanoCloudSkillV1>> {
+        if request.agent_id < 0 {
+            return refuse(Code::Invalid);
+        }
+        if request.agent_id > 0 {
+            self.admit_family(&request.fence, "personas", 1)?;
+        }
+        self.catalog_rows(
+            &request.fence,
+            "skills",
+            &["catalog", "agents", &request.agent_id.to_string(), "skills"],
+            "skills",
+        )
+        .await
+    }
+
+    /// Tasks assigned in this profile, excluding business case content.
+    ///
+    /// # Errors
+    /// Missing capability, stale owner, unavailable or malformed task list.
+    pub async fn tasks(
+        &self,
+        request: NanoCloudFencedRequestV1,
+    ) -> Answer<NanoCloudCatalogAnswerV1<NanoCloudTaskV1>> {
+        self.catalog_rows(&request.fence, "automation", &["catalog", "tasks"], "tasks")
+            .await
+    }
+
+    /// Scheduled jobs without prompts, output or delivery targets.
+    ///
+    /// # Errors
+    /// Missing capability, stale owner, unavailable or malformed schedule list.
+    pub async fn schedules(
+        &self,
+        request: NanoCloudFencedRequestV1,
+    ) -> Answer<NanoCloudCatalogAnswerV1<NanoCloudScheduleV1>> {
+        self.catalog_rows(
+            &request.fence,
+            "automation",
+            &["catalog", "schedules"],
+            "schedules",
+        )
+        .await
+    }
+
+    // The existing chat route is authoritative for id 0 and every continuation.
+    // A separate route means an older server cannot silently select the default.
+    pub(super) fn chat_url(
+        &self,
+        chat: &Admitted,
+        agent_id: Option<i32>,
+        session_id: Option<&str>,
+        operation: &str,
+    ) -> Answer<Url> {
+        let workspace = &chat.custody.workspace;
+        let Some(agent) = agent_id else {
+            return Ok(self.url(workspace, &["chat", operation]));
+        };
+        if agent <= 0 || session_id.is_some() {
+            return refuse(Code::Invalid);
+        }
+        let selection = self.admit_family(&chat.fence, "personas", 1)?;
+        if selection.epoch != chat.epoch {
+            return refuse(Code::StaleFence);
+        }
+        Ok(self.url(
+            workspace,
+            &["catalog", "agents", &agent.to_string(), "chat", operation],
+        ))
+    }
+
+    /// Open a new cloud chat with an additional agent using the ordinary reader.
+    ///
+    /// # Errors
+    /// As for the ordinary send, plus an invalid or unavailable selection.
+    pub async fn send_agent(
+        &self,
+        request: NanoCloudSendAgentRequestV1<NanoCloudSendRequestV1>,
+    ) -> Answer<NanoCloudSendAnswerV2> {
+        self.send_to_v2(request.turn, Some(request.agent_id)).await
+    }
+
+    /// Same selection with admitted native file handles and the rich upload policy.
+    ///
+    /// # Errors
+    /// As for rich send, plus an invalid or unavailable selection.
+    pub async fn send_agent_rich(
+        &self,
+        request: NanoCloudSendAgentRequestV1<NanoCloudSendRichRequestV1>,
+    ) -> Result<NanoCloudSendRichAnswerV1, NanoCloudRichErrorV1> {
+        self.send_rich_to(request.turn, Some(request.agent_id))
+            .await
+    }
+}

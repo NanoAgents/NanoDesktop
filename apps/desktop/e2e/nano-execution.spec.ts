@@ -140,16 +140,26 @@ test('hide connected work when the server capability is unavailable', async ({ l
 test('open a Nano Web offer and send a chat with a selected attachment by keyboard', async ({ lab, page }) => {
   await lab.open('demo', '&nano=signed-in&execution=on&web-context=ready');
   const press = async (locator: Locator, key = 'Enter') => {
-    await locator.focus();
-    await page.keyboard.press(key);
+    await expect(locator).toBeEnabled();
+    await locator.press(key);
   };
 
   const rail = page.getByRole('navigation', { name: 'Main navigation' });
   await press(rail.getByRole('button', { name: 'New chat', exact: true }));
   await press(page.getByRole('button', { name: 'From Nano Web…' }));
   const offers = page.getByRole('group', { name: 'Continue with context', exact: true });
+  await expect(offers.getByText('4 messages · 1 attachment')).toHaveCount(2);
+  const original = offers.getByRole('button', { name: 'Open original in Nano Web' }).first();
+  await press(original);
+  await expect.poll(() => page.evaluate(async (path) => {
+    const fake = (await import(/* @vite-ignore */ path) as { currentLabNanoCloud: { calls: string[] } }).currentLabNanoCloud;
+    return fake.calls.filter((id) => id === 'nano_cloud_open_target_v1').length;
+  }, '/src/host-api/lab/nanoCloudFake.ts')).toBe(1);
+  await expect(original).toBeEnabled();
+  await expect(offers.getByRole('alert')).toHaveCount(0);
   await press(offers.getByRole('button', { name: /Continue with context: Web dialog from/ }).first());
   await expect(page.getByRole('status').filter({ hasText: /Continue with context: .*messages, .*files/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Open original in Nano Web' })).toBeVisible();
 
   await lab.open('demo', '&execution=on');
   await press(lab.sidebar.getByRole('button', { name: /Sign in to Nano/ }));
@@ -168,9 +178,72 @@ test('open a Nano Web offer and send a chat with a selected attachment by keyboa
   await press(send.getByRole('radio').first(), 'Space');
   const submit = send.getByRole('button', { name: 'Send to Nano Web', exact: true });
   await expect(submit).toBeDisabled();
+  await press(send.getByRole('checkbox', { name: /I agree to send this chat/ }), 'Space');
+  await expect(submit).toBeEnabled();
+  await press(send.getByRole('button', { name: 'Clear message selection' }));
+  await expect(submit).toBeDisabled();
+  await press(send.getByRole('checkbox', { name: 'Select message 1', exact: true }), 'Space');
+  await expect(send.getByRole('checkbox', { name: /I agree to send this chat/ })).not.toBeChecked();
   await press(send.getByRole('checkbox', { name: /transport-notes\.md/ }), 'Space');
   await press(send.getByRole('checkbox', { name: /I agree to send this chat/ }), 'Space');
   await expect(submit).toBeEnabled();
   await press(submit);
-  await expect(send.getByRole('status').filter({ hasText: /Sent to .*: .* messages, 1 files/ })).toBeVisible();
+  await expect(send.getByRole('status').filter({ hasText: /Sent to .* · 1 message · 1 file/ })).toBeVisible();
+});
+
+test('check a lost copy receipt without sending the chat twice', async ({ lab, page }) => {
+  await lab.open('demo', '&execution=on&web-send=lost-reply');
+  await lab.sidebar.getByRole('button', { name: /Sign in to Nano/ }).click();
+  await page.getByRole('button', { name: 'Sign in for connected work' }).click();
+  await expect(page.getByText('Synthetic Person', { exact: true }).first()).toBeVisible();
+  await lab.showMoreChats('piui');
+  const row = lab.chat('Route host calls through one transport');
+  await row.click();
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Move work to another device…' }).click();
+  await page.getByRole('button', { name: 'Continue in Nano Web', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Continue in Nano Web', exact: true });
+  await dialog.getByRole('radio').first().check();
+  const consent = dialog.getByRole('checkbox', { name: /I agree to send this chat/ });
+  await consent.check();
+  await dialog.getByRole('button', { name: 'Send to Nano Web' }).click();
+  await expect(dialog.getByRole('alert')).toContainText('connection was lost');
+  await expect(consent).not.toBeChecked();
+  await expect(dialog.getByRole('button', { name: 'Retry this copy' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Check for existing copy' }).click();
+  await expect(dialog.getByRole('status')).toContainText('No second dialog was created');
+  expect(await page.evaluate(() => window.__piuiLabNanoWebSends?.length)).toBe(1);
+});
+
+test('a refused file never expands the reviewed message subset', async ({ lab, page }) => {
+  await lab.open('demo', '&execution=on&web-send=attachments-refused');
+  await lab.sidebar.getByRole('button', { name: /Sign in to Nano/ }).click();
+  await page.getByRole('button', { name: 'Sign in for connected work' }).click();
+  await expect(page.getByText('Synthetic Person', { exact: true }).first()).toBeVisible();
+  await lab.showMoreChats('piui');
+  const row = lab.chat('Route host calls through one transport');
+  await row.click();
+  await row.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Move work to another device…' }).click();
+  await page.getByRole('button', { name: 'Continue in Nano Web', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Continue in Nano Web', exact: true });
+  await dialog.getByRole('radio').first().check();
+  await dialog.getByRole('button', { name: 'Clear message selection' }).click();
+  const first = dialog.getByRole('checkbox', { name: 'Select message 1', exact: true });
+  await first.check();
+  const file = dialog.getByRole('checkbox', { name: /transport-notes\.md/ });
+  await file.check();
+  const consent = dialog.getByRole('checkbox', { name: /I agree to send this chat/ });
+  await consent.check();
+  const send = dialog.getByRole('button', { name: 'Send to Nano Web' });
+  await send.click();
+  await expect(dialog.getByRole('alert')).toContainText('without files');
+  await expect(consent).not.toBeChecked();
+  await expect(first).toBeChecked();
+  await expect(dialog.getByRole('checkbox', { name: /^Select message /, checked: true })).toHaveCount(1);
+  await expect(file).toBeChecked();
+  await file.uncheck();
+  await consent.check();
+  await send.click();
+  await expect(dialog.getByRole('status')).toContainText('1 message · 0 files');
 });

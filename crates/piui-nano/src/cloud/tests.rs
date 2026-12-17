@@ -26,6 +26,7 @@ use crate::testing::{CloudCall, CloudStream, FakeCloud, FakeNano, wait_for};
 use crate::wire::tests::{server_fixture, ts_union};
 
 mod cases;
+mod catalog_lists;
 mod custody;
 mod dotnet;
 mod family_context;

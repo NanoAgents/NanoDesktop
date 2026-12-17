@@ -1,0 +1,41 @@
+[data-nano-catalog="scope"] [data-catalog-filtered] {
+  display: none !important;
+}
+[data-nano-catalog="scope"] [data-catalog-caption]:has(+ [data-catalog-filtered]) {
+  display: none !important;
+}
+[data-nano-catalog="filter"] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem .6rem;
+  padding: .15rem 0;
+  color: inherit;
+  font-size: .875rem;
+}
+[data-nano-catalog="filter"] input[type="search"] {
+  box-sizing: border-box;
+  min-width: 0;
+  flex: 1 1 11rem;
+  min-height: 2.35rem;
+  padding: .45rem .7rem;
+  color: inherit;
+  font: inherit;
+  font-size: 1rem;
+  background: transparent;
+  border: 1px solid currentColor;
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  border: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+  border-radius: .7rem;
+}
+[data-nano-catalog="filter"] input[type="search"]:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 1px;
+}
+[data-nano-catalog="filter"] span {
+  font-variant-numeric: tabular-nums;
+}
+[data-nano-catalog="filter"] span:empty {
+  position: absolute;
+  clip-path: inset(50%);
+}

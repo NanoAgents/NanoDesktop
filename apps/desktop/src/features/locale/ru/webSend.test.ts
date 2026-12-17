@@ -15,5 +15,5 @@ it('translates every Continue in Nano Web refusal and keeps the placeholders', (
 
 it('shows one clear entry label in English and in Russian', () => {
   expect(translate('Continue in Nano Web', 'en')).toBe('Continue in Nano Web');
-  expect(translate('Continue in Nano Web', 'ru')).toBe('Продолжить в Nano Web');
+  expect(translate('Continue in Nano Web', 'ru')).toBe('Продолжить в браузере');
 });

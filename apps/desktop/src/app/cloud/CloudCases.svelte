@@ -3,7 +3,7 @@
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import ExternalLink from '@lucide/svelte/icons/external-link';
-  import FileText from '@lucide/svelte/icons/file-text';
+  import CaseFact from '../../shared/work/CaseFact.svelte';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import type { NanoCloudCaseCardV1, NanoCloudCaseDetailV1 } from '../../../../../contracts/nano-cloud-cases-v1';
   import type { WorkStatusV1 } from '../../../../../contracts/work-status-v1';
@@ -160,23 +160,24 @@
         <ExternalLink size={15} />{$t(current.card.canDecide ? 'Review in Nano Cloud' : 'Open case in Nano Cloud')}
       </Button>
     </div>
-    {#if current.question}<p class="question">{current.question}</p>{/if}
+    {#if current.question}<CaseFact fact={{ kind: 'decision', question: current.question }} language={$language} />{/if}
     {#if current.summary}
       {@const report = current.summary}
       <h2>{$t('Reconciliation')}</h2>
-      <dl>
-        <dt>{$t('Billed')}</dt><dd>{report.billed} {report.currency}</dd>
-        <dt>{$t('Verified charges')}</dt><dd>{report.verifiedBilled} {report.currency}</dd>
-        <dt>{$t('Expected charges')}</dt><dd>{report.expected} {report.currency}</dd>
-        <dt>{$t('Difference')}</dt><dd>{report.difference} {report.currency}</dd>
-        <dt>{$t('Unresolved items')}</dt><dd>{report.unresolved}</dd>
-      </dl>
+      <CaseFact
+        fact={{
+          kind: 'result', billed: report.billed, verifiedBilled: report.verifiedBilled,
+          expected: report.expected, difference: report.difference,
+          currency: report.currency, unresolved: report.unresolved,
+        }}
+        language={$language}
+      />
     {/if}
     {#if current.files.length}
       <h2>{$t('Case files')}</h2>
       <ul>
         {#each current.files as file}
-          <li><FileText size={16} /><span>{file.name}</span><small>{$t('Revision {0}', [file.revision])}</small></li>
+          <li><CaseFact fact={{ kind: 'file', name: file.name, revision: file.revision }} language={$language} /></li>
         {/each}
       </ul>
     {/if}
@@ -186,7 +187,7 @@
         <li><span>{$t(activity(item.action))}</span><small>{$t('Revision {0}', [item.revision])} · {date(item.atUtc)}</small></li>
       {/each}
     </ol>
-    {#if current.receiptId}<p>{$t('Receipt')} · <bdi>{current.receiptId}</bdi></p>{/if}
+    {#if current.receiptId}<CaseFact fact={{ kind: 'receipt', receipt: current.receiptId }} language={$language} />{/if}
   {:else if cards.length === 0}
     <EmptyState title={$t('No company cases available')} />
   {:else}
@@ -216,15 +217,12 @@
   header, .facts, li, button { display: flex; align-items: center; gap: var(--piui-space-3); }
   header { margin-bottom: var(--piui-space-4); }
   header div, span { flex: 1; min-width: 0; }
-  h1, h2, p, dd { margin: 0; }
+  h1, h2, p { margin: 0; }
   h1 { font-size: var(--piui-text-xl); }
   h2 { margin-top: var(--piui-space-6); font-size: var(--piui-text-md); }
   small, p { display: block; color: var(--piui-text-muted); font-size: var(--piui-text-sm); }
   .facts, li { flex-wrap: wrap; }
   .facts > p { margin-right: auto; }
-  .question { padding-block: var(--piui-space-3); font-size: inherit; color: inherit; white-space: pre-wrap; }
-  dl { display: grid; grid-template-columns: 1fr auto; gap: var(--piui-space-2); }
-  dd { font-variant-numeric: tabular-nums; text-align: right; }
   ol, ul { list-style: none; padding: 0; }
   li { border-bottom: 1px solid var(--piui-border); padding: var(--piui-space-2) 0; }
   button { width: 100%; color: inherit; background: transparent; padding: var(--piui-space-2); border: 0; border-radius: var(--piui-radius-sm); text-align: left; }

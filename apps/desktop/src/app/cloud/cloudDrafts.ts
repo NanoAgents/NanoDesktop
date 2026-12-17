@@ -26,13 +26,17 @@ import { sameHostFence } from '../../shared/location/workLocation';
 import { locationStorageKey, readStoredJson, removeStored, writeStoredJson } from '../location/locationStorage';
 
 export const NEW_CONVERSATION = 'new';
+/** The active agent list may be revoked. First-turn drafts for additional
+ * agents stay in the current owner only. A slash cannot occur in a session id. */
+export const NEW_AGENT_PREFIX = 'new/agent/';
 const DRAFTS = 'cloud.drafts';
 const WRITE_DELAY_MS = 400;
 
 function readDrafts(owner: LocationKeyV1): Record<string, string> {
   const stored = readStoredJson(locationStorageKey(owner, DRAFTS));
   if (typeof stored !== 'object' || stored === null || Array.isArray(stored)) return {};
-  return Object.fromEntries(Object.entries(stored).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[1] !== ''));
+  return Object.fromEntries(Object.entries(stored).filter((entry): entry is [string, string] =>
+    !entry[0].startsWith(NEW_AGENT_PREFIX) && typeof entry[1] === 'string' && entry[1] !== ''));
 }
 
 export class CloudDrafts {
@@ -151,7 +155,8 @@ export class CloudDrafts {
     const owner = this.pendingOwner;
     this.pendingOwner = undefined;
     if (owner === undefined || this.bound === undefined || this.bound.location !== owner) return;
-    const written = Object.fromEntries(Object.entries(this.values).filter(([conversation]) => !this.unwritten.has(conversation)));
+    const written = Object.fromEntries(Object.entries(this.values).filter(([conversation]) =>
+      !this.unwritten.has(conversation) && !conversation.startsWith(NEW_AGENT_PREFIX)));
     if (Object.keys(written).length === 0) removeStored(locationStorageKey(owner, DRAFTS));
     else writeStoredJson(locationStorageKey(owner, DRAFTS), written);
   }

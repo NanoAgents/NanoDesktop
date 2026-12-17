@@ -1776,6 +1776,52 @@ async fn a_refused_or_gone_upload_restarts_only_explicitly() {
 }
 
 #[tokio::test]
+async fn catalog_rich_send_checks_agent_before_consuming_the_file() {
+    use crate::cloud::catalog::NanoCloudSendAgentRequestV1;
+    let t = located_with(
+        json!([
+            {"id":"conversations","version":1}, {"id":"conversations","version":2},
+            {"id":"personas","version":1}
+        ]),
+        false,
+    )
+    .await;
+    t.policy();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("photo.png");
+    std::fs::write(&path, PNG).expect("write");
+    let file = t.pick(vec![path]).await[0].file.clone();
+    let mut turn = t.send_request("msg-persona", vec![file]);
+    for agent_id in [9, 0] {
+        let blocked = t
+            .cloud
+            .send_agent_rich(NanoCloudSendAgentRequestV1 {
+                agent_id,
+                turn: turn.clone(),
+            })
+            .await
+            .expect_err("no overrides");
+        assert_eq!(blocked.code, NanoCloudErrorCodeV1::Invalid.into());
+        turn.session_id = None;
+    }
+    assert!(t.rich.state().calls_to("send").is_empty());
+    t.script("send", Scripted::Json(409,json!({"error":{"code":"message_answered","message":"synthetic","retryable":false},"sessionId":"sess_synthetic01"})));
+    let answer = t
+        .cloud
+        .send_agent_rich(NanoCloudSendAgentRequestV1 { agent_id: 9, turn })
+        .await
+        .expect("agent send");
+    assert!(matches!(
+        answer.outcome,
+        NanoCloudSendOutcomeV1::Answered { .. }
+    ));
+    let calls = t.rich.state().calls_to("send");
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].route, "catalog/agents/9/chat/with-attachments");
+    assert!(calls[0].body.windows(PNG.len()).any(|part| part == PNG));
+}
+
+#[tokio::test]
 async fn an_inline_retry_resumes_the_same_message_and_changed_bytes_are_refused() {
     let t = located().await;
     t.policy();

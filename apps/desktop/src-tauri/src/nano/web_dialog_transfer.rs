@@ -110,6 +110,10 @@ impl From<ContextTransferError> for NanoWebTransferError {
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NanoWebDialogOfferV1 {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    message_count: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    file_count: Option<u64>,
     transfer_id: String,
     workspace_id: String,
     workspace_name: String,
@@ -196,6 +200,7 @@ fn live_connect(
 }
 
 struct Opened {
+    epoch: Option<(u64, u64)>,
     api: Box<dyn TransferApi>,
     /// The account's selected workspace: its id and its name.
     selected: Option<(String, String)>,
@@ -222,6 +227,7 @@ fn open(
     connect: &Connect,
 ) -> Result<Opened, NanoWebTransferError> {
     permitted(nano, host)?;
+    let epoch = nano.window_epoch();
     let account = nano
         .live_account()
         .map_err(|_| NanoWebTransferError::Unavailable)?;
@@ -234,12 +240,43 @@ fn open(
             .find(|workspace| workspace.id == id)
             .map(|workspace| (workspace.id.clone(), workspace.name.clone()))
     });
-    Ok(Opened { api, selected })
+    still_current(nano, host, epoch)?;
+    Ok(Opened {
+        api,
+        selected,
+        epoch,
+    })
+}
+
+fn still_current(
+    nano: &NanoHost,
+    host: &HostState,
+    epoch: Option<(u64, u64)>,
+) -> Result<(), NanoWebDialogError> {
+    permitted(nano, host)?;
+    if epoch != nano.window_epoch() {
+        return Err(NanoWebDialogError::SignInRequired);
+    }
+    Ok(())
 }
 
 /// The offers waiting for this device in the selected workspace.
 #[tauri::command]
 pub async fn nano_web_dialog_offers_v1(
+    nano: State<'_, Arc<NanoHost>>,
+    host: State<'_, HostState>,
+) -> Result<Vec<NanoWebDialogOfferV1>, NanoWebTransferError> {
+    let mut offers = run_offers(&nano, &host, &live_connect).await?;
+    for offer in &mut offers {
+        offer.message_count = None;
+        offer.file_count = None;
+    }
+    Ok(offers)
+}
+
+/// V2 includes message and attachment counts when the server provides them.
+#[tauri::command]
+pub async fn nano_web_dialog_offers_v2(
     nano: State<'_, Arc<NanoHost>>,
     host: State<'_, HostState>,
 ) -> Result<Vec<NanoWebDialogOfferV1>, NanoWebTransferError> {
@@ -265,7 +302,7 @@ pub(crate) async fn run_offers(
     let opened = open(nano, host, connect)?;
     let folder = nano.connector_home(FOLDER);
     let output = nano.connector_home(IMPORT_FOLDER);
-    let allowed = || permitted(nano, host);
+    let allowed = || still_current(nano, host, opened.epoch);
     let selected = opened
         .selected
         .as_ref()
@@ -294,7 +331,7 @@ pub(crate) async fn run_accept(
     let _operation = gate.try_lock().map_err(|_| NanoWebTransferError::Busy)?;
     let folder = nano.connector_home(FOLDER);
     let output = nano.connector_home(IMPORT_FOLDER);
-    let allowed = || permitted(nano, host);
+    let allowed = || still_current(nano, host, opened.epoch);
     let selected = opened
         .selected
         .as_ref()
@@ -319,6 +356,7 @@ async fn list_offers(
         return Ok(Vec::new());
     };
     let offers = transfer.api.list().await?;
+    (transfer.gate)()?;
     let known = Ledger::new(transfer.folder).load().unwrap_or_default();
     let mut shown: Vec<NanoWebDialogOfferV1> = offers
         .into_iter()
@@ -329,6 +367,8 @@ async fn list_offers(
                     && entry.workspace_id == offer.workspace_id
             });
             NanoWebDialogOfferV1 {
+                message_count: offer.message_count,
+                file_count: offer.file_count,
                 transfer_id: offer.transfer_id.as_str().to_owned(),
                 workspace_id: offer.workspace_id,
                 workspace_name: workspace_name.to_owned(),
@@ -364,6 +404,7 @@ async fn accept(
         .find(|offer| offer.transfer_id == id && offer.workspace_id == request.workspace_id)
         .ok_or(NanoWebTransferError::NotFound)?;
 
+    (transfer.gate)()?;
     let ledger = Ledger::new(transfer.folder);
     let known = ledger
         .load()
@@ -378,7 +419,10 @@ async fn accept(
         Some(dialog) => dialog,
         None => fresh(transfer, &ledger, &id, &offer, import).await?,
     };
-    Ok(confirm(transfer, &ledger, &id, dialog).await)
+    (transfer.gate)()?;
+    let response = confirm(transfer, &ledger, &id, dialog).await;
+    (transfer.gate)()?;
+    Ok(response)
 }
 
 /// Downloads, imports and records one offer.
@@ -390,6 +434,22 @@ async fn fresh(
     import: RunImport,
 ) -> Result<NanoWebDialogV1, NanoWebTransferError> {
     let dialog = download_and_import(transfer, id, import).await?;
+    if let Err(error) = (transfer.gate)() {
+        undo_import(transfer.host, &dialog.workspace_id).await;
+        return Err(error.into());
+    }
+    // The server counts attachment references, the importer counts unique
+    // files. Repeated references may only reduce the latter.
+    if offer
+        .message_count
+        .is_some_and(|count| dialog.messages != count)
+        || offer
+            .file_count
+            .is_some_and(|count| dialog.attachments > count)
+    {
+        undo_import(transfer.host, &dialog.workspace_id).await;
+        return Err(NanoWebTransferError::InvalidArchive);
+    }
     let entry = Entry {
         transfer_id: id.as_str().to_owned(),
         workspace_id: offer.workspace_id.clone(),
@@ -657,6 +717,8 @@ mod tests {
 
     fn offer(id: &str, workspace: &str) -> ContextTransferOffer {
         ContextTransferOffer {
+            message_count: None,
+            file_count: None,
             transfer_id: TransferId::parse(id).expect("id"),
             kind: "dialog-continuation".into(),
             schema: "nano-web-dialog-transfer-v1".into(),
@@ -1038,6 +1100,31 @@ mod tests {
         assert_ne!(again.workspace_id, first.workspace_id);
         assert_eq!(projects(&rig.host), before + 1);
         assert_eq!(Ledger::new(&rig.folder).load().expect("ledger").len(), 0);
+        let _ = std::fs::remove_dir_all(rig.directory);
+    }
+
+    #[tokio::test]
+    async fn a_workspace_switch_during_import_never_exposes_or_acknowledges_the_result() {
+        let rig = rig("transfer-switch");
+        let api = FakeApi::new(vec![offer(ID, WORKSPACE)], vec![Ok(())]);
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let before = projects(&rig.host);
+        let guard = || {
+            if seen.lock().expect("seen").is_empty() {
+                Ok(())
+            } else {
+                Err(NanoWebDialogError::SignInRequired)
+            }
+        };
+        let guarded = Transfer {
+            gate: &guard,
+            ..transfer(&rig, &api)
+        };
+        let result = accept(&guarded, &request(ID, WORKSPACE), importing(&seen)).await;
+        assert_eq!(result.err(), Some(NanoWebTransferError::SignInRequired));
+        assert_eq!(api.count("ack"), 0);
+        assert_eq!(projects(&rig.host), before);
+        assert!(Ledger::new(&rig.folder).load().expect("ledger").is_empty());
         let _ = std::fs::remove_dir_all(rig.directory);
     }
 

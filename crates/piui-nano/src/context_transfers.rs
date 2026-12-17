@@ -162,6 +162,10 @@ impl From<TransferId> for String {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContextTransferOffer {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message_count: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub file_count: Option<u64>,
     pub transfer_id: TransferId,
     pub kind: String,
     pub schema: String,
@@ -798,6 +802,9 @@ impl ImportKey {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ContextImportReceipt {
+    /// An opaque, access-checked link to the copy. Older servers omit it.
+    #[serde(default)]
+    pub transfer_id: Option<TransferId>,
     /// The Web dialog id. The WebView does not need it.
     pub session_id: String,
     pub workspace_id: String,
@@ -838,6 +845,25 @@ impl ContextTransferClient {
         key: &ImportKey,
         archive: &File,
     ) -> Result<ContextImportReceipt, ContextImportError> {
+        self.import_archive_for_profile(workspace, key, archive, None)
+            .await
+    }
+
+    /// Like [Self::import_archive], with the profile observed at consent time.
+    /// Legacy callers can omit the header. A bound request never downgrades.
+    ///
+    /// # Errors
+    /// As for [Self::import_archive], plus a refusal if this profile changed.
+    pub async fn import_archive_for_profile(
+        &self,
+        workspace: &ImportWorkspaceId,
+        key: &ImportKey,
+        archive: &File,
+        profile: Option<&str>,
+    ) -> Result<ContextImportReceipt, ContextImportError> {
+        if profile.is_some_and(|id| !crate::cloud::is_profile_id(id)) {
+            return Err(ContextImportError::InvalidWorkspace);
+        }
         let metadata = archive
             .metadata()
             .map_err(|_| ContextImportError::Storage)?;
@@ -880,10 +906,12 @@ impl ContextTransferClient {
             biased;
             () = self.account_ended(&mut changes) => return Err(self.ended().into()),
             result = self.account.send_link_request(self.generation, |client, token| {
-                client
-                    .post(url.clone())
-                    .bearer_auth(token)
-                    .header(ACCEPT, "application/json")
+                let request = client.post(url.clone()).bearer_auth(token);
+                let request = match profile {
+                    Some(id) => request.header("X-Nano-Cloud-Profile", id),
+                    None => request,
+                };
+                request.header(ACCEPT, "application/json")
                     .header(CONTENT_TYPE, CONTEXT_TRANSFER_ARCHIVE_TYPE)
                     .header(CONTENT_LENGTH, length)
                     .header("idempotency-key", key.as_str())
@@ -894,7 +922,66 @@ impl ContextTransferClient {
         if unreadable.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(ContextImportError::Storage);
         }
-        let mut response = response;
+        let receipt = self.import_receipt(response, workspace).await?;
+        if profile.is_some() {
+            self.ensure_current()?;
+        }
+        Ok(receipt)
+    }
+
+    /// Recover the outcome of an ambiguous import without reading files or
+    /// sending any archive. A missing/inaccessible receipt grants no rights.
+    ///
+    /// # Errors
+    /// Refuses stale credentials, invalid profiles and unexpected replies.
+    pub async fn recover_import(
+        &self,
+        workspace: &ImportWorkspaceId,
+        profile: &str,
+        key: &ImportKey,
+    ) -> Result<Option<ContextImportReceipt>, ContextImportError> {
+        if !crate::cloud::is_profile_id(profile) {
+            return Err(ContextImportError::InvalidWorkspace);
+        }
+        self.ensure_current()?;
+        let url = self.config.api_url(&[
+            "workspaces",
+            workspace.as_str(),
+            "context-imports",
+            "receipt",
+        ]);
+        let mut status = self.account.subscribe();
+        let response = tokio::select! {
+            biased;
+            () = self.account_ended(&mut status) => return Err(self.ended().into()),
+            result = self.account.send_link_request(self.generation, |client, token| {
+                client.get(url.clone()).bearer_auth(token)
+                    .header(ACCEPT, "application/json")
+                    .header("X-Nano-Cloud-Profile", profile)
+                    .header("Idempotency-Key", key.as_str())
+                    .timeout(API_TIMEOUT)
+            }) => result?,
+        };
+        self.ensure_current()?;
+        if response.status() == StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if response.status().is_success() && response.status() != StatusCode::OK {
+            return Err(ContextImportError::Protocol);
+        }
+        let receipt = self.import_receipt(response, workspace).await?;
+        self.ensure_current()?;
+        if !receipt.replayed || receipt.transfer_id.is_none() {
+            return Err(ContextImportError::Protocol);
+        }
+        Ok(Some(receipt))
+    }
+
+    async fn import_receipt(
+        &self,
+        mut response: reqwest::Response,
+        workspace: &ImportWorkspaceId,
+    ) -> Result<ContextImportReceipt, ContextImportError> {
         if !response.status().is_success() {
             // A refusal of a generation that already ended is the account's.
             self.ensure_current()?;
@@ -976,6 +1063,9 @@ async fn import_refusal(mut response: reqwest::Response) -> ContextImportError {
 
 fn classify_import(status: u16, code: Option<&str>) -> ContextImportError {
     match code {
+        Some("profile_changed") => {
+            return ContextImportError::Account(NanoError::WorkspaceNotFound);
+        }
         Some(CODE_ATTACHMENTS_NOT_SUPPORTED) => return ContextImportError::AttachmentsNotSupported,
         Some(CODE_INVALID_ARCHIVE) => return ContextImportError::InvalidArchive,
         Some(CODE_IDEMPOTENCY_CONFLICT) => return ContextImportError::IdempotencyConflict,
@@ -2080,6 +2170,79 @@ mod import_tests {
     }
 
     #[tokio::test]
+    async fn copies_keep_the_selected_profile_and_only_return_an_opaque_link() {
+        let f = fixture().await;
+        let mut answer = receipt(false);
+        answer["transferId"] = json!("ctr_1234567890123456789012");
+        f.server.answer(201, answer);
+        let zip = file_with(&archive_bytes());
+        let sent = f
+            .client
+            .import_archive_for_profile(&workspace(), &key(), &zip, Some("prf_8"))
+            .await
+            .expect("created");
+        assert_eq!(
+            sent.transfer_id.expect("link").as_str(),
+            "ctr_1234567890123456789012"
+        );
+        assert_eq!(f.server.calls()[0].headers["x-nano-cloud-profile"], "prf_8");
+        assert_eq!(
+            f.client
+                .import_archive_for_profile(&workspace(), &key(), &zip, Some("prf_08"))
+                .await,
+            Err(ContextImportError::InvalidWorkspace)
+        );
+        assert_eq!(f.server.calls().len(), 1);
+        assert_eq!(
+            classify_import(409, Some("profile_changed")),
+            ContextImportError::Account(NanoError::WorkspaceNotFound)
+        );
+    }
+
+    #[tokio::test]
+    async fn recovering_a_lost_receipt_never_posts_content_and_requires_the_same_profile() {
+        let f = fixture().await;
+        let mut saved = receipt(true);
+        saved["transferId"] = json!("ctr_1234567890123456789012");
+        f.server.answer(200, saved);
+        let got = f
+            .client
+            .recover_import(&workspace(), "prf_8", &key())
+            .await
+            .expect("ok")
+            .expect("receipt");
+        assert!(got.replayed);
+        assert_eq!(
+            got.transfer_id.expect("link").as_str(),
+            "ctr_1234567890123456789012"
+        );
+        let call = &f.server.calls()[0];
+        assert_eq!(call.method, "GET");
+        assert_eq!(
+            call.uri,
+            format!("/api/desktop/v1/workspaces/{WORKSPACE}/context-imports/receipt")
+        );
+        assert_eq!(call.headers["x-nano-cloud-profile"], "prf_8");
+        assert_eq!(call.headers["idempotency-key"], key().as_str());
+        assert!(call.body.is_empty());
+        f.server.answer(404, error("import_not_found"));
+        assert_eq!(
+            f.client.recover_import(&workspace(), "prf_8", &key()).await,
+            Ok(None)
+        );
+        f.server.answer(409, error("import_in_progress"));
+        assert_eq!(
+            f.client.recover_import(&workspace(), "prf_8", &key()).await,
+            Err(ContextImportError::ImportInProgress)
+        );
+        f.server.answer(200, receipt(false));
+        assert_eq!(
+            f.client.recover_import(&workspace(), "prf_8", &key()).await,
+            Err(ContextImportError::Protocol)
+        );
+    }
+
+    #[tokio::test]
     async fn the_exact_archive_goes_with_its_length_key_and_bearer() {
         let f = fixture().await;
         f.server.answer(201, receipt(false));
@@ -2092,6 +2255,7 @@ mod import_tests {
         assert_eq!(
             sent,
             ContextImportReceipt {
+                transfer_id: None,
                 session_id: "hs_synthetic".into(),
                 workspace_id: WORKSPACE.into(),
                 imported: 3,

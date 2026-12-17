@@ -1,7 +1,7 @@
 import type {
   NanoWebDialogAcceptRequestV1,
   NanoWebDialogAcceptedV1,
-  NanoWebDialogOfferV1,
+  NanoWebDialogOfferV2,
   NanoWebDialogV1,
 } from '../../../../../contracts/nano-web-dialog-v1';
 import type { LabHandlers } from './labHandlers';
@@ -107,24 +107,35 @@ export function createLabNanoWebDialog(
   }
 
   /** The server's list for this device, before the host narrows it to the selected workspace. */
-  function waiting(): readonly NanoWebDialogOfferV1[] {
+  function waiting(): readonly NanoWebDialogOfferV2[] {
     const status = account.status();
     const selected = status.selectedWorkspaceId;
     if (!selected) return [];
     const workspaceName = status.workspaces.find((workspace) => workspace.id === selected)?.name ?? '';
-    const make = (transferId: string, workspaceId: string, createdAt: string): NanoWebDialogOfferV1 => ({
+    const make = (transferId: string, workspaceId: string, createdAt: string): NanoWebDialogOfferV2 => ({
       transferId,
       workspaceId,
       workspaceName,
       createdAt,
       expiresAt: '2099-01-01T00:00:00Z',
       opened: recorded.has(transferId),
+      messageCount: 4,
+      fileCount: 1,
     });
     return [
       make(LAB_WEB_CONTEXT_IDS.older, selected, '2026-11-28T09:00:00Z'),
       make(LAB_WEB_CONTEXT_IDS.newer, selected, '2026-11-28T10:00:00Z'),
       make(LAB_WEB_CONTEXT_IDS.elsewhere, `${selected}-other`, '2026-11-28T11:00:00Z'),
     ].filter((offer) => !confirmed.has(offer.transferId));
+  }
+
+  function offers(): readonly NanoWebDialogOfferV2[] {
+    refuseUnlessUsable();
+    if (incoming === 'empty') return [];
+    const selected = account.status().selectedWorkspaceId;
+    return waiting()
+      .filter((offer) => offer.workspaceId === selected)
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   }
 
   return {
@@ -135,14 +146,9 @@ export function createLabNanoWebDialog(
       const workspaceId = addRestrictedProject();
       return { workspaceId, messages: 4, attachments: 1, context: LAB_WEB_DIALOG_CONTEXT };
     },
-    nano_web_dialog_offers_v1: (): readonly NanoWebDialogOfferV1[] => {
-      refuseUnlessUsable();
-      if (incoming === 'empty') return [];
-      const selected = account.status().selectedWorkspaceId;
-      return waiting()
-        .filter((offer) => offer.workspaceId === selected)
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-    },
+    nano_web_dialog_offers_v1: () => offers().map(({ transferId, workspaceId, workspaceName, createdAt, expiresAt, opened }) =>
+      ({ transferId, workspaceId, workspaceName, createdAt, expiresAt, opened })),
+    nano_web_dialog_offers_v2: offers,
     nano_web_dialog_accept_v1: (args): NanoWebDialogAcceptedV1 => {
       refuseUnlessUsable();
       const { request } = (args ?? {}) as { request?: NanoWebDialogAcceptRequestV1 };

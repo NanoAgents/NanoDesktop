@@ -191,6 +191,9 @@ pub enum NanoWorkspaceRoleV1 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NanoWorkspaceV1 {
+    /// Active profile of this account in this workspace, when offered by /me.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_id: Option<String>,
     pub id: String,
     pub name: String,
     pub role: NanoWorkspaceRoleV1,
