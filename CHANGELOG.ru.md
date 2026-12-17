@@ -6,6 +6,12 @@
 
 Пока нет изменений.
 
+## [0.3.32] - 2026-12-18
+
+### Проверка правок
+
+- Сравните черновик с новой редакцией по абзацам. Проверьте перемещённые фрагменты, имена, суммы и даты, затем выберите нужные правки.
+
 ## [0.3.31] - 2026-12-18
 
 ### Работа в облаке
@@ -96,7 +102,8 @@
 - Pi по отдельности сообщает, что не так с подключением: не найден адрес (DNS), сбой защищённого соединения (TLS), отказ в соединении или истёкшее время ожидания. Подробности появляются, если Pi их передаёт.
 - Пока создаётся ветка разговора, на кнопках сообщения виден индикатор выполнения.
 
-[Unreleased]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.31...HEAD
+[Unreleased]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.32...HEAD
+[0.3.32]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.31...v0.3.32
 [0.3.31]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.30...v0.3.31
 [0.3.30]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.29...v0.3.30
 [0.3.29]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.28...v0.3.29

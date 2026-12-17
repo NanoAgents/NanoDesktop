@@ -16,6 +16,8 @@ export { mountWorkLine } from './workLine';
 export type { WorkLineV1 } from '../../../contracts/work-line-v1';
 export { mountWorkCatalog } from '../../../apps/desktop/src/shared/catalog/workCatalog';
 export { mountMeetingNote } from './meetingNote';
+export { mountRevisionReview } from './revisionReview';
+export type { RevisionReviewOptionsV1, RevisionReviewHandleV1 } from '../../../contracts/revision-review-v1';
 export type { MeetingNoteOptionsV1, MeetingNoteHandleV1 } from '../../../contracts/meeting-note-v1';
 export { workTextGuides } from '../../../apps/desktop/src/features/locale/workTextGuides';
 export { workChoices, currentWorkChoice } from '../../../apps/desktop/src/shared/catalog/workChoice';
