@@ -24,6 +24,9 @@ import {
   type NanoCloudCaseCardV1, type NanoCloudCaseDetailV1, type NanoCloudCaseRequestV1, type NanoCloudTargetRequestV1,
 } from '../../../../../contracts/nano-cloud-cases-v1';
 import { NANO_ACCOUNT_EVENT_V1 } from '../../../../../contracts/nano-account-v1';
+import {
+  BUSINESS_SECTION_GRANTS_V1 as SECTION, NANO_CLOUD_OPEN_BUSINESS_SECTION_V1, type NanoCloudBusinessSectionRequestV1,
+} from '../../../../../contracts/nano-cloud-business-sections-v1';
 import { ASSISTANT_GRANTS_V1, NANO_CLOUD_OPEN_ASSISTANT_V1, type NanoCloudAssistantRequestV1 } from '../../../../../contracts/nano-cloud-assistants-v1';
 import { NANO_CLOUD_CATALOG_COMMANDS_V1 as catalog, type NanoCloudScheduleV1 } from '../../../../../contracts/nano-cloud-catalog-v1';
 import { NANO_CLOUD_SCHEDULES_V2, type NanoCloudSchedulesAnswerV2 } from '../../../../../contracts/nano-cloud-schedules-v2';
@@ -181,6 +184,7 @@ export interface LabNanoCloudOptions {
   /** Explicit legacy and revision-bound schedule fixtures. */
   readonly schedules?: 'runtime' | 'graphs' | 'catalog';
   /** Revocation after discovery affects only creation, never the department library. */
+  readonly sections?: 'member' | 'admin' | 'revoked';
   readonly assistants?: 'new' | 'department' | 'both' | 'revoked';
 }
 
@@ -196,6 +200,7 @@ const SCHEMAS = {
   catalog: object({ fence: FENCE }),
   catalogPage: object({ fence: FENCE, destination: enumOf(['skills', 'tasks', 'schedule', 'graphs']) }),
   catalogSkill: object({ fence: FENCE, agentId: u32 }),
+  section: object({ fence: FENCE, destination: enumOf(['people', 'usage', 'devices', 'audit']) }),
   assistant: object({ fence: FENCE, destination: enumOf(['new', 'department']) }),
   cases: object({ fence: FENCE }),
   detail: object({ fence: FENCE, id: string }),
@@ -324,7 +329,9 @@ export function createLabNanoCloud(
   }
 
   const pages = cloudOptions.schedules === 'catalog';
-  const { assistants } = cloudOptions;
+  const { assistants, sections } = cloudOptions;
+  const sectionGrants = sections === 'admin' || sections === 'revoked'
+    ? Object.values(SECTION) : sections === 'member' ? [SECTION.people, SECTION.usage] : [];
   const creation = !!assistants && assistants !== 'department';
   const department = !!assistants && assistants !== 'new';
 
@@ -334,7 +341,8 @@ export function createLabNanoCloud(
     return { ...base, families: [
       { id: 'conversations', version: 1 },
       ...(cloudOptions.rich === false ? [] : [{ id: 'conversations', version: 2 } as const]),
-      ...(cloudOptions.cases ? [{ id: 'business', version: 1 } as const] : []),
+      ...(cloudOptions.cases || sections ? [{ id: 'business', version: 1 } as const] : []),
+      ...sectionGrants,
       ...(creation ? [ASSISTANT_GRANTS_V1.new] : []),
       ...(department ? [ASSISTANT_GRANTS_V1.department] : []),
       ...(caseScenario(cloudOptions.cases) ? [{ id: 'business', version: 2 } as const] : []),
@@ -759,6 +767,15 @@ export function createLabNanoCloud(
         throw refusal('not-found');
       }
       // No browser, credentials or navigation in the Lab.
+      return answer(fence, {});
+    },
+    [NANO_CLOUD_OPEN_BUSINESS_SECTION_V1]: async (args) => {
+      await gate(NANO_CLOUD_OPEN_BUSINESS_SECTION_V1);
+      const { fence, request } = admit<NanoCloudBusinessSectionRequestV1>(args, 'section');
+      if (!sectionGrants.some((grant) => grant.id === SECTION[request.destination].id)
+        || (sections === 'revoked' && (request.destination === 'audit' || request.destination === 'devices'))) {
+        throw refusal('feature-unavailable');
+      }
       return answer(fence, {});
     },
     [NANO_CLOUD_OPEN_ASSISTANT_V1]: async (args) => {

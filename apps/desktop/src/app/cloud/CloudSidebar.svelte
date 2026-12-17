@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
+  import type { BusinessSectionV1 } from '../../../../../contracts/nano-cloud-business-sections-v1';
   import Settings from '@lucide/svelte/icons/settings';
   import UserRoundPlus from '@lucide/svelte/icons/user-round-plus';
   import UsersRound from '@lucide/svelte/icons/users-round';
@@ -35,8 +36,14 @@
     return () => clearInterval(timer);
   });
 
+  const sections = {
+    people: 'Company employees',
+    usage: 'Usage and costs',
+    devices: 'Company devices',
+    audit: 'Company audit log',
+  } as const satisfies Record<BusinessSectionV1, string>;
   const route = $derived(cloud?.route);
-  const assistants = $derived(cloud?.assistants);
+  const shortcuts = $derived(cloud?.shortcuts);
   const items = $derived(cloud?.conversations ?? []);
   // Search needs the owner's live policy; an owner without the rich family has none.
   const search = $derived(cloud?.rich?.search);
@@ -56,24 +63,40 @@
       <span class="nav-item__label">{$t('New conversation')}</span>
       <Kbd keys="Mod+N" />
     </button>
-    {#if assistants}
-      {#if assistants.available('new')}
-        <button type="button" class="nav-item" disabled={!!assistants.opening} aria-busy={assistants.opening === 'new'}
-          title={$t('Opens in a separate cloud window')} onclick={() => void assistants?.open('new')}>
+    {#if shortcuts}
+      {#if shortcuts.available('new')}
+        <button type="button" class="nav-item" disabled={!!shortcuts.opening} aria-busy={shortcuts.opening === 'new'}
+          title={$t('Opens in a separate cloud window')} onclick={() => void shortcuts?.open('new')}>
           <UserRoundPlus size={16} />
           <span class="nav-item__label">{$t('Create assistant')}</span>
           <ExternalLink size={13} />
         </button>
       {/if}
-      {#if assistants.available('department')}
-        <button type="button" class="nav-item" disabled={!!assistants.opening} aria-busy={assistants.opening === 'department'}
-          title={$t('Opens in a separate cloud window')} onclick={() => void assistants?.open('department')}>
+      {#if shortcuts.available('department')}
+        <button type="button" class="nav-item" disabled={!!shortcuts.opening} aria-busy={shortcuts.opening === 'department'}
+          title={$t('Opens in a separate cloud window')} onclick={() => void shortcuts?.open('department')}>
           <UsersRound size={16} />
           <span class="nav-item__label">{$t('Department assistants')}</span>
           <ExternalLink size={13} />
         </button>
       {/if}
-      {#if assistants.issue}<p class="hint" role="alert">{$t(assistants.issue)}</p>{/if}
+      {#if shortcuts.sections.length}
+        <div class="company-links" role="group" aria-label={$t('Company sections')}>
+          {#each shortcuts.sections as page (page)}
+            <button type="button" class="nav-item" disabled={!!shortcuts.opening}
+              aria-busy={shortcuts.opening === page} title={$t('Opens in a separate cloud window')}
+              aria-describedby={page === 'usage' ? 'cloud-usage-scope' : undefined}
+              onclick={() => void shortcuts?.open(page)}>
+              <span class="nav-item__label">{$t(sections[page])}</span>
+              <ExternalLink size={13} />
+            </button>
+          {/each}
+          {#if shortcuts.available('usage')}
+            <small id="cloud-usage-scope">{$t('Employees see their own costs. Company reports require separate access.')}</small>
+          {/if}
+        </div>
+      {/if}
+      {#if shortcuts.issue}<p class="hint" role="alert">{$t(shortcuts.issue)}</p>{/if}
     {/if}
   </div>
 
@@ -144,6 +167,36 @@
     display: grid;
     gap: 1px;
     flex: none;
+  }
+  .company-links {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1px;
+    border-top: 1px solid var(--piui-border);
+    padding-top: var(--piui-space-1);
+    margin-top: var(--piui-space-1);
+  }
+  .company-links .nav-item {
+    gap: var(--piui-space-1);
+    text-align: start;
+    height: auto;
+    min-height: 30px;
+  }
+  .company-links .nav-item__label {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .company-links small {
+    grid-column: 1 / -1;
+    color: var(--piui-text-muted);
+    font-size: var(--piui-text-xs);
+    padding: 0 var(--piui-space-2) var(--piui-space-1);
+  }
+  .cloud-nav:has(.company-links) {
+    overflow-y: auto;
+  }
+  .cloud-nav:has(.company-links) .tree {
+    min-height: 30px;
   }
   .nav-item {
     display: flex;

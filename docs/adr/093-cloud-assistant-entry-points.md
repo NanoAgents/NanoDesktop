@@ -25,3 +25,24 @@ place. The web app owns the form, trial, department library and permissions.
 Reopening the existing agent picker reads the current server list. A lost
 grant hides only that action for the current owner. A changed profile causes
 fresh discovery. No failed launch is replayed automatically.
+
+## Company sections in the same sidebar
+
+The main window can also request `nano_cloud_open_business_section_v1`.
+Each destination requires `business@1` and the corresponding family for
+the current workspace and profile.
+
+| Context family | IPC destination | Server target |
+| --- | --- | --- |
+| `businesspeople@1` | `people` | `business/people` |
+| `businessusage@1` | `usage` | `business/usage` |
+| `businessdevices@1` | `devices` | `business/devices` |
+| `businessaudit@1` | `audit` | `business/audit` |
+
+The server advertises people and usage to active company members. Employees
+see their own costs. Company totals require separate permission. Only an
+administrator can open devices or the audit log. No role, employee list or
+cost data enters the sidebar. The server checks membership and permissions
+again for the exact target before launching the existing isolated window.
+The web page still checks each read and action. Older hosts ignore unknown
+families, and a missing grant never falls back to a broader page.

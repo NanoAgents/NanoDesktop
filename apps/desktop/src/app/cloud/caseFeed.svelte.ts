@@ -65,6 +65,10 @@ export class CaseFeed {
   saving = $state<string | undefined>();
   private reading = false;
   private mounted = false;
+  // Only the authorized case view can attest to PC independence. A work-status
+  // v1 banner, a selected server, and a pending write provide no such proof.
+  confirmed = $state(false);
+  private connectivity = 0;
   private sequence = 0;
   // Quiet refreshes replace older reads, never a pending receipt check.
   private navigation = 0;
@@ -96,6 +100,7 @@ export class CaseFeed {
   }
 
   private clear() {
+    this.confirmed = false;
     clearTimeout(this.expiry);
     this.desk = undefined;
     this.cards = [];
@@ -162,6 +167,7 @@ export class CaseFeed {
   async refresh(id?: string, quiet = false): Promise<void> {
     if (!this.mounted || this.writing || (quiet && (this.reading || this.opening))) return;
     const sequence = ++this.sequence;
+    const connection = this.connectivity;
     this.reading = true;
     this.retryRead = undefined;
     let retainDraft = quiet && !!this.desk;
@@ -195,8 +201,10 @@ export class CaseFeed {
         else { this.cards = result; this.show(undefined); }
       }
       this.connection = undefined;
+      this.confirmed = !!this.live && connection === this.connectivity && navigator.onLine && !document.hidden;
     } catch (error) {
       if (!this.mounted || sequence !== this.sequence) return;
+      this.confirmed = false;
       const temporary = transient.includes(codeOf(error));
       if (temporary && retainDraft) this.connection = describeCaseProblem(error);
       else {
@@ -287,6 +295,7 @@ export class CaseFeed {
     ++this.navigation;
     const sequence = ++this.sequence;
     this.reading = false;
+    this.confirmed = false;
     this.writing = true;
     this.notice = undefined;
     this.recovered = undefined;
@@ -332,18 +341,25 @@ export class CaseFeed {
       })();
     }
     const timer = this.client ? setInterval(resume, VISIBLE_REFRESH_MS) : undefined;
+    const offline = () => {
+      this.connectivity++;
+      this.confirmed = false;
+    };
+    const reconnect = () => { offline(); resume(); };
+    window.addEventListener('offline', offline);
     window.addEventListener('focus', resume);
-    window.addEventListener('online', resume);
-    document.addEventListener('visibilitychange', resume);
+    window.addEventListener('online', reconnect);
+    document.addEventListener('visibilitychange', reconnect);
     return () => {
       this.mounted = false;
       ++this.sequence;
       clearInterval(timer);
       clearTimeout(this.expiry);
+      window.removeEventListener('offline', offline);
       window.removeEventListener('focus', resume);
-      window.removeEventListener('online', resume);
+      window.removeEventListener('online', reconnect);
       this.focusHeading = undefined;
-      document.removeEventListener('visibilitychange', resume);
+      document.removeEventListener('visibilitychange', reconnect);
     };
   }
 }

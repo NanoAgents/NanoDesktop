@@ -119,7 +119,15 @@
   {:else if detail}
     {@const current = detail}
     <div class="facts">
-      <WorkStatus status={status(current.card.state)} />
+      {#if live && feed.confirmed && live.card.state === 'running' && live.card.independent}
+        <p role="status"><strong>{$t('The server is running this reconciliation. It no longer needs your computer.')}</strong></p>
+      {:else if live && feed.confirmed && (live.card.state === 'review' || live.card.state === 'approved') && live.summary}
+        <p role="status">{$t('The result is on the server. You can continue on another device.')}</p>
+      {:else if live && (live.card.state === 'running' || live.card.state === 'queued')}
+        <p role="status">{$t('Checking the server. Keep your computer on for now.')}</p>
+      {:else}
+        <WorkStatus status={status(current.card.state)} />
+      {/if}
       <p>{$t('Revision {0}', [current.card.revision])} · {$t(label(current.card.state))}</p>
       {#if live}<CaseDecision {feed} view={live} kind="control" />{/if}
       <Button variant={!live && current.card.canDecide ? 'primary' : 'secondary'} loading={feed.opening}

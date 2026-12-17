@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { AssistantDestinationV1 } from '../../../../contracts/nano-cloud-assistants-v1';
 import { hostFence, requestFence } from '../shared/location/workLocation';
 import { parseCloudLocationContextV2 } from '../shared/location/cloudFamilies';
-import { cloudAssistantClient } from './nanoCloudAssistants';
+import { cloudShortcutClient } from './nanoCloudAssistants';
 import type { HostInvoke } from './transport';
 
 const location = { kind: 'cloud', accountId: 'usr_synthetic01', workspaceId: 'ws_synthetic01', profileId: 'prf_101' } as const;
@@ -18,7 +18,7 @@ function source(grants: string[], answer: unknown = reply) {
     calls.push({ command, args });
     return answer as T;
   };
-  const client = cloudAssistantClient(context, () => requestFence(fence, generation), invoke);
+  const client = cloudShortcutClient(context, () => requestFence(fence, generation), invoke);
   return { calls, client, rebind: () => generation++ };
 }
 
@@ -57,5 +57,31 @@ describe('fixed assistant destinations', () => {
     const opening = client.open('department');
     rebind();
     await expect(opening).rejects.toMatchObject({ code: 'stale-fence' });
+  });
+});
+
+describe('company section launches', () => {
+  it.each(['people', 'usage', 'devices', 'audit'] as const)('requires both grants for %s', async (destination) => {
+    const grant = 'business' + destination;
+    for (const unavailable of [['business', 'workcatalog', 'departmentassistants'], [grant]]) {
+      const { client, calls } = source(unavailable);
+      await expect(client.open(destination)).rejects.toMatchObject({ code: 'feature-unavailable' });
+      expect(calls).toEqual([]);
+    }
+    const { client, calls } = source(['business', grant]);
+    const other = destination === 'people' ? 'usage' : 'people';
+    await expect(client.open(other)).rejects.toMatchObject({ code: 'feature-unavailable' });
+    await client.open(destination);
+    expect(calls).toEqual([{ command: 'nano_cloud_open_business_section_v1', args: { request: { fence, destination } } }]);
+  });
+
+  it('rejects changed custody or an untrusted launch answer', async () => {
+    const grants = ['business', 'businessaudit'];
+    const { client, rebind } = source(grants);
+    const pending = client.open('audit');
+    rebind();
+    await expect(pending).rejects.toMatchObject({ code: 'stale-fence' });
+    await expect(source(grants, { ...reply, url: 'https://invalid.example/' }).client.open('audit'))
+      .rejects.toMatchObject({ code: 'invalid-answer' });
   });
 });

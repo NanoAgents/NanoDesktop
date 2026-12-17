@@ -5,7 +5,7 @@ import { nanoCloudContextHost } from './nanoCloudContextClient';
 import { nanoCloudRichHost } from './nanoCloudRichClient';
 import { nanoCloudShellHost } from './nanoCloudStreamClient';
 import { cloudCaseClient } from './nanoCloudCases';
-import { cloudAssistantClient } from './nanoCloudAssistants';
+import { cloudShortcutClient } from './nanoCloudAssistants';
 import { hostInvoke, hostListen } from './transport';
 
 vi.mock('./transport', () => ({ hostRemote: true, hostInvoke: vi.fn(), hostListen: vi.fn() }));
@@ -21,12 +21,17 @@ it('never routes credentials, messages, files or company pages through a remote 
   await expect(nanoCloudShellHost.readStream(fence, 'str_hidden')).rejects.toMatchObject({ code: 'stale-fence' });
   await expect(nanoCloudRichHost.pickFiles(fence)).rejects.toMatchObject({ code: 'stale-fence' });
   await expect(cloudCaseClient(() => fence).list()).rejects.toMatchObject({ code: 'stale-fence' });
-  const assistants = cloudAssistantClient({
+  const assistants = cloudShortcutClient({
     location: { kind: 'cloud', accountId: 'usr_synthetic01', workspaceId: 'ws_synthetic01', profileId: 'prf_101' },
-    accountGeneration: 2, families: [{ id: 'conversations', version: 1 }, { id: 'assistantcreate', version: 1 }],
+    accountGeneration: 2, families: [
+      { id: 'conversations', version: 1 }, { id: 'assistantcreate', version: 1 },
+      { id: 'business', version: 1 }, { id: 'businessaudit', version: 1 },
+    ],
   }, () => fence);
   expect(assistants.allows('new')).toBe(false);
   await expect(assistants.open('new')).rejects.toMatchObject({ code: 'feature-unavailable' });
+  expect(assistants.allows('audit')).toBe(false);
+  await expect(assistants.open('audit')).rejects.toMatchObject({ code: 'feature-unavailable' });
   expect(hostInvoke).not.toHaveBeenCalled();
   expect(hostListen).not.toHaveBeenCalled();
 });

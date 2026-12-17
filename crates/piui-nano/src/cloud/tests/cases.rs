@@ -181,6 +181,108 @@ async fn sso_link_is_one_confirmed_destination_on_the_device_origin() {
 }
 
 #[tokio::test]
+async fn business_sections_require_current_membership_and_the_exact_section() {
+    use super::business::{
+        NanoCloudBusinessSectionRequestV1 as Request, NanoCloudBusinessSectionV1 as Section,
+    };
+    let (server, _account, cloud) = cloud_server().await;
+    business(&server);
+    let old = open_location(&cloud).await;
+    for invalid in [
+        json!({"fence":to_value(&old),"destination":"business/people"}),
+        json!({"fence":to_value(&old),"destination":"usage","profileId":"prf_1"}),
+        json!({"fence":to_value(&old),"destination":"audit","url":"https://invalid.example/"}),
+    ] {
+        assert!(serde_json::from_value::<Request>(invalid).is_err());
+    }
+    let request = |fence: &NanoCloudHostFenceV1, destination| Request {
+        fence: fence.clone(),
+        destination,
+    };
+    let denied = |request| cloud.business_section_ticket(request);
+    let before = cloud_calls(&server).len();
+    assert_eq!(
+        denied(request(&old, Section::People))
+            .await
+            .err()
+            .unwrap()
+            .code,
+        Code::FeatureUnavailable
+    );
+    assert_eq!(cloud_calls(&server).len(), before);
+    server.state().cloud.as_mut().unwrap().context["families"] =
+        json!([{"id":"conversations","version":1},{"id":"businesspeople","version":1}]);
+    let orphan = open_location(&cloud).await;
+    assert_eq!(
+        denied(request(&orphan, Section::People))
+            .await
+            .err()
+            .unwrap()
+            .code,
+        Code::FeatureUnavailable
+    );
+
+    for (family, route, destination, other) in [
+        (
+            "businesspeople",
+            "business/people",
+            Section::People,
+            Section::Usage,
+        ),
+        (
+            "businessusage",
+            "business/usage",
+            Section::Usage,
+            Section::People,
+        ),
+        (
+            "businessdevices",
+            "business/devices",
+            Section::Devices,
+            Section::Audit,
+        ),
+        (
+            "businessaudit",
+            "business/audit",
+            Section::Audit,
+            Section::Devices,
+        ),
+    ] {
+        business(&server);
+        server.state().cloud.as_mut().unwrap().context["families"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"id":family,"version":1}));
+        let fence = open_location(&cloud).await;
+        let owner = cloud.admit(&fence).unwrap();
+        let before = cloud_calls(&server).len();
+        assert_eq!(
+            denied(request(&fence, other)).await.err().unwrap().code,
+            Code::FeatureUnavailable
+        );
+        assert_eq!(cloud_calls(&server).len(), before);
+        answer(
+            &server,
+            "launch",
+            200,
+            json!({
+                "url":format!("{}/api/hermes/sso/desktop?code=synthetic", server.origin),
+                "expiresAt":"later","target":route,"workspaceId":owner.custody.workspace,"profileId":owner.profile
+            }),
+        );
+        let ticket = cloud
+            .business_section_ticket(request(&fence, destination))
+            .await
+            .unwrap();
+        assert_eq!(cloud_calls(&server).last().unwrap().target, route);
+        assert!(ticket.url().is_some());
+        business(&server);
+        open_location(&cloud).await;
+        assert!(ticket.url().is_none());
+    }
+}
+
+#[tokio::test]
 async fn assistant_launch_requires_its_own_grant_and_exact_confirmation() {
     let (server, _account, cloud) = cloud_server().await;
     for (family, expected, allowed, refused) in [
