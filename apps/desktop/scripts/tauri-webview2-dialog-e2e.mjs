@@ -730,6 +730,7 @@ async function waitForAutomationPage(
   expectedPageUrl,
   boundMs,
   ownedChild,
+  fixture,
   minimumGeneration = 0,
 ) {
   const deadline = Date.now() + boundMs;
@@ -742,7 +743,17 @@ async function waitForAutomationPage(
     ) return page;
     await raceChildFailure(() => waitFor(100), ownedChild, 'Tauri WebView2');
   }
-  throw new Error('No stable debug-only WebView automation page became ready.');
+  const progress = {
+    generation: automation.generation,
+    minimumGeneration,
+    responses: automation.responseCounts,
+    profile: existsSync(fixture.webviewData) && readdirSync(fixture.webviewData).length > 0,
+    database: existsSync(join(fixture.tauriAppData, TAURI_DATABASE_FILE)),
+    localState: existsSync(join(fixture.webviewData, 'EBWebView', 'Local State')),
+    defaultProfile: existsSync(join(fixture.webviewData, 'EBWebView', 'Default')),
+    gpuCache: existsSync(join(fixture.webviewData, 'EBWebView', 'Default', 'GPUCache')),
+  };
+  throw new Error(`No stable debug-only WebView automation page became ready. ${JSON.stringify(progress)}`);
 }
 
 function compilerArtifactFromBuildLog(buildLog, cargoTargetDirectory) {
@@ -1076,7 +1087,7 @@ wire_api = "responses"
     // Starting a freshly linked native binary is part of startup, not a UI
     // command. Use the harness's existing startup bound for its Job handshake.
     await waitForStarted(app, STARTUP_BOUND_MS, 'Tauri WebView2');
-    await waitForAutomationPage(automation, pageOrigin, STARTUP_BOUND_MS, app);
+    await waitForAutomationPage(automation, pageOrigin, STARTUP_BOUND_MS, app, fixture);
     assertIsolatedTauriData(fixture);
     let screenshotSequence = 0;
     const ownedWindowMeasurements = [];
@@ -1164,6 +1175,7 @@ wire_api = "responses"
         pageOrigin,
         STARTUP_BOUND_MS,
         app,
+        fixture,
         safeModeMinimumGeneration,
       );
       }
