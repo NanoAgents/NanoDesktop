@@ -16,6 +16,7 @@ import {
   nanoRemoteViewerSocketPath,
 } from '../../../contracts/nano-remote-v1';
 import { WORK_STOP_COMMAND } from '../../../contracts/work-stop-v1';
+import { HEADLESS_STATUS_COMMAND, HEADLESS_PROFILE, NO_DESKTOP_SHELL } from '../../../contracts/nano-headless-status-v1';
 
 /**
  * Test stand for the remote shell. One process plays the two ends the browser never talks to
@@ -94,6 +95,7 @@ export async function seedRemotePipeline(lab: RemoteLab, name: string, reuseMemb
 export type ApprovalMode = 'manual' | 'auto';
 
 export interface LabOptions {
+  statusCount?: number;
   /** Lose the next start acknowledgement after its run has been persisted. */
   failNextStartReply?: boolean;
   approval: ApprovalMode;
@@ -139,17 +141,19 @@ export class Viewer {
   /** The person pressed Allow on the desktop. */
   approve(): void {
     if (!this.proven || this.welcomed) return;
+    const status = this.lab.options.statusCount !== undefined;
     this.send({
       k: 'welcome',
       proto: 1,
       device: { id: this.deviceId, name: DEVICES[this.deviceId] ?? this.deviceId },
       app: { version: '0.0.0-e2e' },
       grant: 'once',
-      shell: { ...NANO_REMOTE_SHELL_CONTRACTS, ...this.lab.options.shell },
-      commands: this.lab.options.commands ?? [...supportedCommands],
-      channels: [...NANO_REMOTE_CHANNELS],
+      shell: status ? NO_DESKTOP_SHELL : { ...NANO_REMOTE_SHELL_CONTRACTS, ...this.lab.options.shell },
+      commands: status ? [HEADLESS_STATUS_COMMAND] : this.lab.options.commands ?? [...supportedCommands],
+      channels: status ? [] : [...NANO_REMOTE_CHANNELS],
     });
     this.welcomed = true;
+    if (status) return;
     for (const channel of NANO_REMOTE_CHANNELS) {
       void this.lab.host().then((host) => host.listen(channel, (payload) => {
         this.events.push({ channel, payload });
@@ -302,7 +306,8 @@ export class Viewer {
     }
     this.proven = true;
     this.lab.proofs += 1;
-    this.send({ k: 'approval', code: this.code, expiresIn: NANO_REMOTE_LIMITS.pairingSeconds });
+    this.send({ k: 'approval', code: this.code, expiresIn: NANO_REMOTE_LIMITS.pairingSeconds,
+      ...(this.lab.options.statusCount === undefined ? {} : { profile: HEADLESS_PROFILE }) });
     if (this.lab.options.approval === 'auto') this.approve();
   }
 
@@ -315,6 +320,11 @@ export class Viewer {
     const args = typeof message.args === 'object' && message.args !== null ? message.args as Record<string, unknown> : {};
     this.requests.push({ command: cmd, args });
     this.lab.requests.push({ command: cmd, args });
+    if (this.lab.options.statusCount !== undefined) {
+      if (cmd !== HEADLESS_STATUS_COMMAND || Object.keys(args).length) this.answer(id, false, { code: 'remote-not-allowed' });
+      else this.answer(id, true, { protocol: 1, openTransfers: this.lab.options.statusCount });
+      return;
+    }
     if (!(this.lab.options.commands ?? supportedCommands).includes(cmd)) {
       this.send({ k: 'res', id, ok: false, error: { code: 'remote-not-allowed' } });
       return;

@@ -25,6 +25,7 @@ use piui_nano::execution_hosts::{
 };
 use piui_nano::execution_pairing::{ExecutionPairingError, ExecutionPairingRelay};
 use piui_nano::execution_work::{IncomingOffer, IncomingWork, WorkChannel, WorkWireError};
+use piui_nano::remote::observer::{Notice, StatusViewer};
 use piui_nano::store::default_os_store;
 use piui_nano::{
     NanoAccount, NanoAccountStateV1, NanoConfig, NanoCredentialStoreV1, NanoError, NanoModeV1,
@@ -52,6 +53,9 @@ const USAGE: &str = "Nano Harness connected host
   Add --accept-codex-workspace-write to serve to accept signed Codex workspace-write transfers.
 
 With --interactive:
+  view-web               offer one browser a read-only count of open ordinary transfer sessions
+  view-web <code>        approve only the browser showing this code
+  view-web off           close the view without stopping any work
   pair                  allow one pairing attempt and enter the code shown on the sending device
   cancel-pair           close pairing if no attempt has started
   prompt <uuid> <text>   send a prompt to a running transfer (for a received Fusion pair: to its lead)
@@ -519,8 +523,12 @@ async fn serve_work(
         .transpose()?;
     let mut console_open = settings.interactive;
     let mut pairing_open = false;
+    let mut viewer: Option<StatusViewer> = None;
     println!("Nano is online as {}.", host.registration().host_id);
     if console_open {
+        eprintln!(
+            "For a one-time, read-only status view in your browser, type view-web. To close it, type view-web off."
+        );
         eprintln!(
             "To pair with another device, type: pair\nTo send a new prompt, type: prompt <transfer UUID> <text>\nTo pair with the Desktop that sent a transfer, type: pair-return <transfer UUID>\nTo hand finished work back to its sender, type: return <transfer UUID>\nTo keep work here after a return that was not released, type: cancel-return <transfer UUID>\nTo work with a Fusion pair received as a transfer, type: fusion <transfer UUID> state | resume | stop | prompt <text>
 To continue a Nano Web dialog here, type: web-inbox, then web-accept <ctr_id>, then web-prompt <ctr_id> <text>
@@ -559,9 +567,48 @@ To send a live session to Nano Web as a new dialog, type: web-send <transfer UUI
     loop {
         let incoming = tokio::select! {
             event = stream.next() => event,
+            notice = async {
+                match &mut viewer {
+                    Some(view) => view.advance(|| running.open_transfer_count()).await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                match notice {
+                    Notice::Continue => {}
+                    Notice::Online => eprintln!("Open this server under Devices in your browser. Only the number of open ordinary transfer sessions can be viewed."),
+                    Notice::EnterCode => eprintln!("A browser requests read-only status. Type view-web <code> with the six digits on your own browser, or view-web off to refuse."),
+                    Notice::Closed => {
+                        viewer = None;
+                        eprintln!("Browser status view closed. Work continues on this host.");
+                    }
+                }
+                continue;
+            }
             line = terminal::console_line(console.as_mut()), if console_open => {
                 if let Some(line) = line {
-                    if line.trim() == "pair" {
+                    if line.trim() == "view-web" {
+                        if viewer.is_some() {
+                            eprintln!("A status view is already open. Type view-web off to close it.");
+                        } else {
+                            viewer = native::workspace_gate(account, &settings).ok()
+                                .and_then(|(generation, _)| StatusViewer::open(account, generation, &settings.workspace));
+                            if viewer.is_none() {
+                                eprintln!("Browser status is unavailable for this account or workspace.");
+                            }
+                        }
+                    } else if line.trim() == "view-web off" {
+                        viewer = None;
+                        eprintln!("Browser status view closed. Work continues on this host.");
+                    } else if let Some(code) = line.trim().strip_prefix("view-web ") {
+                        // Accept the two groups of three digits as displayed by the browser.
+                        let code = code.replace(' ', "");
+                        if viewer.as_mut().is_some_and(|view| view.approve(&code)) {
+                            eprintln!("Read-only status shared once. Type view-web off to disconnect this browser.");
+                        } else {
+                            viewer = None;
+                            eprintln!("No matching browser request. Status view closed.");
+                        }
+                    } else if line.trim() == "pair" {
                         pairing_open = true;
                         println!("Pairing is ready. Choose this host on the sending device, then enter its code here. To close pairing, type cancel-pair.");
                     } else if line.trim() == "cancel-pair" {
@@ -649,6 +696,7 @@ To send a live session to Nano Web as a new dialog, type: web-send <transfer UUI
                         eprintln!("Type: prompt <transfer UUID> <text>, fusion <transfer UUID> <command>, pair-return, return or cancel-return <transfer UUID>, or web-inbox, web-accept, web-prompt, web-send");
                     }
                 } else {
+                    viewer = None;
                     console_open = false;
                     pairing_open = false;
                 }

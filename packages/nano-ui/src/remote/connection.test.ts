@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import fixture from '../../../../contracts/fixtures/nano-remote-v1.json';
 import { NANO_REMOTE_CLOSE, NANO_REMOTE_LIMITS, nanoRemoteProofMessage } from '../../../../contracts/nano-remote-v1';
 import { WORK_STOP_COMMAND } from '../../../../contracts/work-stop-v1';
+import { HEADLESS_PROFILE, HEADLESS_STATUS_COMMAND, NO_DESKTOP_SHELL, readStatus } from '../../../../contracts/nano-headless-status-v1';
 import {
   RemoteConnection,
   closeReasonFor,
@@ -154,6 +155,38 @@ describe('handshake', () => {
     context.socket.inner({ k: 'approval', code: expected === '000000' ? '000001' : '000000', expiresIn: 120 });
     expect(context.connection.state).toEqual({ kind: 'closed', reason: 'protocol' });
     expect(context.socket.closedWith?.code).toBe(1000);
+  });
+
+  it('rejects an expanded or skipped one-time status grant before mounting any shell', async () => {
+    const status = { ...WELCOME, grant: 'once', shell: NO_DESKTOP_SHELL, channels: [], commands: [HEADLESS_STATUS_COMMAND] };
+    for (const offer of [
+      WELCOME,
+      { ...status, grant: 'always' },
+      { ...status, channels: ['piui://workspace-event'] },
+      { ...status, commands: [HEADLESS_STATUS_COMMAND, WORK_STOP_COMMAND] },
+      { ...status, commands: [HEADLESS_STATUS_COMMAND, WORK_STOP_COMMAND, WORK_STOP_COMMAND] },
+      { ...status, shell: WELCOME.shell },
+    ]) {
+      const context = await open();
+      const key = await handshake(context);
+      const code = await pairingCode(fromBase64Url(key) ?? new Uint8Array(), NONCE);
+      context.socket.inner({ k: 'approval', code, expiresIn: 120, profile: HEADLESS_PROFILE });
+      expect(context.connection.state.kind).toBe('approval');
+      context.socket.inner(offer);
+      expect(context.connection.state).toEqual({ kind: 'closed', reason: 'protocol' });
+    }
+    const context = await open();
+    await handshake(context);
+    context.socket.inner(status);
+    expect(context.connection.state).toEqual({ kind: 'closed', reason: 'protocol' });
+  });
+
+  it('accepts only a non-negative integer for a headless status count', () => {
+    expect(readStatus({ protocol: 1, openTransfers: 2, extra: 4 })).toEqual({ protocol: 1, openTransfers: 2 });
+    for (const value of [null, true, -1, '2', 1.5, Infinity]) {
+      expect(readStatus({ protocol: 1, openTransfers: value })).toBeUndefined();
+    }
+    expect(readStatus({ protocol: 2, openTransfers: 3 })).toBeUndefined();
   });
 
   it('reports a denied pairing once and ignores the drop that follows', async () => {

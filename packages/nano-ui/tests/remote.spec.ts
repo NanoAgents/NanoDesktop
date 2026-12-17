@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { test, expect } from './browserFixture';
 import { NANO_REMOTE_COMMANDS } from '../../../contracts/nano-remote-v1';
 import { WORK_STOP_COMMAND } from '../../../contracts/work-stop-v1';
+import { HEADLESS_STATUS_COMMAND } from '../../../contracts/nano-headless-status-v1';
 import { DEVICE_ID, DEVICE_NAME, MOUNT, OTHER_DEVICE_ID, seedRemotePipeline, startRemoteLab, type RemoteLab } from './remote-harness';
 
 // The built `dist-remote` bundle (pnpm build:remote) against a scripted relay and a desktop backed
@@ -23,6 +24,7 @@ test.beforeEach(async ({ page }) => {
   lab.options.approval = 'manual';
   lab.options.shell = {};
   lab.options.commands = undefined;
+  lab.options.statusCount = undefined;
   lab.options.failNextStartReply = false;
   // Keep the persistent browser and its pairing key. A previous test's route, selected project
   // or draft must not change a first-opening scenario, even on a rerun with the same profile.
@@ -354,6 +356,32 @@ test('a chat-only desktop keeps chats available and explains where pipelines are
   await expect(page.getByText('This computer shares chats.', { exact: false })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Pipelines', exact: true })).toHaveCount(0);
   await expect(page.getByText(CHAT, { exact: true }).first()).toBeVisible();
+});
+
+test('a headless viewer opens only a one-time status surface and loses it on revocation', async ({ page }) => {
+  lab.options.statusCount = 3;
+  await page.setViewportSize({ width: 320, height: 640 });
+  const next = lab.nextViewer();
+  await page.goto(lab.launch('dark', 'ru'));
+  const viewer = await next;
+  await expect(page.getByRole('heading', { name: 'Подтвердите просмотр состояния' })).toBeVisible();
+  await expect(page.getByRole('status')).toContainText('view-web');
+  expect(viewer.requests).toEqual([]);
+  viewer.approve();
+  await expect(page.getByRole('heading', { name: 'Состояние сервера' })).toBeVisible();
+  await expect(page.getByRole('status')).toContainText('3');
+  await expect(page.getByRole('navigation')).toHaveCount(0);
+  await expect(page.getByRole('textbox')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  const refresh = page.getByRole('button', { name: 'Обновить состояние' });
+  lab.options.statusCount = 0;
+  await refresh.click();
+  await expect(page.getByRole('status')).toContainText('0');
+  expect(viewer.requests).toEqual(Array.from({ length: 2 }, () => ({ command: HEADLESS_STATUS_COMMAND, args: {} })));
+  viewer.bye('disabled');
+  await expect(page.getByRole('heading', { name: 'Просмотр завершён' })).toBeVisible();
+  await expect(refresh).toHaveCount(0);
+  await expect(page.getByText('Открытые сеансы передачи')).toHaveCount(0);
 });
 
 test('a desktop on other shell contracts is refused before anything mounts or any command is sent', async ({ page }) => {

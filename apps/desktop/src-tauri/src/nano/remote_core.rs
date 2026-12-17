@@ -1080,6 +1080,7 @@ impl Core {
             HostMessage::Approval {
                 code,
                 expires_in: PAIRING_SECONDS,
+                profile: None,
             },
         );
         effects.push(Effect::ShowMain);

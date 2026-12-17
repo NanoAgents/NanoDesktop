@@ -282,6 +282,15 @@ impl TurnGate {
 }
 
 impl Sessions {
+    /// Ordinary transferred sessions only. The status viewer receives no IDs,
+    /// contents, provider details, web imports or Fusion work.
+    pub(crate) fn open_transfer_count(&self) -> usize {
+        self.0
+            .values()
+            .filter(|session| !session.runner.is_finished())
+            .count()
+    }
+
     pub fn contains(&self, id: CommandId) -> bool {
         self.0
             .get(&id)
