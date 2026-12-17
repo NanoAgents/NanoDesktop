@@ -83,6 +83,15 @@ The UI Lab can exercise a synthetic signed-in cloud with
 `revoked` to exercise the optional company grant. The regular fixture has no
 such grant and cannot launch an external page.
 
+## Shared case presentation
+
+Desktop and Web use the same read-only case facts for totals, file revisions,
+approval questions and receipts. The Web host can also project a visible source
+clause and confirmed credit use. Decimal amounts cross the boundary as strings.
+A card never receives file handles, approval tokens, actions or navigation
+targets. Each host remains responsible for authorization, downloads, refresh
+and decisions. Web retains its native view if the shared bundle fails to load.
+
 ## Verification
 
 The fixtures under `contracts/fixtures/unified-shell` cover the server

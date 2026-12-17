@@ -11,6 +11,7 @@ import '../../../apps/desktop/src/shared/composer/composer.css';
 
 export { attachComposer, resizeComposer } from '../../../apps/desktop/src/shared/composer/composer';
 export { mountWorkStatus } from './workStatus.svelte';
+export { mountCaseFact } from './caseFact';
 export type { WorkStatusV1, WorkStatusOptionsV1, WorkStatusHandleV1 } from '../../../contracts/work-status-v1';
 export type { ComposerOptions, ComposerHandle, ComposerRows } from '../../../contracts/composer-presentation-v1';
 

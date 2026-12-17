@@ -37,4 +37,11 @@ export const cloudCasesRu: Readonly<Record<string, string>> = {
   'Case files': 'Файлы дела',
   'Case history': 'История дела',
   'Receipt': 'Квитанция',
+  'Full invoice': 'Счёт целиком',
+  'Verified invoice lines': 'Проверено по счёту',
+  'At the agreed rate': 'По тарифу',
+  'Source · {0}, clause {1}': 'Основание · {0}, пункт {1}',
+  'Decision receipt': 'Квитанция решения',
+  'Cost not yet confirmed': 'Расход ещё уточняется',
+  'Credits used · {0}': 'Списано кредитов · {0}',
 };
