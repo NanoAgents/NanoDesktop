@@ -969,6 +969,23 @@ async function runIsolatedHarness() {
       runtimeEnvironment.PIUI_NODE = process.execPath;
     }
     if (DEFAULT_SHELL_SCENARIO && !SAFE_ONLY) {
+      // Keep compilation outside the live toolbar observation.
+      // The UIA client belongs to this run and only receives an owned child HWND.
+      const framework = join(process.env.SystemRoot, 'Microsoft.NET', 'Framework64', 'v4.0.30319');
+      const toolbarClient = join(fixtureRoot, 'capture-toolbar.exe');
+      const compile = spawnLogged(jobRunner, join(framework, 'csc.exe'), [
+        '/nologo', '/target:exe', '/platform:x64', `/out:${toolbarClient}`,
+        ...['UIAutomationClient', 'UIAutomationTypes', 'WindowsBase']
+          .map((name) => `/reference:${join(framework, 'WPF', name + '.dll')}`),
+        join(SCRIPT_DIR, 'capture-toolbar.cs'),
+      ], { cwd: fixtureRoot, windowsHide: true }, join(fixtureRoot, 'capture-toolbar-build.log'));
+      try {
+        await waitForStarted(compile, COMMAND_BOUND_MS, 'Toolbar client compiler');
+        await waitForExit(compile, BUILD_BOUND_MS, 'Toolbar client compiler');
+        assertFixturePath(fixtureRoot, toolbarClient, 'Toolbar UI Automation client');
+      } finally {
+        await terminateContained(compile, 'Toolbar client compiler');
+      }
       // The production Windows launcher accepts only a native executable.
       const main = join(fixtureRoot, 'browser-form-claude.rs');
       const executable = join(fixtureRoot, 'claude-fixture.exe');
@@ -1072,7 +1089,8 @@ wire_api = "responses"
       const operation = spawnLogged(jobRunner, ciPython ? join(ciPython, 'python.exe') : 'py', [
         ...(ciPython ? [] : ['-3.13']), join(SCRIPT_DIR, 'capture-webview.py'),
         '--parent-pid', String(app.child.pid), ...args],
-      { cwd: REPOSITORY_ROOT, windowsHide: true }, log);
+      { cwd: REPOSITORY_ROOT, windowsHide: true,
+        env: { ...process.env, PIUI_E2E_TOOLBAR: join(fixtureRoot, 'capture-toolbar.exe') } }, log);
       try {
         await waitForStarted(operation, COMMAND_BOUND_MS, `${label} startup`);
         await waitForExit(operation, COMMAND_BOUND_MS, `${label} completion`);
