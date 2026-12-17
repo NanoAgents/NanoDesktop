@@ -877,6 +877,8 @@ pub fn run() -> Result<(), tauri::Error> {
     // The app window never shows the plugin origin: a top-level document
     // there would count as local and get IPC (see navigation_guard).
     builder = builder.plugin(navigation_guard::plugin::<tauri::Wry>());
+    // A replaced main-window document leaves no cloud stream reader behind.
+    builder = builder.plugin(nano::cloud_commands::reader_release_plugin::<tauri::Wry>());
     let app = builder
         .on_window_event(background::on_window_event)
         .setup(move |app| {
@@ -1169,6 +1171,37 @@ pub fn run() -> Result<(), tauri::Error> {
             nano::remote::nano_remote_decide_v1,
             nano::remote::nano_remote_kick_v1,
             nano::remote::nano_remote_forget_v1,
+            nano::cloud_commands::nano_cloud_context_v1,
+            nano::cloud_commands::nano_cloud_context_v2,
+            nano::cloud_commands::cases::nano_cloud_cases_v1,
+            nano::cloud_commands::cases::nano_cloud_case_v1,
+            nano::cloud_commands::cases::nano_cloud_open_target_v1,
+            nano::cloud_commands::rich::nano_cloud_rich_policy_v1,
+            nano::cloud_commands::rich::nano_cloud_steer_v1,
+            nano::cloud_commands::rich::nano_cloud_search_v1,
+            nano::cloud_commands::rich::nano_cloud_delete_v1,
+            nano::cloud_commands::rich::nano_cloud_branch_v1,
+            nano::cloud_commands::rich::nano_cloud_linked_v1,
+            nano::cloud_commands::rich::nano_cloud_decide_linked_v1,
+            nano::cloud_commands::rich::nano_cloud_rich_history_v1,
+            nano::cloud_commands::rich::nano_cloud_pick_files_v1,
+            nano::cloud_commands::rich::nano_cloud_release_files_v1,
+            nano::cloud_commands::rich::nano_cloud_upload_step_v1,
+            nano::cloud_commands::rich::nano_cloud_cancel_upload_v1,
+            nano::cloud_commands::rich::nano_cloud_send_rich_v1,
+            nano::cloud_commands::rich::nano_cloud_save_file_v1,
+            nano::cloud_commands::nano_cloud_conversations_v1,
+            nano::cloud_commands::nano_cloud_history_v1,
+            nano::cloud_commands::nano_cloud_send_v1,
+            nano::cloud_commands::nano_cloud_turn_events_v1,
+            nano::cloud_commands::nano_cloud_turns_v1,
+            nano::cloud_commands::nano_cloud_stop_v1,
+            nano::cloud_commands::nano_cloud_approval_v1,
+            nano::cloud_commands::nano_cloud_close_stream_v1,
+            nano::cloud_commands::nano_cloud_send_v2,
+            nano::cloud_commands::nano_cloud_turn_events_v2,
+            nano::cloud_commands::nano_cloud_read_stream_v2,
+            nano::cloud_commands::nano_cloud_close_stream_v2,
             workspace_api::composer_inputs::workspace_composer_inputs_v1,
             workspace_api::composer_inputs::workspace_composer_paste_target_v1,
             workspace_api::chat_files::workspace_chat_files_v1,

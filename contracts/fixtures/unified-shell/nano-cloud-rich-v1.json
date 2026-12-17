@@ -317,6 +317,10 @@
             "mimeType": "text/plain"
           },
           {
+            "extension": ".svg",
+            "mimeType": "text/plain"
+          },
+          {
             "extension": ".swift",
             "mimeType": "text/plain"
           },
@@ -672,6 +676,10 @@
             "mimeType": "text/plain"
           },
           {
+            "extension": ".svg",
+            "mimeType": "text/plain"
+          },
+          {
             "extension": ".swift",
             "mimeType": "text/plain"
           },
@@ -784,7 +792,8 @@
       "completedAtUtc": null,
       "outcome": null,
       "costCredits": null,
-      "costShared": false
+      "costShared": false,
+      "stopRequested": false
     },
     "hostAnswer": {
       "protocol": 1,
@@ -812,7 +821,8 @@
       "hits": [
         {
           "sessionId": "sess_synthetic01",
-          "snippet": "the quarterly report is ready"
+          "snippet": "the quarterly report is ready",
+          "messageId": null
         }
       ],
       "indexing": true
@@ -992,7 +1002,8 @@
               "fileId": null,
               "name": "table.csv",
               "caption": null,
-              "documentKey": null
+              "documentKey": null,
+              "fileKey": null
             }
           ]
         },
@@ -1016,7 +1027,8 @@
               "fileId": "dG9rZW4tcmVwb3J0",
               "name": "report.docx",
               "caption": "Report",
-              "documentKey": "report-key"
+              "documentKey": "report-key",
+              "fileKey": null
             },
             {
               "type": "image",
@@ -1026,7 +1038,8 @@
               "fileId": null,
               "name": "remote.png",
               "caption": null,
-              "documentKey": null
+              "documentKey": null,
+              "fileKey": null
             },
             {
               "type": "file",
@@ -1036,7 +1049,8 @@
               "fileId": null,
               "name": "scan.pdf",
               "caption": null,
-              "documentKey": null
+              "documentKey": null,
+              "fileKey": null
             },
             {
               "type": "file",
@@ -1046,7 +1060,8 @@
               "fileId": "../outside",
               "name": "outside.txt",
               "caption": null,
-              "documentKey": null
+              "documentKey": null,
+              "fileKey": null
             },
             {
               "type": "file",
@@ -1056,7 +1071,8 @@
               "fileId": null,
               "name": null,
               "caption": null,
-              "documentKey": null
+              "documentKey": null,
+              "fileKey": null
             }
           ]
         }

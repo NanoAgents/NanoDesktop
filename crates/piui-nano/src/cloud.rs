@@ -590,6 +590,22 @@ impl NanoCloud {
         }
     }
 
+    /// Opaque ownership epochs for the isolated browser. The first changes
+    /// on every workspace, entitlement or account transition, the second
+    /// on a new or revoked cloud location. They carry no account identity.
+    pub fn window_epoch(&self) -> (u64, u64) {
+        (
+            self.account().cloud_custody().epoch,
+            self.shared.lock().epoch,
+        )
+    }
+
+    /// Notify a native window owner when a context read or authoritative
+    /// refusal replaced the location, even without an account event.
+    pub fn location_changes(&self) -> watch::Receiver<u64> {
+        self.shared.location.subscribe()
+    }
+
     fn account(&self) -> &NanoAccount {
         &self.shared.account
     }
@@ -1107,9 +1123,11 @@ impl NanoCloud {
             })
             .await?;
         let value = json_body(reply).await;
-        let turn = wire::turn_state(self.deliver(&admitted, value)?).ok_or(
-            NanoCloudErrorV1::from(NanoCloudErrorCodeV1::UnsupportedServer),
-        )?;
+        let turn = wire::turn_state(self.deliver(&admitted, value)?)
+            .filter(|turn| turn.turn_id == request.turn_id)
+            .ok_or(NanoCloudErrorV1::from(
+                NanoCloudErrorCodeV1::UnsupportedServer,
+            ))?;
         Ok(NanoCloudTurnAnswerV1 {
             protocol: NanoCloudProtocolV1,
             fence: admitted.fence,
@@ -1157,9 +1175,11 @@ impl NanoCloud {
             })
             .await?;
         let value = json_body(reply).await;
-        let turn = wire::turn_state(self.deliver(&admitted, value)?).ok_or(
-            NanoCloudErrorV1::from(NanoCloudErrorCodeV1::UnsupportedServer),
-        )?;
+        let turn = wire::turn_state(self.deliver(&admitted, value)?)
+            .filter(|turn| turn.turn_id == request.turn_id)
+            .ok_or(NanoCloudErrorV1::from(
+                NanoCloudErrorCodeV1::UnsupportedServer,
+            ))?;
         Ok(NanoCloudTurnAnswerV1 {
             protocol: NanoCloudProtocolV1,
             fence: admitted.fence,

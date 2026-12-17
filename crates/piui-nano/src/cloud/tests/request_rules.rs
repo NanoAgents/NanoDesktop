@@ -68,6 +68,35 @@ fn acceptance_answer(case: &Value, accepted: bool) -> CloudStream {
 // ---------------------------------------------------------------------------
 
 #[tokio::test]
+async fn stop_and_approval_answers_are_bound_to_the_requested_turn() {
+    let (server, _account, cloud) = cloud_server().await;
+    let fence = open_location(&cloud).await;
+    let answer_for_another_turn = json!({
+        "turnId":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","sessionId":SESSION,
+        "startedAtUtc":"2026-12-17T00:00:00Z","completedAtUtc":"2026-12-17T00:00:01Z",
+        "outcome":"stopped","stopRequested":false
+    });
+    answer(&server, "stop", 202, answer_for_another_turn.clone());
+    answer(&server, "approval", 200, answer_for_another_turn);
+    assert_eq!(
+        cloud
+            .stop(stop_request(&fence))
+            .await
+            .expect_err("other turn")
+            .code,
+        NanoCloudErrorCodeV1::UnsupportedServer
+    );
+    assert_eq!(
+        cloud
+            .approval(approval_request(&fence))
+            .await
+            .expect_err("other turn")
+            .code,
+        NanoCloudErrorCodeV1::UnsupportedServer
+    );
+}
+
+#[tokio::test]
 async fn send_answers_follow_the_acceptance_vectors() {
     let f = fixture();
     let cases = list(at(at(&f, "sendAcceptance"), "cases"));

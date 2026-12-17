@@ -15,7 +15,7 @@
       "request": {
         "kind": "send"
       },
-      "raw": "event: message\ndata: {\"type\":\"turn\",\"text\":null,\"answerText\":null,\"sessionId\":null,\"turnId\":\"5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f\",\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 1\nevent: message\ndata: {\"type\":\"text\",\"text\":\"\\u041F\\u0440\\u0438\\u0432\\u0435\\u0442\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 2\nevent: message\ndata: {\"type\":\"step\",\"text\":\"\\u0418\\u0441\\u043F\\u043E\\u043B\\u044C\\u0437\\u0443\\u044E \\u0438\\u043D\\u0441\\u0442\\u0440\\u0443\\u043C\\u0435\\u043D\\u0442: web_search\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":{\"id\":\"call_synthetic01\",\"tool\":\"web_search\",\"label\":\"\\u043F\\u043E\\u0433\\u043E\\u0434\\u0430 \\u003C\\u041C\\u043E\\u0441\\u043A\\u0432\\u0430\\u003E\",\"emoji\":\"\\uD83D\\uDD0E\",\"status\":\"running\"},\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 3\nevent: message\ndata: {\"type\":\"step\",\"text\":\"\\u0418\\u0441\\u043F\\u043E\\u043B\\u044C\\u0437\\u0443\\u044E \\u0438\\u043D\\u0441\\u0442\\u0440\\u0443\\u043C\\u0435\\u043D\\u0442: web_search\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":{\"id\":\"call_synthetic01\",\"tool\":\"web_search\",\"label\":\"\\u043F\\u043E\\u0433\\u043E\\u0434\\u0430 \\u003C\\u041C\\u043E\\u0441\\u043A\\u0432\\u0430\\u003E\",\"emoji\":\"\\uD83D\\uDD0E\",\"status\":\"completed\"},\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 4\nevent: message\ndata: {\"type\":\"final\",\"text\":\"\\u041F\\u0440\\u0438\\u0432\\u0435\\u0442! \\u0421\\u0435\\u0433\\u043E\\u0434\\u043D\\u044F \\u0441\\u043E\\u043B\\u043D\\u0435\\u0447\\u043D\\u043E \\uD83D\\uDE42 \\u0026 \\u0442\\u0435\\u043F\\u043B\\u043E.\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[{\"type\":\"file\",\"url\":\"https://synthetic.invalid/files/file_synthetic01?sig=synthetic\",\"mimeType\":\"text/plain\",\"source\":\"agent\",\"fileId\":\"file_synthetic01\",\"name\":\"notes.txt\",\"caption\":null,\"documentKey\":null}]}\n\nid: 5\nevent: complete\ndata: {}\n\n",
+      "raw": "event: message\ndata: {\"type\":\"turn\",\"text\":null,\"answerText\":null,\"sessionId\":null,\"turnId\":\"5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f\",\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 1\nevent: message\ndata: {\"type\":\"text\",\"text\":\"\\u041F\\u0440\\u0438\\u0432\\u0435\\u0442\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 2\nevent: message\ndata: {\"type\":\"step\",\"text\":\"\\u0418\\u0441\\u043F\\u043E\\u043B\\u044C\\u0437\\u0443\\u044E \\u0438\\u043D\\u0441\\u0442\\u0440\\u0443\\u043C\\u0435\\u043D\\u0442: web_search\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":{\"id\":\"call_synthetic01\",\"tool\":\"web_search\",\"label\":\"\\u043F\\u043E\\u0433\\u043E\\u0434\\u0430 \\u003C\\u041C\\u043E\\u0441\\u043A\\u0432\\u0430\\u003E\",\"emoji\":\"\\uD83D\\uDD0E\",\"status\":\"running\"},\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 3\nevent: message\ndata: {\"type\":\"step\",\"text\":\"\\u0418\\u0441\\u043F\\u043E\\u043B\\u044C\\u0437\\u0443\\u044E \\u0438\\u043D\\u0441\\u0442\\u0440\\u0443\\u043C\\u0435\\u043D\\u0442: web_search\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":{\"id\":\"call_synthetic01\",\"tool\":\"web_search\",\"label\":\"\\u043F\\u043E\\u0433\\u043E\\u0434\\u0430 \\u003C\\u041C\\u043E\\u0441\\u043A\\u0432\\u0430\\u003E\",\"emoji\":\"\\uD83D\\uDD0E\",\"status\":\"completed\"},\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 4\nevent: message\ndata: {\"type\":\"final\",\"text\":\"\\u041F\\u0440\\u0438\\u0432\\u0435\\u0442! \\u0421\\u0435\\u0433\\u043E\\u0434\\u043D\\u044F \\u0441\\u043E\\u043B\\u043D\\u0435\\u0447\\u043D\\u043E \\uD83D\\uDE42 \\u0026 \\u0442\\u0435\\u043F\\u043B\\u043E.\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[{\"type\":\"file\",\"url\":\"https://synthetic.invalid/files/file_synthetic01?sig=synthetic\",\"mimeType\":\"text/plain\",\"source\":\"agent\",\"fileId\":\"file_synthetic01\",\"name\":\"notes.txt\",\"caption\":null,\"documentKey\":null,\"fileKey\":null}]}\n\nid: 5\nevent: complete\ndata: {}\n\n",
       "frames": [
         {
           "kind": "event",
@@ -53,7 +53,7 @@
           "kind": "event",
           "id": "4",
           "event": "message",
-          "data": "{\"type\":\"final\",\"text\":\"\\u041F\\u0440\\u0438\\u0432\\u0435\\u0442! \\u0421\\u0435\\u0433\\u043E\\u0434\\u043D\\u044F \\u0441\\u043E\\u043B\\u043D\\u0435\\u0447\\u043D\\u043E \\uD83D\\uDE42 \\u0026 \\u0442\\u0435\\u043F\\u043B\\u043E.\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[{\"type\":\"file\",\"url\":\"https://synthetic.invalid/files/file_synthetic01?sig=synthetic\",\"mimeType\":\"text/plain\",\"source\":\"agent\",\"fileId\":\"file_synthetic01\",\"name\":\"notes.txt\",\"caption\":null,\"documentKey\":null}]}",
+          "data": "{\"type\":\"final\",\"text\":\"\\u041F\\u0440\\u0438\\u0432\\u0435\\u0442! \\u0421\\u0435\\u0433\\u043E\\u0434\\u043D\\u044F \\u0441\\u043E\\u043B\\u043D\\u0435\\u0447\\u043D\\u043E \\uD83D\\uDE42 \\u0026 \\u0442\\u0435\\u043F\\u043B\\u043E.\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[{\"type\":\"file\",\"url\":\"https://synthetic.invalid/files/file_synthetic01?sig=synthetic\",\"mimeType\":\"text/plain\",\"source\":\"agent\",\"fileId\":\"file_synthetic01\",\"name\":\"notes.txt\",\"caption\":null,\"documentKey\":null,\"fileKey\":null}]}",
           "verdict": "accept",
           "cursor": 4
         },
@@ -144,7 +144,7 @@
       "request": {
         "kind": "send"
       },
-      "raw": "event: message\ndata: {\"type\":\"turn\",\"text\":null,\"answerText\":null,\"sessionId\":null,\"turnId\":\"5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f\",\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 1\nevent: message\ndata: {\"type\":\"text\",\"text\":\"Привет\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 2\nevent: message\ndata: {\"type\":\"step\",\"text\":\"Использую инструмент: web_search\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":{\"id\":\"call_synthetic01\",\"tool\":\"web_search\",\"label\":\"погода <Москва>\",\"emoji\":\"🔎\",\"status\":\"running\"},\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 3\nevent: message\ndata: {\"type\":\"step\",\"text\":\"Использую инструмент: web_search\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":{\"id\":\"call_synthetic01\",\"tool\":\"web_search\",\"label\":\"погода <Москва>\",\"emoji\":\"🔎\",\"status\":\"completed\"},\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 4\nevent: message\ndata: {\"type\":\"final\",\"text\":\"Привет! Сегодня солнечно 🙂 & тепло.\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[{\"type\":\"file\",\"url\":\"https://synthetic.invalid/files/file_synthetic01?sig=synthetic\",\"mimeType\":\"text/plain\",\"source\":\"agent\",\"fileId\":\"file_synthetic01\",\"name\":\"notes.txt\",\"caption\":null,\"documentKey\":null}]}\n\nid: 5\nevent: complete\ndata: {}\n\n",
+      "raw": "event: message\ndata: {\"type\":\"turn\",\"text\":null,\"answerText\":null,\"sessionId\":null,\"turnId\":\"5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f\",\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 1\nevent: message\ndata: {\"type\":\"text\",\"text\":\"Привет\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 2\nevent: message\ndata: {\"type\":\"step\",\"text\":\"Использую инструмент: web_search\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":{\"id\":\"call_synthetic01\",\"tool\":\"web_search\",\"label\":\"погода <Москва>\",\"emoji\":\"🔎\",\"status\":\"running\"},\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 3\nevent: message\ndata: {\"type\":\"step\",\"text\":\"Использую инструмент: web_search\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":{\"id\":\"call_synthetic01\",\"tool\":\"web_search\",\"label\":\"погода <Москва>\",\"emoji\":\"🔎\",\"status\":\"completed\"},\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 4\nevent: message\ndata: {\"type\":\"final\",\"text\":\"Привет! Сегодня солнечно 🙂 & тепло.\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[{\"type\":\"file\",\"url\":\"https://synthetic.invalid/files/file_synthetic01?sig=synthetic\",\"mimeType\":\"text/plain\",\"source\":\"agent\",\"fileId\":\"file_synthetic01\",\"name\":\"notes.txt\",\"caption\":null,\"documentKey\":null,\"fileKey\":null}]}\n\nid: 5\nevent: complete\ndata: {}\n\n",
       "frames": [
         {
           "kind": "event",
@@ -182,7 +182,7 @@
           "kind": "event",
           "id": "4",
           "event": "message",
-          "data": "{\"type\":\"final\",\"text\":\"Привет! Сегодня солнечно 🙂 & тепло.\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[{\"type\":\"file\",\"url\":\"https://synthetic.invalid/files/file_synthetic01?sig=synthetic\",\"mimeType\":\"text/plain\",\"source\":\"agent\",\"fileId\":\"file_synthetic01\",\"name\":\"notes.txt\",\"caption\":null,\"documentKey\":null}]}",
+          "data": "{\"type\":\"final\",\"text\":\"Привет! Сегодня солнечно 🙂 & тепло.\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[{\"type\":\"file\",\"url\":\"https://synthetic.invalid/files/file_synthetic01?sig=synthetic\",\"mimeType\":\"text/plain\",\"source\":\"agent\",\"fileId\":\"file_synthetic01\",\"name\":\"notes.txt\",\"caption\":null,\"documentKey\":null,\"fileKey\":null}]}",
           "verdict": "accept",
           "cursor": 4
         },
@@ -275,7 +275,7 @@
         "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
         "after": 3
       },
-      "raw": "event: message\ndata: {\"type\":\"turn\",\"text\":null,\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":\"5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f\",\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 4\nevent: message\ndata: {\"type\":\"final\",\"text\":\"\\u041F\\u0440\\u0438\\u0432\\u0435\\u0442! \\u0421\\u0435\\u0433\\u043E\\u0434\\u043D\\u044F \\u0441\\u043E\\u043B\\u043D\\u0435\\u0447\\u043D\\u043E \\uD83D\\uDE42 \\u0026 \\u0442\\u0435\\u043F\\u043B\\u043E.\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[{\"type\":\"file\",\"url\":\"https://synthetic.invalid/files/file_synthetic01?sig=synthetic\",\"mimeType\":\"text/plain\",\"source\":\"agent\",\"fileId\":\"file_synthetic01\",\"name\":\"notes.txt\",\"caption\":null,\"documentKey\":null}]}\n\nid: 5\nevent: complete\ndata: {}\n\n",
+      "raw": "event: message\ndata: {\"type\":\"turn\",\"text\":null,\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":\"5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f\",\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 4\nevent: message\ndata: {\"type\":\"final\",\"text\":\"\\u041F\\u0440\\u0438\\u0432\\u0435\\u0442! \\u0421\\u0435\\u0433\\u043E\\u0434\\u043D\\u044F \\u0441\\u043E\\u043B\\u043D\\u0435\\u0447\\u043D\\u043E \\uD83D\\uDE42 \\u0026 \\u0442\\u0435\\u043F\\u043B\\u043E.\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[{\"type\":\"file\",\"url\":\"https://synthetic.invalid/files/file_synthetic01?sig=synthetic\",\"mimeType\":\"text/plain\",\"source\":\"agent\",\"fileId\":\"file_synthetic01\",\"name\":\"notes.txt\",\"caption\":null,\"documentKey\":null,\"fileKey\":null}]}\n\nid: 5\nevent: complete\ndata: {}\n\n",
       "frames": [
         {
           "kind": "event",
@@ -289,7 +289,7 @@
           "kind": "event",
           "id": "4",
           "event": "message",
-          "data": "{\"type\":\"final\",\"text\":\"\\u041F\\u0440\\u0438\\u0432\\u0435\\u0442! \\u0421\\u0435\\u0433\\u043E\\u0434\\u043D\\u044F \\u0441\\u043E\\u043B\\u043D\\u0435\\u0447\\u043D\\u043E \\uD83D\\uDE42 \\u0026 \\u0442\\u0435\\u043F\\u043B\\u043E.\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[{\"type\":\"file\",\"url\":\"https://synthetic.invalid/files/file_synthetic01?sig=synthetic\",\"mimeType\":\"text/plain\",\"source\":\"agent\",\"fileId\":\"file_synthetic01\",\"name\":\"notes.txt\",\"caption\":null,\"documentKey\":null}]}",
+          "data": "{\"type\":\"final\",\"text\":\"\\u041F\\u0440\\u0438\\u0432\\u0435\\u0442! \\u0421\\u0435\\u0433\\u043E\\u0434\\u043D\\u044F \\u0441\\u043E\\u043B\\u043D\\u0435\\u0447\\u043D\\u043E \\uD83D\\uDE42 \\u0026 \\u0442\\u0435\\u043F\\u043B\\u043E.\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[{\"type\":\"file\",\"url\":\"https://synthetic.invalid/files/file_synthetic01?sig=synthetic\",\"mimeType\":\"text/plain\",\"source\":\"agent\",\"fileId\":\"file_synthetic01\",\"name\":\"notes.txt\",\"caption\":null,\"documentKey\":null,\"fileKey\":null}]}",
           "verdict": "accept",
           "cursor": 4
         },
@@ -952,7 +952,7 @@
       "request": {
         "kind": "send"
       },
-      "raw": "event: message\ndata: {\"type\":\"turn\",\"text\":null,\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":\"5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f\",\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 1\nevent: message\ndata: {\"type\":\"text\",\"text\":\"\\u041F\\u0440\\u0438\\u0432\\u0435\\u0442\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 2\nevent: message\ndata: {\"type\":\"step\",\"text\":\"\\u0418\\u0441\\u043F\\u043E\\u043B\\u044C\\u0437\\u0443\\u044E \\u0438\\u043D\\u0441\\u0442\\u0440\\u0443\\u043C\\u0435\\u043D\\u0442: web_search\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":{\"id\":\"call_synthetic01\",\"tool\":\"web_search\",\"label\":\"\\u043F\\u043E\\u0433\\u043E\\u0434\\u0430 \\u003C\\u041C\\u043E\\u0441\\u043A\\u0432\\u0430\\u003E\",\"emoji\":\"\\uD83D\\uDD0E\",\"status\":\"running\"},\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 3\nevent: message\ndata: {\"type\":\"step\",\"text\":\"\\u0418\\u0441\\u043F\\u043E\\u043B\\u044C\\u0437\\u0443\\u044E \\u0438\\u043D\\u0441\\u0442\\u0440\\u0443\\u043C\\u0435\\u043D\\u0442: web_search\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":{\"id\":\"call_synthetic01\",\"tool\":\"web_search\",\"label\":\"\\u043F\\u043E\\u0433\\u043E\\u0434\\u0430 \\u003C\\u041C\\u043E\\u0441\\u043A\\u0432\\u0430\\u003E\",\"emoji\":\"\\uD83D\\uDD0E\",\"status\":\"completed\"},\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 4\nevent: message\ndata: {\"type\":\"final\",\"text\":\"\\u041F\\u0440\\u0438\\u0432\\u0435\\u0442! \\u0421\\u0435\\u0433\\u043E\\u0434\\u043D\\u044F \\u0441\\u043E\\u043B\\u043D\\u0435\\u0447\\u043D\\u043E \\uD83D\\uDE42 \\u0026 \\u0442\\u0435\\u043F\\u043B\\u043E.\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[{\"type\":\"file\",\"url\":\"https://synthetic.invalid/files/file_synthetic01?sig=synthetic\",\"mimeType\":\"text/plain\",\"source\":\"agent\",\"fileId\":\"file_synthetic01\",\"name\":\"notes.txt\",\"caption\":null,\"documentKey\":null}]}\n\nid: 5\nevent: complete\ndata: {}\n\n",
+      "raw": "event: message\ndata: {\"type\":\"turn\",\"text\":null,\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":\"5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f\",\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 1\nevent: message\ndata: {\"type\":\"text\",\"text\":\"\\u041F\\u0440\\u0438\\u0432\\u0435\\u0442\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 2\nevent: message\ndata: {\"type\":\"step\",\"text\":\"\\u0418\\u0441\\u043F\\u043E\\u043B\\u044C\\u0437\\u0443\\u044E \\u0438\\u043D\\u0441\\u0442\\u0440\\u0443\\u043C\\u0435\\u043D\\u0442: web_search\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":{\"id\":\"call_synthetic01\",\"tool\":\"web_search\",\"label\":\"\\u043F\\u043E\\u0433\\u043E\\u0434\\u0430 \\u003C\\u041C\\u043E\\u0441\\u043A\\u0432\\u0430\\u003E\",\"emoji\":\"\\uD83D\\uDD0E\",\"status\":\"running\"},\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 3\nevent: message\ndata: {\"type\":\"step\",\"text\":\"\\u0418\\u0441\\u043F\\u043E\\u043B\\u044C\\u0437\\u0443\\u044E \\u0438\\u043D\\u0441\\u0442\\u0440\\u0443\\u043C\\u0435\\u043D\\u0442: web_search\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":{\"id\":\"call_synthetic01\",\"tool\":\"web_search\",\"label\":\"\\u043F\\u043E\\u0433\\u043E\\u0434\\u0430 \\u003C\\u041C\\u043E\\u0441\\u043A\\u0432\\u0430\\u003E\",\"emoji\":\"\\uD83D\\uDD0E\",\"status\":\"completed\"},\"approval\":null,\"document\":null,\"attachments\":[]}\n\nid: 4\nevent: message\ndata: {\"type\":\"final\",\"text\":\"\\u041F\\u0440\\u0438\\u0432\\u0435\\u0442! \\u0421\\u0435\\u0433\\u043E\\u0434\\u043D\\u044F \\u0441\\u043E\\u043B\\u043D\\u0435\\u0447\\u043D\\u043E \\uD83D\\uDE42 \\u0026 \\u0442\\u0435\\u043F\\u043B\\u043E.\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[{\"type\":\"file\",\"url\":\"https://synthetic.invalid/files/file_synthetic01?sig=synthetic\",\"mimeType\":\"text/plain\",\"source\":\"agent\",\"fileId\":\"file_synthetic01\",\"name\":\"notes.txt\",\"caption\":null,\"documentKey\":null,\"fileKey\":null}]}\n\nid: 5\nevent: complete\ndata: {}\n\n",
       "frames": [
         {
           "kind": "event",
@@ -990,7 +990,7 @@
           "kind": "event",
           "id": "4",
           "event": "message",
-          "data": "{\"type\":\"final\",\"text\":\"\\u041F\\u0440\\u0438\\u0432\\u0435\\u0442! \\u0421\\u0435\\u0433\\u043E\\u0434\\u043D\\u044F \\u0441\\u043E\\u043B\\u043D\\u0435\\u0447\\u043D\\u043E \\uD83D\\uDE42 \\u0026 \\u0442\\u0435\\u043F\\u043B\\u043E.\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[{\"type\":\"file\",\"url\":\"https://synthetic.invalid/files/file_synthetic01?sig=synthetic\",\"mimeType\":\"text/plain\",\"source\":\"agent\",\"fileId\":\"file_synthetic01\",\"name\":\"notes.txt\",\"caption\":null,\"documentKey\":null}]}",
+          "data": "{\"type\":\"final\",\"text\":\"\\u041F\\u0440\\u0438\\u0432\\u0435\\u0442! \\u0421\\u0435\\u0433\\u043E\\u0434\\u043D\\u044F \\u0441\\u043E\\u043B\\u043D\\u0435\\u0447\\u043D\\u043E \\uD83D\\uDE42 \\u0026 \\u0442\\u0435\\u043F\\u043B\\u043E.\",\"answerText\":null,\"sessionId\":\"sess_synthetic01\",\"turnId\":null,\"step\":null,\"approval\":null,\"document\":null,\"attachments\":[{\"type\":\"file\",\"url\":\"https://synthetic.invalid/files/file_synthetic01?sig=synthetic\",\"mimeType\":\"text/plain\",\"source\":\"agent\",\"fileId\":\"file_synthetic01\",\"name\":\"notes.txt\",\"caption\":null,\"documentKey\":null,\"fileKey\":null}]}",
           "verdict": "accept",
           "cursor": 4
         },
@@ -3107,7 +3107,8 @@
                 "fileId": "file_synthetic01",
                 "name": "notes.txt",
                 "caption": null,
-                "documentKey": null
+                "documentKey": null,
+                "fileKey": null
               }
             ]
           }
@@ -3169,7 +3170,8 @@
           "completedAtUtc": null,
           "outcome": null,
           "costCredits": null,
-          "costShared": false
+          "costShared": false,
+          "stopRequested": false
         },
         {
           "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
@@ -3178,7 +3180,8 @@
           "completedAtUtc": "2026-11-15T10:00:31Z",
           "outcome": "stopped",
           "costCredits": 1.5,
-          "costShared": false
+          "costShared": false,
+          "stopRequested": true
         }
       ],
       "host": [
@@ -3206,7 +3209,8 @@
         "completedAtUtc": "2026-11-15T10:00:31Z",
         "outcome": "stopped",
         "costCredits": 1.5,
-        "costShared": false
+        "costShared": false,
+        "stopRequested": true
       },
       "host": {
         "turnId": "5f0c2a9e7b1d4c3a8e6f9b0a1c2d3e4f",
@@ -3401,7 +3405,8 @@
                   "fileId": "file_synthetic01",
                   "name": "notes.txt",
                   "caption": null,
-                  "documentKey": null
+                  "documentKey": null,
+                  "fileKey": null
                 }
               ]
             }
@@ -3457,7 +3462,8 @@
                   "fileId": "file_synthetic01",
                   "name": "notes.txt",
                   "caption": null,
-                  "documentKey": null
+                  "documentKey": null,
+                  "fileKey": null
                 }
               ]
             }
@@ -3500,7 +3506,8 @@
             "completedAtUtc": null,
             "outcome": null,
             "costCredits": null,
-            "costShared": false
+            "costShared": false,
+            "stopRequested": false
           }
         ]
       },
@@ -3515,7 +3522,8 @@
             "completedAtUtc": "2026-11-15T10:00:31Z",
             "outcome": "cancelled",
             "costCredits": 1.5,
-            "costShared": false
+            "costShared": false,
+            "stopRequested": false
           }
         ]
       },
@@ -3528,7 +3536,8 @@
           "completedAtUtc": null,
           "outcome": null,
           "costCredits": null,
-          "costShared": false
+          "costShared": false,
+          "stopRequested": false
         }
       }
     ],
@@ -3581,7 +3590,8 @@
             "completedAtUtc": null,
             "outcome": null,
             "costCredits": null,
-            "costShared": false
+            "costShared": false,
+            "stopRequested": false
           }
         ],
         "host": [
