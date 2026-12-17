@@ -3,7 +3,8 @@
 <head><meta charset="utf-8"><title>Conversation owner boundary</title><link rel="stylesheet" href="/dist-conversation/nano-conversation.css"><style>body { background: linen; } #conversation, #second { height: 650px; } .nano-conversation-root { height: 100%; }</style></head>
 <body><h1>Host conversation fixture</h1><div id="conversation"></div><div id="second"></div>
 <script type="module">
-  import { mountConversation, attachComposer } from '/dist-conversation/nano-conversation.js';
+  import { mountConversation, attachComposer, mountWorkStatus } from '/dist-conversation/nano-conversation.js';
+  window.mountWorkStatus = mountWorkStatus;
   let handle, second, current, view;
   const log = [];
   const waits = new Map();

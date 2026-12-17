@@ -103,6 +103,13 @@ test('a message typed in the browser reaches the desktop and its events come bac
   await expect(page.getByText(CHAT, { exact: true }).first()).toBeVisible();
   await page.getByText(CHAT, { exact: true }).first().click();
 
+  const status = page.locator('details[data-nano-work-status="paired"]');
+  await expect(status.locator('summary')).toContainText('Paired computer');
+  await status.locator('summary').click();
+  await expect(status.locator('bdi')).toHaveText(DEVICE_NAME);
+  await expect(status.getByText(/If it turns off, work there stops/)).toBeVisible();
+  await status.locator('summary').click();
+
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Hello from the phone');
   await page.getByRole('button', { name: 'Send', exact: true }).click();
 
@@ -145,6 +152,7 @@ test('the desktop can end the session, and the gate takes its place', async ({ p
 
   viewer.bye('kicked');
   await expect(page.getByRole('status')).toContainText('Disconnected on the computer');
+  await expect(page.locator('details[data-nano-work-status]')).toHaveCount(0);
   await expect(navigation(page)).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Reconnect', exact: true })).toBeVisible();
 });
@@ -357,6 +365,12 @@ test('the paired phone fits both themes and keeps the draft when changing mobile
     await shell.locator('button.phone-settings-toggle').click();
     await draft.fill('');
     await page.setViewportSize({ width: 320, height: 640 });
+    const status = shell.locator('details[data-nano-work-status="paired"]');
+    await expect(status.locator('summary')).toContainText('Подключённый компьютер');
+    await status.locator('summary').click();
+    await expect(status.getByText(/Если его выключить, работа прервётся/)).toBeVisible();
+    expect(await fits()).toBe(true);
+    await status.locator('summary').click();
     expect(await fits()).toBe(true);
   }
   expect(colors[0]).not.toBe(colors[1]);

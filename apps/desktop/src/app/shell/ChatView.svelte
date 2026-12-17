@@ -64,6 +64,8 @@
   import { nanoAccount } from '../nano/nanoAccount.svelte';
   import { isNativeWorkHarness, NANO_WORK_STATUS_COPY, nanoWorkRecovery } from '../nano/nanoWorkRecovery.svelte';
   import { remoteMode } from '../nano/remoteMode';
+  import { pairedDeviceName, sessionWorkStatus } from '../nano/sessionWorkStatus';
+  import WorkStatus from '../../shared/work/WorkStatus.svelte';
   import type { InteractiveAppTarget, InteractiveReplyBlock } from '../interactive/decorate';
   import Mark from '../marks/Mark.svelte';
   import { marks } from '../marks/marks.svelte';
@@ -90,7 +92,9 @@
     && (session?.harness === 'nano' || isNativeWorkHarness(session?.harness)));
   const workRecovery = $derived(canReadWorkRecovery ? nanoWorkRecovery.get(sessionId) : undefined);
   $effect(() => {
-    if (active && canReadWorkRecovery) void nanoWorkRecovery.load(sessionId).catch(() => {});
+    if (canReadWorkRecovery && (active || workRecovery === undefined)) {
+      void nanoWorkRecovery.load(sessionId).catch(() => {});
+    }
   });
   let computerUseGrant = $state<{ sessionId: string; settings: ComputerUseSettings } | undefined>();
   const computerUse = $derived(computerUseGrant?.sessionId === sessionId ? computerUseGrant.settings : undefined);
@@ -131,11 +135,15 @@
   // The selected chat reports through the store's single fields, a chat in a pane through its own.
   const loadingNow = $derived(store.loadingFor(sessionId));
   const loadError = $derived(store.errorFor(sessionId));
+  const workStatus = $derived(sessionWorkStatus(session, snapshot,
+    loadingNow || !!loadError || store.safeMode || store.hasEventGap(sessionId),
+    canReadWorkRecovery ? nanoWorkRecovery.confirmed(sessionId) : null, remoteMode, $pairedDeviceName));
   let checkingStatus = $state(false);
 
   async function checkStatus(): Promise<void> {
     checkingStatus = true;
     try {
+      if (canReadWorkRecovery) void nanoWorkRecovery.load(sessionId).catch(() => {});
       await store.checkSessionStatus(sessionId);
     } finally {
       checkingStatus = false;
@@ -510,6 +518,7 @@
         </div>
       </header>
 
+      {#key sessionId}<WorkStatus status={workStatus} />{/key}
       {#if workRecovery}
         <p role="status" class="chat__transfer-status">{$t(NANO_WORK_STATUS_COPY[workRecovery.state])}</p>
       {/if}

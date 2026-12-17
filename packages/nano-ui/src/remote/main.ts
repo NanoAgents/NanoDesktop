@@ -17,6 +17,7 @@ import { browserLabel, openIdentity, type ViewerIdentity } from './identity';
 import { createAttemptCounter, parseLaunch, retryDelay, viewerSocketUrl, type GateTheme } from './launch';
 import { createResync } from './resync';
 import { installRemoteConnection } from './transport';
+import { pairedDeviceName } from '../../../../apps/desktop/src/app/nano/sessionWorkStatus';
 
 /**
  * Entry of the Nano Web remote bundle (ADR-062). The host page supplies a device
@@ -72,6 +73,7 @@ async function main(target: HTMLElement): Promise<void> {
     if (current !== undefined) await unmount(current);
   };
   const hideShell = async (): Promise<void> => {
+    pairedDeviceName.set(undefined);
     const current = shell;
     shell = undefined;
     installRemoteConnection(undefined);
@@ -130,6 +132,7 @@ async function main(target: HTMLElement): Promise<void> {
   let mountShell: (() => ReturnType<typeof mount>) | undefined;
 
   const lostShell = (): void => {
+    pairedDeviceName.set(undefined);
     connection.close();
     installRemoteConnection(undefined);
     show({ kind: 'disconnected', reason: 'network' });
@@ -182,7 +185,10 @@ async function main(target: HTMLElement): Promise<void> {
       await hideGate();
       if (ticket !== sequence) return;
       attempts.reset();
-      mountShell = () => mount(AppShell, { target });
+      mountShell = () => {
+        pairedDeviceName.set(state.welcome.device.name);
+        return mount(AppShell, { target });
+      };
       shell = mountShell();
       window.frameElement?.setAttribute('data-nano-connected', '');
     } catch {
@@ -196,7 +202,10 @@ async function main(target: HTMLElement): Promise<void> {
   });
   // A gap before the shell exists needs nothing: the shell reads its state when it starts.
   connection.onGap(() => {
-    if (shell !== undefined) resync.request();
+    if (shell !== undefined) {
+      pairedDeviceName.set(undefined);
+      resync.request();
+    }
   });
   connection.start();
 }

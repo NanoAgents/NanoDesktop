@@ -8,6 +8,7 @@
  * the whole transcript for every token.
  */
 import { projectsHost as host } from '../host-api/projectsClient';
+import { SvelteMap } from 'svelte/reactivity';
 import type { Preferences, ProjectSummary } from '../host-api/types';
 import { composerRequest } from '../host-api/composerClient';
 import type { ComposerImage } from '../host-api/composerInputsClient';
@@ -245,7 +246,7 @@ export class WorkspaceStore {
   private statusChecks = new Map<string, symbol>();
   private reconcileAgain = new Set<string>();
   private reopenReconcile = new Set<string>();
-  private pendingEvents = new Map<string, WorkspaceEvent[]>();
+  private pendingEvents = new SvelteMap<string, WorkspaceEvent[]>();
   private queuedEvents: WorkspaceEvent[] = [];
   private flushScheduled = false;
   private deleted = new Set<string>();
@@ -866,6 +867,10 @@ export class WorkspaceStore {
 
   loadingFor(sessionId: string): boolean {
     return sessionId === this.selectedSessionId ? this.sessionLoading : this.paneLoading.has(sessionId);
+  }
+
+  hasEventGap(sessionId: string): boolean {
+    return this.pendingEvents.has(sessionId);
   }
 
   errorFor(sessionId: string): string | undefined {

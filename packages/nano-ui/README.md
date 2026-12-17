@@ -21,6 +21,27 @@ The graph editor owns the version 1 draft interface and portable schema v5.
 It never speaks to the execution kernel. The server keeps its existing protocol 1
 kernel and admission checks. A release of this editor does not enable protocol 2.
 
+## Execution status
+
+The conversation module and stylesheet also expose a read-only status for an
+empty host element. The caller owns the current run and every status transition.
+The component does not examine a model name, store credentials or open a connection.
+
+```js
+const status = mountWorkStatus(element, {
+  contractVersion: 1, language: 'ru', appearance: 'system',
+  status: { host: 'managed', state: 'running', dependency: 'unknown' },
+});
+// On a gap or account switch, discard the old facts until the owner confirms new ones.
+status.update({ host: 'unknown', state: 'unknown', dependency: 'unknown' });
+status.setAppearance('dark');
+await status.dispose();
+```
+
+See `contracts/work-status-v1.ts` and `contracts/work-status-v1.json` for
+the projection and examples. Version 1 can report a required computer or
+unknown dependence. It cannot certify that turning a computer off is safe.
+
 ## Graph editor
 
 Build with `pnpm --filter @piui/nano-ui build` from this repository. The output

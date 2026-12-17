@@ -6,6 +6,8 @@
   import { useWorkspace } from './context';
   import RemoteAccessDetails from '../nano/RemoteAccessDetails.svelte';
   import { remoteMode, remoteChatOnly } from '../nano/remoteMode';
+  import { pairedDeviceName, workspaceWorkStatus } from '../nano/sessionWorkStatus';
+  import WorkStatus from '../../shared/work/WorkStatus.svelte';
 
   import { remotePhone } from '../nano/remotePhone.svelte';
   import { harnessMeta } from '../harnessMeta';
@@ -59,6 +61,9 @@
     {#if newChatPlacement.handoff}
       <!-- "Continue in another harness": loaded only when one is pending. -->
       {#await loadHandoffBanner() then banner}<banner.default />{/await}
+    {/if}
+    {#if !store.safeMode && !store.catalogLoading && !noHarness}
+      <WorkStatus status={workspaceWorkStatus('idle', remoteMode, $pairedDeviceName)} />
     {/if}
     <!-- A handoff replaces the draft: the composer remounts to read it. -->
     {#key newChatPlacement.epoch}
