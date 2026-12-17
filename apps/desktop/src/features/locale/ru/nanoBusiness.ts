@@ -33,6 +33,18 @@ export const nanoBusinessRu: Readonly<Record<string, string>> = {
   'Model provider': 'Поставщик модели',
   'Fast mode sends only this text. Files, chat history and personal notes stay out.':
     'В быстром режиме уйдёт только этот текст. Файлы, переписка и личные заметки останутся на устройстве.',
+  'Check against subtitles': 'Сверка по субтитрам',
+  'Close subtitle review': 'Закрыть сверку',
+  'Document tasks': 'Задания для документов',
+  'Hide tasks': 'Скрыть задания',
+  'Document task': 'Задание для документа',
+  'Choose a task': 'Выберите задание',
+  'Insert before my text': 'Вставить перед текстом',
+  'The request exceeds the size limit. Shorten the text and try again.':
+    'Запрос превышает допустимый размер. Сократите текст и попробуйте снова.',
+  'Paste only text you may share with the listed recipients. Remove secrets and unnecessary personal data. Check the result against the original before using it.':
+    'Вставьте только текст, который можно передать указанным получателям. Уберите секреты и лишние персональные данные. Перед использованием сверьте результат с оригиналом.',
+  'Remove inserted task': 'Убрать задание',
   'Work text': 'Текст запроса',
   'I agree to send this text to the listed recipients at the expense of {0}.':
     'Разрешаю отправить текст указанным получателям. Платит {0}.',

@@ -8,6 +8,13 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 No changes yet.
 
+## [0.3.30] - 2026-12-18
+
+### Work drafts
+
+- Choose a task, check the proposed instructions and edit your draft before sending.
+- Review a transcript excerpt locally and add selected lines with their timestamps. The full transcript stays on this device.
+
 ## [0.3.29] - 2026-12-18
 
 ### Cloud work
@@ -591,7 +598,8 @@ PiUI is now a desktop workbench for native agent harnesses and multi-agent pipel
 - Added cache-first session discovery, bounded transcript rendering, explicit project trust, personal chats, and typed local Pi RPC streaming.
 - Added safe rebuildable indexing, versioned host contracts, extension manifest validation, fake runtime scenarios, and platform/security foundations.
 
-[Unreleased]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.29...HEAD
+[Unreleased]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.30...HEAD
+[0.3.30]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.29...v0.3.30
 [0.3.29]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.28...v0.3.29
 [0.3.28]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.27...v0.3.28
 [0.3.27]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.26...v0.3.27

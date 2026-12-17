@@ -244,7 +244,8 @@
   {#if !safeMode && !remoteMode && accountState === 'signed-in' && currentWorkspace && status.device}
     {@const scope = { workspaceId: currentWorkspace.id, deviceId: status.device.id }}
     {#key JSON.stringify([status.server.origin, scope.deviceId, scope.workspaceId])}
-      <NanoWorkText {scope} origin={status.server.origin} />
+      <NanoWorkText {scope} origin={status.server.origin}
+        maxRequestBytes={entitlements?.workspaceId === scope.workspaceId ? entitlements.limits.maxRequestBytes : undefined} />
       <NanoSubscriptionCounters {scope} workspaceName={currentWorkspace.name} />
       <NanoPractice {scope} origin={status.server.origin} />
     {/key}

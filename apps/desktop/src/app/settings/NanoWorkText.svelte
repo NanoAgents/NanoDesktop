@@ -12,20 +12,32 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { language, t } from '../../features/locale/language';
+  import { workTextGuides } from '../../features/locale/workTextGuides';
+  import MeetingNote from '../../shared/catalog/MeetingNote.svelte';
   import { Button } from '../../lib/ui';
   import { nanoAccountError } from '../../host-api/nanoAccountClient';
   import { workText, type NanoBusinessScopeV1, type NanoWorkTextAnswerV1, type NanoWorkTextOfferV1 } from '../../host-api/subscriptionCounters';
 
-  let { scope, origin }: { scope: NanoBusinessScopeV1; origin: string } = $props();
+  let { scope, origin, maxRequestBytes }: {
+    scope: NanoBusinessScopeV1; origin: string; maxRequestBytes?: number;
+  } = $props();
   let offer = $state.raw<NanoWorkTextOfferV1>();
   let expanded = $state(false);
   let busy = $state(false);
   let stale = $state(false);
   let notice = $state<Notice>();
+  let unconfirmedVersion = $state<string>();
   let changed = $state(false);
   let approved = $state(false);
   let draft = $state('');
   let answer = $state('');
+  let meetingOpen = $state(false);
+  let guideOpen = $state(false);
+  let guideLabel = $state('');
+  let inserted = $state('');
+  let tooLong = $state(false);
+  const guides = $derived(workTextGuides($language));
+  const instruction = $derived(guides.find(([label]) => label === guideLabel)?.[1]);
   let active = true;
   const key = $derived(JSON.stringify([origin, scope.deviceId, scope.workspaceId]));
   const usable = $derived(offer?.status === 'ready' && !!offer.version && !stale && !busy && !notice);
@@ -49,10 +61,60 @@
     return () => { active = false; };
   });
 
+  function toggleGuides(open: boolean): void {
+    meetingOpen = false;
+    guideOpen = open;
+    guideLabel = '';
+    approved = false;
+    tooLong = false;
+  }
+
+  // The server bounds the complete UTF-8 JSON body, not the number of characters.
+  // Use the same wire fields as work_text_answer; an actual UUID is allocated only for send.
+  function fits(text: string, version: string, requestId = '00000000-0000-0000-0000-000000000000'): boolean {
+    tooLong = maxRequestBytes !== undefined
+      && new TextEncoder().encode(JSON.stringify({ version, requestId, text })).length > maxRequestBytes;
+    if (tooLong) approved = false;
+    return !tooLong;
+  }
+
+  function appendMeetingNote(note: string): boolean {
+    if (!active || !usable || !offer?.version || !meetingOpen || !note.trim()) return false;
+    if (draft === note || draft.endsWith('\n\n' + note)) return true;
+    const next = draft ? draft + '\n\n' + note : note;
+    approved = false;
+    if (!fits(next, offer.version)) return false;
+    draft = next;
+    return true;
+  }
+
+  function insertGuide(): void {
+    if (!usable || !offer?.version || !guideOpen || inserted || !instruction || !draft.trim() || draft.startsWith(instruction)) return;
+    const prefix = instruction + '\n\n';
+    const next = prefix + draft;
+    if (!fits(next, offer.version)) return;
+    inserted = prefix;
+    draft = next;
+    toggleGuides(false);
+  }
+
+  function removeGuide(): void {
+    if (!usable || !inserted || !draft.startsWith(inserted)) return;
+    draft = draft.slice(inserted.length);
+    inserted = '';
+    toggleGuides(false);
+  }
+
+  function edit(value: string): void {
+    if (!value.startsWith(inserted)) inserted = '';
+    approved = false;
+    tooLong = false;
+  }
+
   async function refresh(): Promise<void> {
     if (busy) return;
     busy = true;
-    approved = false;
+    toggleGuides(false);
     try {
       const pending = sending.get(key);
       if (pending) {
@@ -94,15 +156,20 @@
       draft = '';
     } catch {
       notices.set(owner, 'unconfirmed');
-      if (active) notice = 'unconfirmed';
+      if (active) {
+        unconfirmedVersion = offer?.version ?? undefined;
+        notice = 'unconfirmed';
+      }
     }
   }
 
   function clear(): void {
+    inserted = '';
     draft = '';
     answer = '';
-    approved = false;
+    toggleGuides(false);
     notice = undefined;
+    unconfirmedVersion = undefined;
     changed = false;
   }
 
@@ -112,11 +179,13 @@
   }
 
   async function send(): Promise<void> {
-    if (!usable || !offer?.version || !approved || !draft.trim() || sending.has(key)) return;
+    if (!usable || !offer?.version || !approved || guideOpen || meetingOpen || !draft.trim() || sending.has(key)) return;
+    const requestId = crypto.randomUUID();
+    if (!fits(draft, offer.version, requestId)) return;
     const owner = key;
     changed = false;
     const pending = receive(noticeKey(owner, offer.workspaceMemberId),
-      workText.answer({ scope, requestId: crypto.randomUUID(), version: offer.version, text: draft }));
+      workText.answer({ scope, requestId, version: offer.version, text: draft }));
     sending.set(owner, pending);
     busy = true;
     approved = false;
@@ -134,7 +203,7 @@
   <section aria-label={$t('One work request')}>
     <div class="heading">
       <strong>{$t('One work request')}</strong>
-      <Button variant="ghost" disabled={busy} onclick={() => { expanded = !expanded; approved = false; }}>
+      <Button variant="ghost" disabled={busy} onclick={() => { expanded = !expanded; toggleGuides(false); }}>
         {expanded ? $t('Collapse') : $t('Open')}
       </Button>
     </div>
@@ -167,14 +236,67 @@
         <p role="alert">{$t('The request finished after you left. The answer was not saved. A new request may use more credits.')}</p>
       {:else if notice === 'unconfirmed'}
         <p role="alert">{$t('No answer was confirmed. This request may have used credits. It will not be sent again automatically.')}</p>
+        {#if draft && !busy && !stale && offer.status === 'ready' && offer.version && offer.version === unconfirmedVersion}
+          <label>
+            {$t('Work text')}
+            <textarea rows="4" readonly value={draft} spellcheck={false} autocomplete="off"></textarea>
+          </label>
+        {/if}
       {:else if offer.status === 'ready' && !stale}
+        {#if usable && !guideOpen}
+          <div class="actions">
+            <Button variant="ghost" aria-expanded={meetingOpen}
+              onclick={() => { meetingOpen = !meetingOpen; approved = false; tooLong = false; }}>
+              {meetingOpen ? $t('Close subtitle review') : $t('Check against subtitles')}
+            </Button>
+          </div>
+          {#if meetingOpen}
+            <MeetingNote language={$language} append={appendMeetingNote} />
+          {/if}
+        {/if}
+        {#if usable && !meetingOpen && inserted}
+          <div class="actions">
+            <Button variant="ghost" onclick={removeGuide}>{$t('Remove inserted task')}</Button>
+          </div>
+        {:else if usable && !meetingOpen}
+          <div class="actions">
+            <Button variant="ghost" aria-expanded={guideOpen} onclick={() => toggleGuides(!guideOpen)}>
+              {guideOpen ? $t('Hide tasks') : $t('Document tasks')}
+            </Button>
+          </div>
+          {#if guideOpen}
+            <div class="details">
+              <p>{$t('Paste only text you may share with the listed recipients. Remove secrets and unnecessary personal data. Check the result against the original before using it.')}</p>
+              <label>
+                {$t('Document task')}
+                <select bind:value={guideLabel} onchange={() => { approved = false; tooLong = false; }}>
+                  <option value="">{$t('Choose a task')}</option>
+                  {#each guides as [label] (label)}
+                    <option value={label}>{label}</option>
+                  {/each}
+                </select>
+              </label>
+              {#if instruction}
+                <p role="status">{instruction}</p>
+                <div class="actions">
+                  <Button disabled={!draft.trim() || draft.startsWith(instruction)} onclick={insertGuide}>
+                    {$t('Insert before my text')}
+                  </Button>
+                </div>
+              {/if}
+            </div>
+          {/if}
+        {/if}
+        {#if tooLong}
+          <p role="alert">{$t('The request exceeds the size limit. Shorten the text and try again.')}</p>
+        {/if}
         <label>
           {$t('Work text')}
-          <textarea rows="4" bind:value={draft} spellcheck={false} autocomplete="off" disabled={busy}
-            oninput={() => { approved = false; }}></textarea>
+          <textarea rows="4" bind:value={draft} readonly={meetingOpen} spellcheck={false} autocomplete="off" disabled={busy}
+            oninput={(event) => edit(event.currentTarget.value)}></textarea>
         </label>
         <label class="approval">
-          <input type="checkbox" bind:checked={approved} disabled={!draft.trim() || busy} />
+          <input type="checkbox" bind:checked={approved} disabled={!draft.trim() || busy || guideOpen || meetingOpen || tooLong} />
           <span>{$t('I agree to send this text to the listed recipients at the expense of {0}.', [offer.payer])}</span>
         </label>
         <p>{$t('The draft and answer are cleared when you leave these settings.')}</p>
@@ -183,7 +305,7 @@
         {#if answer || notice}
           <Button disabled={busy} onclick={startNew}>{$t('Start a new request')}</Button>
         {:else if offer.status === 'ready' && !stale}
-          <Button variant="primary" loading={busy} disabled={!usable || !approved || !draft.trim()} onclick={() => void send()}>
+          <Button variant="primary" loading={busy} disabled={!usable || !approved || guideOpen || meetingOpen || !draft.trim()} onclick={() => void send()}>
             {$t('Send work text')}
           </Button>
         {/if}
@@ -201,10 +323,12 @@
   .actions { flex-wrap: wrap; }
   .approval { align-items: flex-start; }
   p, label { margin: 0; font-size: var(--piui-text-sm); color: var(--piui-text-muted); }
-  .details, textarea { border: 1px solid var(--piui-border); border-radius: var(--piui-radius-md); padding: var(--piui-space-3); }
+  .details, textarea, select { border: 1px solid var(--piui-border); border-radius: var(--piui-radius-md); padding: var(--piui-space-3); }
   .details { background: var(--piui-bg-raised); }
-  textarea { font: inherit; color: var(--piui-text); background: var(--piui-bg); min-width: 0; resize: vertical; }
-  textarea:focus-visible, input:focus-visible { outline: 2px solid var(--piui-focus); }
+  textarea, select, option { font: inherit; color: var(--piui-text); background: var(--piui-bg); min-width: 0; }
+  textarea { resize: vertical; }
+  select { max-width: 100%; }
+  textarea:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--piui-focus); }
   .answer { white-space: pre-wrap; }
   .answer, [role="alert"], .approval { color: var(--piui-text); }
 </style>
