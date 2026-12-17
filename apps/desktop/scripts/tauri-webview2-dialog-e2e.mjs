@@ -1065,12 +1065,17 @@ wire_api = "responses"
     const ownedWindowMeasurements = [];
     async function ownedWindowOperation(args) {
       const log = join(fixtureRoot, `window-operation-${++screenshotSequence}.log`);
-      const operation = spawnLogged(jobRunner, 'py', ['-3.13', join(SCRIPT_DIR, 'capture-webview.py'),
+      const label = `Owned window operation #${screenshotSequence} ${args[0]}`;
+      // CI pins 3.13 via setup-python. Use that interpreter directly so the Windows
+      // launcher cannot choose a different install or start discovery inside a UI command.
+      const ciPython = process.env.GITHUB_ACTIONS === 'true' && process.env.pythonLocation;
+      const operation = spawnLogged(jobRunner, ciPython ? join(ciPython, 'python.exe') : 'py', [
+        ...(ciPython ? [] : ['-3.13']), join(SCRIPT_DIR, 'capture-webview.py'),
         '--parent-pid', String(app.child.pid), ...args],
       { cwd: REPOSITORY_ROOT, windowsHide: true }, log);
       try {
-        await waitForStarted(operation, COMMAND_BOUND_MS, 'Owned window operation');
-        await waitForExit(operation, COMMAND_BOUND_MS, 'Owned window operation');
+        await waitForStarted(operation, COMMAND_BOUND_MS, `${label} startup`);
+        await waitForExit(operation, COMMAND_BOUND_MS, `${label} completion`);
         return JSON.parse(readFileSync(log, 'utf8').trim());
       } catch (error) {
         let report;
@@ -1080,11 +1085,11 @@ wire_api = "responses"
           // A controller failure can occur before the Python helper writes a report.
         }
         if (report?.status === 'failed' && typeof report.reason === 'string') {
-          throw new Error(`Owned window operation reported: ${report.reason.trim().slice(0, 2_000)}`, { cause: error });
+          throw new Error(`${label} reported: ${report.reason.trim().slice(0, 2_000)}`, { cause: error });
         }
         throw error;
       } finally {
-        await terminateContained(operation, 'Owned window operation');
+        await terminateContained(operation, label);
       }
     }
     const workspaceCallbacks = {
