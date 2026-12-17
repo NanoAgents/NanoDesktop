@@ -19,7 +19,7 @@ use crate::net::{API_TIMEOUT, json_answer};
 const TARGET_HEADER: &str = "X-Nano-Cloud-Target";
 
 /// Canonical, non-empty Guid in the server's D format.
-fn is_guid(id: &str) -> bool {
+pub(super) fn is_guid(id: &str) -> bool {
     id.len() == 36
         && id != "00000000-0000-0000-0000-000000000000"
         && id.bytes().enumerate().all(|(index, byte)| match index {

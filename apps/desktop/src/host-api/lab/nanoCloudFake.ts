@@ -24,6 +24,8 @@ import {
   type NanoCloudCaseCardV1, type NanoCloudCaseDetailV1, type NanoCloudCaseRequestV1, type NanoCloudTargetRequestV1,
 } from '../../../../../contracts/nano-cloud-cases-v1';
 import { NANO_ACCOUNT_EVENT_V1 } from '../../../../../contracts/nano-account-v1';
+import { NANO_CLOUD_CATALOG_COMMANDS_V1 as catalog, type NanoCloudScheduleV1 } from '../../../../../contracts/nano-cloud-catalog-v1';
+import { NANO_CLOUD_SCHEDULES_V2, type NanoCloudSchedulesAnswerV2 } from '../../../../../contracts/nano-cloud-schedules-v2';
 import { NANO_MODE_IDS, type NanoModeIdV1 } from '../../../../../contracts/nano-server-v1';
 import { workLocationKeyV1, type CloudLocationContextV1, type HostFenceV1 } from '../../../../../contracts/work-location-v1';
 import { NANO_CLOUD_CONTEXT_COMMAND_V2, type CloudLocationContextV2 } from '../../../../../contracts/work-location-v2';
@@ -173,6 +175,8 @@ export interface LabNanoCloudOptions {
   readonly rich?: boolean;
   /** Explicit fixture only. Ordinary Lab data does not declare a business grant. */
   readonly cases?: 'ready' | 'missing' | 'conflict' | 'revoked';
+  /** Explicit legacy and revision-bound schedule fixtures. */
+  readonly schedules?: 'runtime' | 'graphs';
 }
 
 /** The latest Lab cloud host, for E2E probes that import this module from the dev server. */
@@ -184,6 +188,7 @@ const sameFence = (left: HostFenceV1, right: HostFenceV1): boolean => left.locat
 
 const FENCE = object({ location: string, accountGeneration: option(u64) });
 const SCHEMAS = {
+  catalog: object({ fence: FENCE }),
   cases: object({ fence: FENCE }),
   detail: object({ fence: FENCE, id: string }),
   target: object({ fence: FENCE, kind: enumOf(['business', 'context']), id: string }),
@@ -317,6 +322,8 @@ export function createLabNanoCloud(
       { id: 'conversations', version: 1 },
       ...(cloudOptions.rich === false ? [] : [{ id: 'conversations', version: 2 } as const]),
       ...(cloudOptions.cases ? [{ id: 'business', version: 1 } as const] : []),
+      ...(cloudOptions.schedules ? [{ id: 'automation', version: 1 } as const] : []),
+      ...(cloudOptions.schedules === 'graphs' ? [{ id: 'automation', version: 2 } as const] : []),
     ] };
   }
 
@@ -660,7 +667,35 @@ export function createLabNanoCloud(
     summary: { billed: '125.00', verifiedBilled: '100.00', expected: '98.50', difference: '1.50', unresolved: 1, currency: 'RUB' },
     question: 'Approve this draft?', receiptId: null,
   };
+  const jobs: NanoCloudScheduleV1[] = [{
+    id: 'runtime', name: 'Synthetic digest', enabled: false, state: 'paused', scheduleKind: 'cron',
+    intervalMinutes: null, cronExpression: '0 9 * * *', runAt: null, nextRunAt: null, lastRunAt: null,
+  }];
   const handlers: LabHandlers = {
+    [catalog.tasks]: async (args) => {
+      await gate(catalog.tasks);
+      const { fence } = admit(args, 'catalog');
+      if (!cloudOptions.schedules) throw refusal('feature-unavailable');
+      return answer(fence, { items: [] });
+    },
+    [catalog.schedules]: async (args) => {
+      await gate(catalog.schedules);
+      const { fence } = admit(args, 'catalog');
+      if (!cloudOptions.schedules) throw refusal('feature-unavailable');
+      return answer(fence, { items: jobs });
+    },
+    [NANO_CLOUD_SCHEDULES_V2]: async (args) => {
+      await gate(NANO_CLOUD_SCHEDULES_V2);
+      const { fence } = admit(args, 'catalog');
+      if (cloudOptions.schedules !== 'graphs') throw refusal('feature-unavailable');
+      return {
+        protocol: 2, fence, items: jobs, graphSchedules: [{
+          source: 'graph', id: 'bf0bb3ce-c528-4c40-8674-b295e62e9fba', draftId: 'cc5296d2-0cc0-4d95-a392-4c097253a5fa',
+          draftRevision: 7, name: 'Synthetic digest', enabled: true, state: 'scheduled', scheduleKind: 'interval',
+          intervalMinutes: 30, runAt: null, nextRunAt: '2026-12-17T16:30:00Z', lastRunAt: '2026-12-17T16:00:00Z', timeZone: 'UTC',
+        }],
+      } satisfies NanoCloudSchedulesAnswerV2;
+    },
     [B.cases]: async (args) => {
       await gate(B.cases);
       const { fence } = admit(args, 'cases');

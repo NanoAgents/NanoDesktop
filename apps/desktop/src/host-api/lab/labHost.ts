@@ -243,6 +243,7 @@ export function createLabHost(options: LabHostOptions = {}): LabHost {
   // Cloud conversations of that account: synthetic, gated by the same account and safe mode.
   const cloudRich = options.cloudRich ?? (typeof window === 'undefined' || new URLSearchParams(window.location.search).get('cloudRich') !== 'off');
   const cloudCases = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('cloudCases');
+  const schedules = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('cloudSchedules');
   const nanoCloud = createLabNanoCloud(
     options.cloud ?? (typeof window === 'undefined' ? 'ready' : cloudScenarioFromSearch(window.location.search)),
     nanoAccount,
@@ -251,6 +252,7 @@ export function createLabHost(options: LabHostOptions = {}): LabHost {
     state.safeMode,
     {
       rich: cloudRich,
+      ...(schedules === 'runtime' || schedules === 'graphs' ? { schedules } : {}),
       ...(cloudCases === 'ready' || cloudCases === 'missing' || cloudCases === 'conflict' || cloudCases === 'revoked'
         ? { cases: cloudCases } : {}),
     },

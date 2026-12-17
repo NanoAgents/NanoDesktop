@@ -43,7 +43,7 @@ export const CLOUD_FAMILY_VERSIONS_V2 = {
   documents: [1],
   publications: [1],
   collaboration: [1],
-  automation: [1],
+  automation: [1, 2],
   skills: [1],
   memory: [1],
   integrations: [1],

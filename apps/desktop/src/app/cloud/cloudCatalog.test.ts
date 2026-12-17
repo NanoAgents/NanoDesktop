@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { NANO_CLOUD_CATALOG_COMMANDS_V1 as commands } from '../../../../../contracts/nano-cloud-catalog-v1';
+import { NANO_CLOUD_CATALOG_COMMANDS_V1 as commands, type NanoCloudScheduleV1 } from '../../../../../contracts/nano-cloud-catalog-v1';
+import { NANO_CLOUD_SCHEDULES_V2, type NanoCloudGraphScheduleV2 } from '../../../../../contracts/nano-cloud-schedules-v2';
+import { cloudCatalogRu } from '../../features/locale/ru/cloudCatalog';
 import { NANO_CLOUD_RICH_COMMANDS_V1 as richCommands } from '../../../../../contracts/nano-cloud-rich-v1';
 import { labHost } from '../../host-api/lab/labTestKit';
 import { currentLabNanoCloudRich } from '../../host-api/lab/nanoCloudRichFake';
@@ -14,13 +16,19 @@ import { catalogRows, insertSkill } from './cloudCatalog';
 const main = { id: 0, name: 'Нано' };
 const editor = { id: 9, name: 'Редактор' };
 const flush = () => vi.advanceTimersByTimeAsync(0);
+const graph: NanoCloudGraphScheduleV2 = {
+  source: 'graph', id: 'bf0bb3ce-c528-4c40-8674-b295e62e9fba', draftId: 'cc5296d2-0cc0-4d95-a392-4c097253a5fa',
+  draftRevision: 7, name: 'Digest', enabled: true, state: 'scheduled', scheduleKind: 'interval',
+  intervalMinutes: 30, runAt: null, nextRunAt: '2026-12-17T16:30:00.0000001Z', lastRunAt: '2026-12-17T16:00:00Z', timeZone: 'UTC',
+};
 
-async function lab() {
+async function lab(runtimeJob?: NanoCloudScheduleV1) {
   const host = labHost('demo', { nano: 'signed-in', cloud: 'ready' });
   const sent: { command: string; agentId: number; turn: Record<string, unknown> }[] = [];
   const invoked: string[] = [];
   let interrupt = false;
   let agents: unknown = [main, editor];
+  let graphs: unknown = [graph];
   const invoke = async <T,>(command: string, args?: Record<string, unknown>): Promise<T> => {
     invoked.push(command);
     const request = args?.request as Record<string, unknown>;
@@ -41,8 +49,10 @@ async function lab() {
     if (command === commands.tasks) return { protocol: 1, fence: request.fence, items: [
       { id: 1, title: 'Report', state: 'Running', createdAtUtc: '2026-12-17T08:00:00Z', assignedAgentName: 'Editor', completedAtUtc: null },
     ] } as T;
-    if (command === commands.schedules) return { protocol: 1, fence: request.fence, items: [
-      { id: 'daily', name: 'Digest', enabled: false, scheduleKind: 'cron', intervalMinutes: null,
+    if (command === commands.schedules || command === NANO_CLOUD_SCHEDULES_V2) return {
+      ...(command === NANO_CLOUD_SCHEDULES_V2 ? { protocol: 2, graphSchedules: graphs } : { protocol: 1 }),
+      fence: request.fence, items: [
+      runtimeJob ?? { id: 'daily', name: 'Digest', enabled: false, scheduleKind: 'cron', intervalMinutes: null,
         cronExpression: '0 9 * * *', runAt: null, state: 'scheduled', nextRunAt: '2026-12-17T08:00:00Z', lastRunAt: null },
     ] } as T;
     return host.invoke<T>(command, args);
@@ -54,9 +64,10 @@ async function lab() {
   });
   await store.start();
   const context = (await createNanoCloudContextClient(invoke).context())!;
-  function enable() {
+  function enable(v2 = false) {
     store.bind({ ...context, families: [
       ...context.families, { id: 'personas', version: 1 }, { id: 'skills', version: 1 }, { id: 'automation', version: 1 },
+      ...(v2 ? [{ id: 'automation', version: 2 } as const] : []),
     ] });
   }
   store.bind(context);
@@ -65,7 +76,8 @@ async function lab() {
   expect(store.catalog).toBeUndefined();
   enable();
   await flush();
-  return { store, sent, client, invoked, enable, context, loseAnswer: () => { interrupt = true; }, override: (value: unknown) => { agents = value; } };
+  return { store, sent, client, invoked, enable, context, loseAnswer: () => { interrupt = true; },
+    override: (value: unknown) => { agents = value; }, setGraphs: (value: unknown) => { graphs = value; } };
 }
 
 describe('owner-bound cloud catalogs', () => {
@@ -104,6 +116,75 @@ describe('owner-bound cloud catalogs', () => {
     await expect(pending).rejects.toMatchObject({ code: 'stale-fence' });
     expect(store.selectAgent(catalog, editor)).toBe(false);
     expect(sent).toHaveLength(0);
+  });
+
+  it('reads both schedule sources in one call only when v2 is available and retires the old reader', async () => {
+    const { store, enable, invoked, setGraphs, sent } = await lab();
+    const ru = (key: string, args?: readonly unknown[]) => (cloudCatalogRu[key] ?? key).replace('{0}', String(args?.[0]));
+    const rows = () => catalogRows(store.catalog!, 'schedules', undefined, 'ru-RU', ru);
+    expect(await rows()).toHaveLength(1);
+    expect(invoked).not.toContain(NANO_CLOUD_SCHEDULES_V2);
+    enable(true);
+    const [runtime, rule] = await rows();
+    expect(runtime?.title).toBe(rule?.title);
+    expect(runtime?.sourceLabel).toBe('Облачное задание');
+    expect(rule?.sourceLabel).toBe('Облачный граф · Версия 7');
+    expect(rule?.graph).toEqual(graph);
+    expect(rule?.detail).toContain('Каждые 30 мин');
+    const time = new Intl.DateTimeFormat('ru-RU', {
+      year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short',
+    });
+    expect(rule?.detail).toContain('Следующий запуск · ' + time.format(new Date(graph.nextRunAt!)));
+    expect(rule?.detail).toContain('Последний запуск · ' + time.format(new Date(graph.lastRunAt!)));
+    expect(invoked.filter((cmd) => cmd === commands.schedules || cmd === NANO_CLOUD_SCHEDULES_V2))
+      .toEqual([commands.schedules, NANO_CLOUD_SCHEDULES_V2]);
+    const once = { ...graph, scheduleKind: 'once', intervalMinutes: null, nextRunAt: null, runAt: graph.nextRunAt };
+    setGraphs([once]);
+    expect((await rows())[1]?.detail).toContain('Однократно · Следующий запуск');
+    for (const other of [{ ...graph, enabled: false }, { ...once, state: 'completed' }, { ...graph, state: 'blocked' }]) {
+      setGraphs([other]);
+      expect((await rows())[1]?.detail).not.toContain('Следующий запуск');
+    }
+    const pending = rows();
+    enable();
+    await expect(pending).rejects.toMatchObject({ code: 'stale-fence' });
+    expect(store.catalog?.schedulesV2).toBeUndefined();
+    expect(sent).toHaveLength(0);
+  });
+
+  it('shows equivalent runtime offsets and graph UTC instants in the same local zone', async () => {
+    const job = {
+      id: 'legacy', name: 'Digest', enabled: true, state: 'scheduled', scheduleKind: 'interval',
+      intervalMinutes: 1, cronExpression: null, nextRunAt: '2026-12-17T19:30:00+03:00', runAt: null, lastRunAt: null,
+    } satisfies NanoCloudScheduleV1;
+    const { store, enable, setGraphs } = await lab(job);
+    const ru = (key: string, args?: readonly unknown[]) => (cloudCatalogRu[key] ?? key).replace('{0}', String(args?.[0]));
+    const rows = () => catalogRows(store.catalog!, 'schedules', undefined, 'ru-RU', ru);
+    const legacy = (await rows())[0]!;
+    expect(legacy.detail).toContain('Каждую минуту · Следующий запуск');
+    enable(true);
+    setGraphs([{ ...graph, state: 'Scheduled', intervalMinutes: 1, lastRunAt: null }]);
+    const [jobRow, graphRow] = await rows();
+    expect(jobRow?.detail).toBe(legacy.detail);
+    expect(graphRow?.detail).toBe(legacy.detail);
+    job.nextRunAt = '2026-12-17T19:30:00';
+    expect((await rows())[0]?.detail).not.toContain('Следующий запуск');
+  });
+
+  it('treats a missing or malformed graph list as unavailable while preserving ordinary jobs', async () => {
+    const { store, enable, setGraphs } = await lab();
+    enable(true);
+    const rows = () => catalogRows(store.catalog!, 'schedules', undefined, 'en', (key) => key);
+    for (const invalid of [null, [graph, graph], [{ ...graph, prompt: 'private' }], [{ ...graph, id: 'other' }],
+      [{ ...graph, draftRevision: 0 }], [{ ...graph, intervalMinutes: 0 }], [{ ...graph, source: 'runtime' }],
+      [{ ...graph, nextRunAt: '2026-02-31T16:30:00Z' }], [{ ...graph, nextRunAt: '2026-12-17T16:30:00' }]]) {
+      setGraphs(invalid);
+      const [job, issue] = await rows();
+      expect(job?.sourceLabel).toBe('Cloud job');
+      expect(issue).toEqual({ title: 'Cloud graph schedules are unavailable.', detail: 'Check status in the web app' });
+    }
+    setGraphs([]);
+    expect(await rows()).toHaveLength(1);
   });
 
   it('isolates drafts per agent and does not persist temporary text', async () => {

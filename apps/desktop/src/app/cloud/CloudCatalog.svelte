@@ -92,7 +92,7 @@
   {#if catalog.tasks}
     <button type="button" onclick={() => void show('tasks')}><ListChecks size={15} />{$t('Tasks')}</button>
   {/if}
-  {#if catalog.schedules}
+  {#if catalog.schedules || catalog.schedulesV2}
     <button type="button" onclick={() => void show('schedules')}><Clock size={15} />{$t('Schedule')}</button>
   {/if}
 </div>
@@ -118,7 +118,7 @@
         {/if}
         <ul class="catalog-list">
           {#each rows as row}
-            <li data-catalog-row={row.title + ' ' + row.detail}>
+            <li data-catalog-row={[row.title, row.detail, row.sourceLabel, row.graph?.draftId, row.graph?.id].filter(Boolean).join(' ')}>
               {#if row.agent || row.skill}
                 <button type="button" data-catalog-action="choose" aria-current={row.agent && row.agent.id === agentId ? 'true' : undefined}
                         disabled={locked || selectedForRead !== agentId || (!!row.agent && !!lockedSelection)} onclick={() => pick(row)}>
@@ -127,8 +127,21 @@
                 </button>
               {:else}
                 <div>
+                  {#if row.sourceLabel}<small>{row.sourceLabel}</small>{/if}
                   <strong>{row.title}</strong>
                   <small>{row.detail}</small>
+                  {#if row.graph}
+                    <details>
+                      <summary>{$t('Schedule details')}</summary>
+                      <dl>
+                        <dt>{$t('Graph ID')}</dt><dd><bdi>{row.graph.draftId}</bdi></dd>
+                        <dt>{$t('Schedule ID')}</dt><dd><bdi>{row.graph.id}</bdi></dd>
+                        {#if row.graph.timeZone}
+                          <dt>{$t('Schedule time zone')}</dt><dd><bdi>{row.graph.timeZone}</bdi></dd>
+                        {/if}
+                      </dl>
+                    </details>
+                  {/if}
                 </div>
               {/if}
             </li>
@@ -171,6 +184,10 @@
     overflow-wrap: anywhere;
   }
   .catalog-list small { font-size: var(--piui-text-sm); color: var(--piui-text-secondary); }
+  .catalog-list details { font-size: var(--piui-text-sm); }
+  .catalog-list summary { cursor: pointer; width: fit-content; }
+  .catalog-list dl, .catalog-list dd { margin: 0; }
+  .catalog-list dt { color: var(--piui-text-secondary); margin-top: var(--piui-space-2); }
   button:not(:disabled) { cursor: pointer; }
   button:disabled { opacity: .6; }
   button:not(:disabled):hover, .catalog-list button[aria-current] { background: var(--piui-surface-2); }
