@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { catalogFilter, catalogStep, mountWorkCatalog } from './workCatalog';
+import { currentWorkChoice, workChoices } from './workChoice';
 
 function open(kind: 'models' | 'agents' | 'schedules' = 'agents') {
   document.body.innerHTML = '<section data-nano-catalog="scope"><div id="target"></div><div data-catalog-group><button data-catalog-row="Отчёт Продажи" data-catalog-action>A</button><button data-catalog-row="Сверка цен" data-catalog-action disabled>B</button><button data-catalog-row="Склад" data-catalog-action>C</button><button data-catalog-row="Запустить" class="run">D</button></div></section>';
@@ -22,6 +23,76 @@ function key(node: HTMLElement, key: string) {
 afterEach(() => document.body.replaceChildren());
 
 describe('shared work catalog', () => {
+  it('never returns hidden fields, selects by private key and rejects duplicate keys or lost access', () => {
+    const entry = { id: 7, name: 'Аналитик', available: true, selected: false, instructions: 'private' };
+    const other = { ...entry, id: 12 };
+    const visible = workChoices([entry, other]);
+    expect(visible[0]).toEqual({ id: 7, name: 'Аналитик', available: true, selected: false, suffix: ' · 1/2' });
+    expect(currentWorkChoice(visible[1]!, visible)).toBe(true);
+    expect(currentWorkChoice(visible[1]!, workChoices([other, entry]))).toBe(false);
+    expect(currentWorkChoice(visible[1]!, workChoices([entry, { ...other, available: false }]))).toBe(false);
+    expect(currentWorkChoice(visible[1]!, workChoices([entry, { ...other, selected: true }]))).toBe(false);
+    expect(workChoices([entry, entry]).every(item => !item.available)).toBe(true);
+  });
+
+  it.each(['agents', 'models'] as const)('guards %s between press and activation, including a new owner with the same names', async kind => {
+    const { kit, buttons, filter } = open(kind);
+    const first = buttons[0]!;
+    const second = buttons[2]!;
+    for (const button of [first, second]) {
+      button.dataset.catalogAction = 'choose';
+      button.innerHTML = '<strong data-choice-label>Редактор</strong><span data-choice-suffix></span>';
+    }
+    await Promise.resolve();
+    expect(first.textContent).toBe('Редактор · 1/2');
+    expect(second.textContent).toBe('Редактор · 2/2');
+    const choose = vi.fn();
+    second.addEventListener('click', choose);
+    second.click();
+    expect(choose).toHaveBeenCalledOnce();
+    key(second, ' ');
+    first.setAttribute(kind === 'agents' ? 'aria-current' : 'aria-checked', 'true');
+    await Promise.resolve();
+    second.click();
+    expect(choose).toHaveBeenCalledOnce();
+    if (kind === 'agents') {
+      filter(second.dataset.catalogRow!);
+      await Promise.resolve();
+      expect(second.textContent).toBe('Редактор · 2/2');
+    }
+    second.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    second.setAttribute('aria-disabled', 'true');
+    second.click();
+    expect(choose).toHaveBeenCalledOnce();
+    second.removeAttribute('aria-disabled');
+    await Promise.resolve();
+    second.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    second.querySelector('[data-choice-label]')!.textContent = 'Другой';
+    await Promise.resolve();
+    key(second, 'Shift');
+    second.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', bubbles: true, repeat: true }));
+    second.click();
+    expect(choose).toHaveBeenCalledOnce();
+    second.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    second.dispatchEvent(new Event('pointercancel', { bubbles: true }));
+    second.querySelector('[data-choice-label]')!.textContent = 'Редактор';
+    await Promise.resolve();
+    second.click();
+    expect(choose).toHaveBeenCalledTimes(2);
+    second.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    const replacement = second.cloneNode(true) as HTMLButtonElement;
+    replacement.addEventListener('click', choose);
+    second.replaceWith(replacement);
+    await Promise.resolve();
+    replacement.click();
+    expect(choose).toHaveBeenCalledTimes(2);
+    key(replacement, 'Enter');
+    replacement.click();
+    expect(choose).toHaveBeenCalledTimes(3);
+    kit.dispose();
+    expect(replacement.textContent).toBe('Редактор');
+  });
+
   it('matches separated words and folds Cyrillic, without regex input', () => {
     expect(catalogFilter('продажи ОТЧЕТ')('Отчёт отдела продажИ')).toBe(true);
     expect(catalogFilter('.*')('Отчёт')).toBe(false);

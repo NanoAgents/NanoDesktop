@@ -1,5 +1,6 @@
 import { WORK_CATALOG_KINDS, type WorkCatalogHandleV1, type WorkCatalogOptionsV1 } from '../../../../../contracts/work-catalog-v1';
 import './workCatalog.css';
+import { bindWorkChoices } from './workChoice';
 
 const normalize = (value: string): string => value.normalize('NFKC').toLowerCase().replace(/ё/g, 'е');
 
@@ -124,6 +125,7 @@ export function mountWorkCatalog(target: HTMLElement, options: WorkCatalogOption
   }
   controls.append(input, count);
   target.append(controls);
+  const choices = options.kind === 'agents' || options.kind === 'models' ? bindWorkChoices(scope) : undefined;
   input.addEventListener('input', refresh);
   input.addEventListener('blur', refresh);
   scope.addEventListener('keydown', keydown);
@@ -137,6 +139,7 @@ export function mountWorkCatalog(target: HTMLElement, options: WorkCatalogOption
       if (disposed) return;
       disposed = true;
       observer.disconnect();
+      choices?.destroy();
       scope.removeEventListener('keydown', keydown);
       scope.removeEventListener('focusout', focusLeft);
       input.removeEventListener('input', refresh);

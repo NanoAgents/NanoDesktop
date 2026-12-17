@@ -64,9 +64,10 @@
   }
 
   function pick(row: CatalogRow): void {
-    if (catalog !== cloud.catalog || locked || selectedForRead !== agentId) return;
+    if (catalog !== cloud.catalog || locked || selectedForRead !== agentId || !rows.includes(row)) return;
     if (row.agent && isNew) {
-      if (lockedSelection || !cloud.selectAgent(catalog, row.agent)) return;
+      if (lockedSelection || rows.some(other => other !== row && other.agent?.id === row.agent?.id)
+        || !cloud.selectAgent(catalog, row.agent)) return;
     } else if (row.skill && cloud.canSend(conversation)) {
       cloud.setDraft(conversation, insertSkill(row.skill, cloud.draft(conversation)));
     } else return;
@@ -117,12 +118,12 @@
           <p class="catalog-info">{$t('Each agent has a separate draft. Extra agent drafts stay in this window only.')}</p>
         {/if}
         <ul class="catalog-list">
-          {#each rows as row}
+          {#each rows as row (row)}
             <li data-catalog-row={[row.title, row.detail, row.sourceLabel, row.graph?.draftId, row.graph?.id].filter(Boolean).join(' ')}>
               {#if row.agent || row.skill}
                 <button type="button" data-catalog-action="choose" aria-current={row.agent && row.agent.id === agentId ? 'true' : undefined}
                         disabled={locked || selectedForRead !== agentId || (!!row.agent && !!lockedSelection)} onclick={() => pick(row)}>
-                  <strong>{row.title}</strong>
+                  <strong><span data-choice-label>{row.title}</span><span data-choice-suffix></span></strong>
                   {#if row.detail}<small>{row.detail}</small>{/if}
                 </button>
               {:else}

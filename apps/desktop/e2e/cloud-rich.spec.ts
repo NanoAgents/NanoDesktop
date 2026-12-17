@@ -401,6 +401,34 @@ test('a selected mode that becomes locked stays selected, and the keyboard still
   await expect(mode('Smart')).toHaveAttribute('aria-checked', 'false');
 });
 
+test('modes with the same visible name stay distinct and a renamed choice needs a fresh activation', async ({ lab, page }) => {
+  const view = await openCloud(lab, page);
+  await openConversation(view, PORTO);
+  const modes = page.getByRole('radiogroup', { name: 'Mode' });
+  const fast = modes.locator('[data-mode="fast"]');
+  const smart = modes.locator('[data-mode="smart"]');
+  await fast.click();
+  await smart.dispatchEvent('pointerdown');
+  await page.evaluate(async (path) => {
+    type Mode = { id: string; name: string };
+    type Status = { revision: number; entitlements: { modes: Mode[] } | null };
+    type Account = { status?: Status; apply(event: { type: 'status'; status: Status }): void };
+    const { nanoAccount } = (await import(/* @vite-ignore */ path)) as { nanoAccount: Account };
+    const status = nanoAccount.status;
+    if (!status?.entitlements) throw new Error('No signed-in account status.');
+    const modes = status.entitlements.modes.map(entry =>
+      entry.id === 'smart' || entry.id === 'fast' ? { ...entry, name: 'Synthetic mode' } : entry);
+    nanoAccount.apply({ type: 'status', status: { ...status, revision: status.revision + 1, entitlements: { ...status.entitlements, modes } } });
+  }, NANO_ACCOUNT);
+  await expect(fast).toHaveAccessibleName('Synthetic mode · 1/2');
+  await expect(smart).toHaveAccessibleName('Synthetic mode · 2/2');
+  await smart.dispatchEvent('click');
+  await expect(fast).toHaveAttribute('aria-checked', 'true');
+  await smart.press('Space');
+  await expect(smart).toHaveAttribute('aria-checked', 'true');
+  await expect(fast).toHaveAttribute('aria-checked', 'false');
+});
+
 test('a refused attachment keeps the draft and the file; another owner cannot use a picked file', async ({ lab, page }) => {
   const view = await openCloud(lab, page);
   await openConversation(view, MEALS);

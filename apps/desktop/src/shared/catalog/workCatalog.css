@@ -4,6 +4,19 @@
 [data-nano-catalog="scope"] [data-catalog-caption]:has(+ [data-catalog-filtered]) {
   display: none !important;
 }
+[data-nano-catalog="scope"] [data-choice-title]:has([data-choice-suffix]:not(:empty)) {
+  display: flex;
+  min-width: 0;
+}
+[data-nano-catalog="scope"] [data-choice-title] [data-choice-label] {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+[data-nano-catalog="scope"] [data-choice-suffix]:not(:empty) {
+  flex: none;
+  white-space: pre;
+  font-variant-numeric: tabular-nums;
+}
 [data-nano-catalog="filter"] {
   display: flex;
   flex-wrap: wrap;

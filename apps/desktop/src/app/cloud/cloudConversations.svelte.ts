@@ -559,9 +559,11 @@ export class CloudConversations {
   }
 
   /** Picks the mode of the next sends; only one the entitlements mark available. */
-  selectMode(mode: NanoModeIdV1): void {
+  selectMode(mode: NanoModeIdV1, presented: CloudRichOwner | undefined = this.rich): void {
     const rich = this.owner?.rich;
-    if (rich === undefined || this.entitlements?.modes.some((entry) => entry.id === mode && entry.available) !== true) return;
+    if (rich === undefined || presented !== rich) return;
+    const matches = this.entitlements?.modes.filter((entry) => entry.id === mode);
+    if (matches?.length !== 1 || !matches[0]?.available) return;
     rich.mode = mode;
   }
 

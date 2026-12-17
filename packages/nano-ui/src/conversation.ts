@@ -13,6 +13,8 @@ export { attachComposer, resizeComposer } from '../../../apps/desktop/src/shared
 export { mountWorkStatus } from './workStatus.svelte';
 export { mountCaseFact } from './caseFact';
 export { mountWorkCatalog } from '../../../apps/desktop/src/shared/catalog/workCatalog';
+export { workChoices, currentWorkChoice } from '../../../apps/desktop/src/shared/catalog/workChoice';
+export type { WorkChoiceV1, WorkChoiceRowV1 } from '../../../contracts/work-choice-v1';
 export type { WorkCatalogOptionsV1, WorkCatalogHandleV1 } from '../../../contracts/work-catalog-v1';
 export type { WorkStatusV1, WorkStatusOptionsV1, WorkStatusHandleV1 } from '../../../contracts/work-status-v1';
 export type { ComposerOptions, ComposerHandle, ComposerRows } from '../../../contracts/composer-presentation-v1';
