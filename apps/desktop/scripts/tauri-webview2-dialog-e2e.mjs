@@ -749,6 +749,9 @@ async function waitForAutomationPage(
     responses: automation.responseCounts,
     profile: existsSync(fixture.webviewData) && readdirSync(fixture.webviewData).length > 0,
     database: existsSync(join(fixture.tauriAppData, TAURI_DATABASE_FILE)),
+    localState: existsSync(join(fixture.webviewData, 'EBWebView', 'Local State')),
+    defaultProfile: existsSync(join(fixture.webviewData, 'EBWebView', 'Default')),
+    gpuCache: existsSync(join(fixture.webviewData, 'EBWebView', 'Default', 'GPUCache')),
   };
   throw new Error(`No stable debug-only WebView automation page became ready. ${JSON.stringify(progress)}`);
 }
