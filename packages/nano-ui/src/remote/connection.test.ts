@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import fixture from '../../../../contracts/fixtures/nano-remote-v1.json';
 import { NANO_REMOTE_CLOSE, NANO_REMOTE_LIMITS, nanoRemoteProofMessage } from '../../../../contracts/nano-remote-v1';
 import { WORK_STOP_COMMAND } from '../../../../contracts/work-stop-v1';
-import { HEADLESS_PROFILE, HEADLESS_STATUS_COMMAND, NO_DESKTOP_SHELL, readStatus } from '../../../../contracts/nano-headless-status-v1';
+import { DESKTOP_PROFILE, HEADLESS_PROFILE, HEADLESS_STATUS_COMMAND, NO_DESKTOP_SHELL, readStatus, type ViewerProfile } from '../../../../contracts/nano-headless-status-v1';
 import {
   RemoteConnection,
   closeReasonFor,
@@ -71,10 +71,10 @@ class FakeSocket implements RemoteSocket {
 
 const opened: RemoteConnection[] = [];
 
-async function open() {
+async function open(viewerProfile?: ViewerProfile) {
   const identity = await openIdentity({ store: null });
   const socket = new FakeSocket();
-  const connection = new RemoteConnection({ url: 'wss://nano.test/socket', deviceId: DEVICE, identity, label: 'Chrome · Android', createSocket: () => socket });
+  const connection = new RemoteConnection({ url: 'wss://nano.test/socket', deviceId: DEVICE, viewerProfile, identity, label: 'Chrome · Android', createSocket: () => socket });
   const states: ConnectionState[] = [];
   connection.onState((state) => states.push(state));
   connection.start();
@@ -187,6 +187,24 @@ describe('handshake', () => {
       expect(readStatus({ protocol: 1, openTransfers: value })).toBeUndefined();
     }
     expect(readStatus({ protocol: 2, openTransfers: 3 })).toBeUndefined();
+  });
+
+  it('pins the requested profile even if the relay ignores the socket query', async () => {
+    for (const selected of [HEADLESS_PROFILE, DESKTOP_PROFILE] as const) {
+      const context = await open(selected);
+      const key = await handshake(context);
+      const code = await pairingCode(fromBase64Url(key) ?? new Uint8Array(), NONCE);
+      context.socket.inner({ k: 'approval', code, expiresIn: 120, profile: selected === DESKTOP_PROFILE ? HEADLESS_PROFILE : undefined });
+      expect(context.connection.state).toEqual({ kind: 'closed', reason: 'protocol' });
+      expect(context.socket.requests).toEqual([]);
+    }
+    for (const selected of [HEADLESS_PROFILE, DESKTOP_PROFILE] as const) {
+      const context = await open(selected);
+      await handshake(context);
+      context.socket.inner(WELCOME);
+      if (selected === HEADLESS_PROFILE) expect(context.connection.state).toEqual({ kind: 'closed', reason: 'protocol' });
+      else expect(context.connection.state.kind).toBe('welcomed');
+    }
   });
 
   it('reports a denied pairing once and ignores the drop that follows', async () => {

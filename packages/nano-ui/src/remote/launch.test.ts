@@ -37,6 +37,22 @@ describe('parseLaunch', () => {
     expect(parseLaunch(`#device=dev_${'a'.repeat(37)}`)).toBeUndefined();
     expect(parseLaunch(`#device=dev_${'a'.repeat(36)}`)?.device).toBe(`dev_${'a'.repeat(36)}`);
   });
+
+  it('accepts only one exact, known viewer profile and never forwards fragment secrets', () => {
+    const fragment = '#device=dev_abc123&lang=ru&frameNonce=138df3d7-a0d6-417f-b1ba-1b8b7cbd589b';
+    for (const profile of ['headless-status-v1', 'desktop-v1'] as const) {
+      const hash = fragment + '&viewerProfile=' + profile;
+      const selected = parseLaunch(hash)!;
+      expect(selected.viewerProfile).toBe(profile);
+      expect(viewerSocketUrl({ protocol: 'https:', host: 'nano.example' }, selected.device, selected.viewerProfile))
+        .toBe('wss://nano.example/api/hermes/remote/devices/dev_abc123/socket?viewerProfile=' + profile);
+      expect(parseLaunch(hash + '&viewerProfile=' + profile)).toBeUndefined();
+      expect(parseLaunch(hash + '&viewer%50rofile=desktop-v1')).toBeUndefined();
+    }
+    for (const bad of ['', 'DESKTOP-v1', 'desktop-v2', 'headless-status-v1%26other=1', 'desktop-v1%00']) {
+      expect(parseLaunch(fragment + '&viewerProfile=' + bad)).toBeUndefined();
+    }
+  });
 });
 
 describe('viewerSocketUrl', () => {

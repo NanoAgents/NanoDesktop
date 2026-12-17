@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { test, expect } from './browserFixture';
 import { NANO_REMOTE_COMMANDS } from '../../../contracts/nano-remote-v1';
 import { WORK_STOP_COMMAND } from '../../../contracts/work-stop-v1';
-import { HEADLESS_STATUS_COMMAND } from '../../../contracts/nano-headless-status-v1';
+import { DESKTOP_PROFILE, HEADLESS_PROFILE, HEADLESS_STATUS_COMMAND } from '../../../contracts/nano-headless-status-v1';
 import { DEVICE_ID, DEVICE_NAME, MOUNT, OTHER_DEVICE_ID, seedRemotePipeline, startRemoteLab, type RemoteLab } from './remote-harness';
 
 // The built `dist-remote` bundle (pnpm build:remote) against a scripted relay and a desktop backed
@@ -358,11 +358,28 @@ test('a chat-only desktop keeps chats available and explains where pipelines are
   await expect(page.getByText(CHAT, { exact: true }).first()).toBeVisible();
 });
 
+test('a selected status or desktop profile rejects a substituted live host before any command', async ({ page }) => {
+  lab.options.approval = 'auto';
+  for (const selected of [HEADLESS_PROFILE, DESKTOP_PROFILE]) {
+    lab.options.statusCount = selected === HEADLESS_PROFILE ? undefined : 2;
+    const next = lab.nextViewer();
+    const socket = page.waitForEvent('websocket');
+    await page.goto(lab.launch() + '&viewerProfile=' + selected);
+    const viewer = await next;
+    expect(new URL((await socket).url()).search).toBe('?viewerProfile=' + selected);
+    await expect(page.getByRole('status')).toContainText('Connection error');
+    await expect(navigation(page)).toHaveCount(0);
+    expect(viewer.requests).toEqual([]);
+    // Same-document fragment changes keep the original WebSocket, so detach first.
+    await page.goto(lab.url + MOUNT + 'remote-manifest.json');
+  }
+});
+
 test('a headless viewer opens only a one-time status surface and loses it on revocation', async ({ page }) => {
   lab.options.statusCount = 3;
   await page.setViewportSize({ width: 320, height: 640 });
   const next = lab.nextViewer();
-  await page.goto(lab.launch('dark', 'ru'));
+  await page.goto(lab.launch('dark', 'ru') + '&viewerProfile=' + HEADLESS_PROFILE);
   const viewer = await next;
   await expect(page.getByRole('heading', { name: 'Подтвердите просмотр состояния' })).toBeVisible();
   await expect(page.getByRole('status')).toContainText('view-web');

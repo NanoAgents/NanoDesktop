@@ -5,6 +5,7 @@
  */
 import { nanoRemoteViewerSocketPath } from '../../../../contracts/nano-remote-v1';
 import { FRAME_NAVIGATION_NONCE } from '../../../../contracts/nano-remote-navigation-v2';
+import { isViewerProfile, type ViewerProfile } from '../../../../contracts/nano-headless-status-v1';
 import type { ClosedReason } from './connection';
 
 export type GateLanguage = 'en' | 'ru';
@@ -16,6 +17,8 @@ export interface Launch {
   readonly theme: GateTheme;
   /** Present only for an embedding page that negotiated navigation v2. Not a remote grant. */
   readonly frameNonce?: string;
+  /** The selected live socket profile. Legacy pages do not supply it. */
+  readonly viewerProfile?: ViewerProfile;
 }
 
 const DEVICE = /^dev_[A-Za-z0-9_-]{1,36}$/;
@@ -28,18 +31,25 @@ export function parseLaunch(hash: string): Launch | undefined {
   const nonces = params.getAll('frameNonce');
   const frameNonce = nonces[0];
   if (nonces.length > 1 || (frameNonce !== undefined && !FRAME_NAVIGATION_NONCE.test(frameNonce))) return undefined;
+  const profiles = params.getAll('viewerProfile');
+  const viewerProfile = profiles[0];
+  if (profiles.length > 1 || (viewerProfile !== undefined && !isViewerProfile(viewerProfile))) return undefined;
   const theme = params.get('theme');
   return {
     device,
     language: params.get('lang') === 'en' ? 'en' : 'ru',
     theme: theme === 'light' || theme === 'dark' ? theme : 'system',
     ...(frameNonce === undefined ? {} : { frameNonce }),
+    ...(viewerProfile === undefined ? {} : { viewerProfile }),
   };
 }
 
 /** Same origin as the page: the cookie session authorizes the socket, the bundle holds no token. */
-export function viewerSocketUrl(origin: { readonly protocol: string; readonly host: string }, device: string): string {
-  return (origin.protocol === 'https:' ? 'wss://' : 'ws://') + origin.host + nanoRemoteViewerSocketPath(device);
+export function viewerSocketUrl(origin: { readonly protocol: string; readonly host: string }, device: string, viewerProfile?: ViewerProfile): string {
+  const url = (origin.protocol === 'https:' ? 'wss://' : 'ws://') + origin.host + nanoRemoteViewerSocketPath(device);
+  if (viewerProfile === undefined) return url;
+  if (!isViewerProfile(viewerProfile)) throw new Error('Invalid viewer profile.');
+  return url + '?viewerProfile=' + viewerProfile;
 }
 
 /** Reloads after 2, 5, 15 and 30 seconds, then waits for the button. */

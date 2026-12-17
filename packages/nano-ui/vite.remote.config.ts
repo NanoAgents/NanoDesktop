@@ -7,7 +7,7 @@ import { defineConfig, normalizePath, type Plugin } from 'vite';
 import { NANO_REMOTE_COMMANDS, NANO_REMOTE_CHANNELS, NANO_REMOTE_SHELL_CONTRACTS, NANO_REMOTE_SUBPROTOCOL } from '../../contracts/nano-remote-v1';
 import { WORK_STOP_COMMAND } from '../../contracts/work-stop-v1';
 import { FRAME_NAVIGATION_VERSION } from '../../contracts/nano-remote-navigation-v2';
-import { HEADLESS_PROFILE, HEADLESS_STATUS_COMMAND } from '../../contracts/nano-headless-status-v1';
+import { HEADLESS_PROFILE, HEADLESS_STATUS_COMMAND, VIEWER_PROFILE_VERSION } from '../../contracts/nano-headless-status-v1';
 
 const packageRoot = dirname(fileURLToPath(import.meta.url));
 const repository = resolve(packageRoot, '../..');
@@ -83,6 +83,7 @@ function remoteBoundary(): Plugin {
           package: '@piui/nano-ui',
           contractVersion: 1,
           navigationVersion: FRAME_NAVIGATION_VERSION,
+          viewerProfileVersion: VIEWER_PROFILE_VERSION,
           statusViewer: { profile: HEADLESS_PROFILE, commands: [HEADLESS_STATUS_COMMAND] },
           transport: NANO_REMOTE_SUBPROTOCOL,
           shell: NANO_REMOTE_SHELL_CONTRACTS,

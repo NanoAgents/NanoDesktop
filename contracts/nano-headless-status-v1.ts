@@ -6,6 +6,11 @@ import type { NanoRemoteWelcomeV1 } from './nano-remote-v1';
  * A viewer must never treat this profile as a full desktop welcome.
  */
 export const HEADLESS_PROFILE = 'headless-status-v1' as const;
+/** Optional binding for a known profile selected by the parent page. Never a permission. */
+export const VIEWER_PROFILE_VERSION = 1 as const;
+export const DESKTOP_PROFILE = 'desktop-v1' as const;
+export type ViewerProfile = typeof DESKTOP_PROFILE | typeof HEADLESS_PROFILE;
+export const isViewerProfile = (value: unknown): value is ViewerProfile => value === HEADLESS_PROFILE || value === DESKTOP_PROFILE;
 export const HEADLESS_STATUS_COMMAND = 'headless_status_v1' as const;
 export const NO_DESKTOP_SHELL = { workspace: 0, composer: 0, settings: 0, history: 0, models: 0 } as const;
 

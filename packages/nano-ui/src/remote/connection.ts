@@ -23,7 +23,7 @@ import {
 } from '../../../../contracts/nano-remote-v1';
 import { fromBase64Url, pairingCode, toBase64Url, utf8Length, type ViewerIdentity } from './identity';
 import { WORK_STOP_COMMAND } from '../../../../contracts/work-stop-v1';
-import { HEADLESS_PROFILE, HEADLESS_STATUS_COMMAND, statusOnly } from '../../../../contracts/nano-headless-status-v1';
+import { DESKTOP_PROFILE, HEADLESS_PROFILE, HEADLESS_STATUS_COMMAND, statusOnly, type ViewerProfile } from '../../../../contracts/nano-headless-status-v1';
 
 /** Why a session ended. The first four come from the computer, the rest from the relay or the network. */
 export type ClosedReason =
@@ -85,6 +85,7 @@ export type SocketFactory = (url: string, protocol: string) => RemoteSocket;
 export interface RemoteConnectionOptions {
   readonly url: string;
   readonly deviceId: string;
+  readonly viewerProfile?: ViewerProfile;
   readonly identity: ViewerIdentity;
   /** Shown on the computer next to the pairing code. */
   readonly label: string;
@@ -427,6 +428,9 @@ export class RemoteConnection implements RemoteLink {
     // disagrees with the local value is not a host to pair with.
     if (this.expectedCode === undefined || code !== this.expectedCode) return this.fail('protocol');
     if (frame.profile !== undefined && frame.profile !== HEADLESS_PROFILE) return this.fail('protocol');
+    if (this.options.viewerProfile !== undefined && this.options.viewerProfile !== (frame.profile ?? DESKTOP_PROFILE)) {
+      return this.fail('protocol');
+    }
     this.statusApproval = frame.profile === HEADLESS_PROFILE;
     const seconds = Math.min(Math.max(Math.round(expiresIn), 1), 600);
     this.phase = 'approval';
@@ -445,6 +449,10 @@ export class RemoteConnection implements RemoteLink {
     if (!this.is('proof') && !this.is('approval')) return this.fail('protocol');
     const welcome = parseWelcome(frame);
     if (welcome === undefined || welcome.device.id !== this.options.deviceId) return this.fail('protocol');
+    // A trusted desktop may welcome without a prompt. A requested status view never may.
+    if (this.options.viewerProfile !== undefined && this.options.viewerProfile !== (this.statusApproval ? HEADLESS_PROFILE : DESKTOP_PROFILE)) {
+      return this.fail('protocol');
+    }
     if (this.statusApproval || welcome.commands.includes(HEADLESS_STATUS_COMMAND)) {
       if (!this.statusApproval || !statusOnly(welcome) || !Array.isArray(frame.commands) || frame.commands.length !== 1) {
         return this.fail('protocol');
