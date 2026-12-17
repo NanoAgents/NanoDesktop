@@ -172,6 +172,17 @@ stop being pre-releases: remove `--prerelease` from the publish step.
 
 ### macOS (experimental)
 
+The Release workflow defaults to `macos-latest`. If Apple Silicon runners are
+unavailable, start a new run on a tag containing this workflow and select
+**Build the universal macOS package on an Intel runner**. From the CLI, use
+`gh workflow run release.yml --ref vX.Y.Z -f macos_intel=true`.
+
+This selects [GitHub’s `macos-26-intel` runner](https://github.com/actions/runner-images/blob/main/README.md#available-images).
+Both choices build one universal app for Apple Silicon and Intel. With signed
+updates enabled, Tauri signs the universal `.app.tar.gz` archive and writes
+a detached `.sig` for it. The `.dmg` has a SHA-256 checksum. Both runner
+choices keep the same publication checks.
+
 The app is ad-hoc signed (`tauri.macos.conf.json`) and not notarized, so users
 open it with right-click → **Open** the first time. Developer ID signing and
 notarization are not wired into the workflow yet.

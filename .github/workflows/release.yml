@@ -18,6 +18,12 @@ name: Release
 # only on request, from a tag: `gh workflow run release.yml --ref vX.Y.Z`.
 on:
   workflow_dispatch:
+    inputs:
+      macos_intel:
+        description: Build the universal macOS package on an Intel runner
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -225,7 +231,7 @@ jobs:
   macos:
     name: macOS universal (experimental)
     needs: verify
-    runs-on: macos-latest
+    runs-on: ${{ inputs.macos_intel && 'macos-26-intel' || 'macos-latest' }}
     # Best effort. Publication still requires every platform already served by the updater.
     continue-on-error: true
     steps:
