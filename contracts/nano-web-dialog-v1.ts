@@ -48,7 +48,13 @@ export type NanoWebDialogImportResultV1 = NanoWebDialogV1 | null;
  * confirmation never imports a second copy.
  */
 export const NANO_WEB_DIALOG_OFFERS_COMMAND = 'nano_web_dialog_offers_v1';
+export const NANO_WEB_DIALOG_OFFERS_COMMAND_V2 = 'nano_web_dialog_offers_v2';
 export const NANO_WEB_DIALOG_ACCEPT_COMMAND = 'nano_web_dialog_accept_v1';
+
+export interface NanoWebDialogOfferV2 extends NanoWebDialogOfferV1 {
+  readonly messageCount?: number;
+  readonly fileCount?: number;
+}
 
 export interface NanoWebDialogOfferV1 {
   /** `ctr_` followed by 22 base64url characters. */

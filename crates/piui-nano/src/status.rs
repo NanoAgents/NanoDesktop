@@ -96,6 +96,10 @@ pub struct NanoAccountDeviceV1 {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NanoAccountWorkspaceV1 {
+    /// Native context imports bind to the active profile from /me.
+    /// Do not project this field into the account IPC contract.
+    #[serde(skip)]
+    pub profile_id: Option<String>,
     pub id: String,
     pub name: String,
     pub role: NanoWorkspaceRoleV1,

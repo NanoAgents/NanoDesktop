@@ -28,15 +28,49 @@
  * - The local chat, its history, its runtime and its files are only read. Any
  *   refusal leaves the original unchanged. No agent, Git or project transfer.
  */
+export const NANO_WEB_SEND_RECEIPT_COMMAND = 'nano_web_send_receipt_v1';
+export const NANO_WEB_SEND_PREVIEW_COMMAND = 'nano_web_send_preview_v1';
 export const NANO_WEB_SEND_COMMAND = 'nano_web_send_v1';
+export const NANO_WEB_SEND_COMMAND_V2 = 'nano_web_send_v2';
 /** The archive schema Nano Web and the shipped importer read. */
 export const NANO_WEB_SEND_SCHEMA = 'nano-web-dialog-transfer-v1';
+
+export interface NanoWebSendPreviewRequestV1 {
+  readonly sessionId: string;
+  readonly workspaceId: string;
+}
+
+export interface NanoWebSendPreviewV1 {
+  /** Ephemeral, bound to this account, workspace, source rows and attempt. */
+  readonly ticket: string;
+  readonly messages: readonly { readonly id: string; readonly role: 'user' | 'assistant'; readonly text: string }[];
+  readonly pending: {
+    readonly messages: readonly string[];
+    readonly attachmentIds: readonly string[];
+    readonly unavailable: boolean;
+    readonly canCheck: boolean;
+  } | null;
+  readonly previousTransferId: string | null;
+}
+
+export interface NanoWebSendRequestV2 extends NanoWebSendRequestV1 {
+  /** A new client always sends the reviewed selection, never an implicit fallback. */
+  readonly selection: {
+    readonly ticket: string;
+    readonly messages: readonly string[];
+    readonly intent: 'copy' | 'retry' | 'separate';
+  };
+}
 
 export interface NanoWebSendRequestV1 {
   readonly sessionId: string;
   readonly workspaceId: string;
   readonly attachmentIds: readonly string[];
   readonly consent: true;
+}
+
+export interface NanoWebSendV2 extends NanoWebSendV1 {
+  readonly transferId?: string;
 }
 
 export interface NanoWebSendV1 {
@@ -63,6 +97,8 @@ export type NanoWebSendErrorV1 =
   | 'invalid'
   | 'not-found'
   | 'workspace-not-allowed'
+  | 'profile-unavailable'
+  | 'selection-changed'
   | 'file-unavailable'
   | 'nothing-to-send'
   | 'too-large'

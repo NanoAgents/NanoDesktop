@@ -54,6 +54,8 @@
   import type { NanoWebDialogOfferV1, NanoWebDialogV1 } from '../../../../../contracts/nano-web-dialog-v1';
   import { WEB_DIALOG_SELECTION, firstWebDialogRequest, webDialogApplies, webDialogOffered, type WebDialogSource } from './webDialogStart';
   // Only a signed-in Nano chat shows the Web dialog row, so it stays out of the first paint.
+  import { useLocation } from '../location/context';
+  const webLocation = useLocation();
   const loadWebDialogRow = () => import('./WebDialogRow.svelte');
   // The searchable catalog is only needed when a harness has a model control.
   // Draft, selection and send state stay in this composer while the chunk loads.
@@ -99,6 +101,11 @@
   // A saved personal Web dialog this chat continues (see webDialogStart.ts). It belongs to its own project and a direct Nano chat.
   let webDialog = $state.raw<NanoWebDialogV1 | undefined>();
   let webDialogOpening = $state(false);
+  let webOrigin = $state.raw<Pick<NanoWebDialogOfferV1, 'workspaceId' | 'transferId'>>();
+  let webSequence = $state(0);
+  const webIdentity = $derived(JSON.stringify([nanoAccount.status?.state, nanoAccount.status?.device?.id,
+    nanoAccount.status?.server.origin, nanoAccount.status?.selectedWorkspaceId, webLocation.current?.cloudOwnerGeneration]));
+  const webOwner = $derived(JSON.stringify([webIdentity, webSequence]));
   let webDialogSource = $state<WebDialogSource>('archive');
   // The Web dialogs waiting for this computer, asked for only when the person opens the list.
   let webOffers = $state.raw<readonly NanoWebDialogOfferV1[] | undefined>();
@@ -741,22 +748,36 @@
   });
 
   $effect(() => {
-    if (!webDialogEntry) untrack(() => (webOffers = undefined));
+    // Keep a local copy on disk but never offer its context to the next account.
+    void webIdentity;
+    void webDialogEntry;
+    untrack(() => {
+      webSequence += 1;
+      webOffers = undefined;
+      webOrigin = undefined;
+      webDialog = undefined;
+    });
   });
 
   /**
    * Adopts a dialog the host has already verified and registered as a restricted project. The project's own trust
    * review still runs at Send. Returns whether the dialog was adopted; a failure changes nothing.
    */
-  async function adoptWebDialog(dialog: NanoWebDialogV1, source: WebDialogSource): Promise<boolean> {
+  async function adoptWebDialog(dialog: NanoWebDialogV1, source: WebDialogSource, owner: string, origin?: NanoWebDialogOfferV1): Promise<boolean> {
     await Promise.all([store.loadCatalog(dialog.workspaceId), store.loadProjects()]);
+    if (!webDialogEntry || owner !== webOwner) return false;
     if (!store.catalog.workspaces.some((item) => item.id === dialog.workspaceId)) {
       toasts.error($t('Could not open the saved Web dialog'), $t('The saved Web dialog could not be opened. Nothing was changed.'));
       return false;
     }
+    const previous = workspaceId;
     workspaceId = dialog.workspaceId;
     // The project's remembered picks apply first; then the dialog's own: a plain read-only Nano chat, model left to the picker.
     await tick();
+    if (!webDialogEntry || owner !== webOwner || workspaceId !== dialog.workspaceId) {
+      if (workspaceId === dialog.workspaceId) workspaceId = previous;
+      return false;
+    }
     fusionMode = false;
     templateChoice = undefined;
     pipelineId = '';
@@ -766,6 +787,7 @@
     fast = false;
     permissionMode = WEB_DIALOG_SELECTION.permissionMode;
     webDialogSource = source;
+    webOrigin = origin && { transferId: origin.transferId, workspaceId: origin.workspaceId };
     webDialog = dialog;
     webOffers = undefined;
     textarea?.focus();
@@ -780,13 +802,17 @@
     if (webDialogOpening || busy) return;
     webDialogOpening = true;
     try {
-      const outcome = await (await import('./webDialogActions')).openWebDialog();
+      const owner = webOwner;
+      const { openWebDialog } = await import('./webDialogActions');
+      if (webOwner !== owner || !webDialogEntry) return;
+      const outcome = await openWebDialog();
+      if (webOwner !== owner || !webDialogEntry) return;
       if (outcome.kind === 'cancelled') return;
       if (outcome.kind === 'failed') {
         toasts.error($t('Could not open the saved Web dialog'), $t(outcome.message));
         return;
       }
-      await adoptWebDialog(outcome.dialog, 'archive');
+      await adoptWebDialog(outcome.dialog, 'archive', owner);
     } finally {
       webDialogOpening = false;
     }
@@ -797,7 +823,11 @@
     if (webOffersLoading || webDialogOpening || busy) return;
     webOffersLoading = true;
     try {
-      const outcome = await (await import('./webDialogActions')).loadWebDialogOffers();
+      const owner = webOwner;
+      const { loadWebDialogOffers } = await import('./webDialogActions');
+      if (webOwner !== owner || !webDialogEntry) return;
+      const outcome = await loadWebDialogOffers();
+      if (webOwner !== owner || !webDialogEntry) return;
       if (outcome.kind === 'failed') {
         toasts.error($t('Could not load the Web dialogs'), $t(outcome.message));
         return;
@@ -813,14 +843,18 @@
     if (webDialogOpening || busy) return;
     webDialogOpening = true;
     try {
-      const outcome = await (await import('./webDialogActions')).acceptWebDialogOffer(offer);
+      const owner = webOwner;
+      const { acceptWebDialogOffer } = await import('./webDialogActions');
+      if (webOwner !== owner || !webDialogEntry || offer.workspaceId !== nanoAccount.status?.selectedWorkspaceId) return;
+      const outcome = await acceptWebDialogOffer(offer);
+      if (webOwner !== owner || !webDialogEntry) return;
       if (outcome.kind === 'failed') {
         toasts.error($t('Could not open the saved Web dialog'), $t(outcome.message));
         // An offer that is gone or no longer waits must not stay in the list.
         if (outcome.code === 'not-found') void showWebOffers();
         return;
       }
-      if (!(await adoptWebDialog(outcome.dialog, 'web'))) return;
+      if (!(await adoptWebDialog(outcome.dialog, 'web', owner, offer))) return;
       if (!outcome.acknowledged) {
         toasts.show({
           tone: 'warning',
@@ -836,13 +870,16 @@
   /** The first request: the host's verified reference block, then the person's own message. Nothing is remembered as a pick. */
   async function sendWebDialog(): Promise<void> {
     const dialog = webDialog;
-    if (!dialog || harness !== WEB_DIALOG_SELECTION.harness) return;
+    if (!dialog || harness !== WEB_DIALOG_SELECTION.harness || !webDialogEntry) return;
+    const owner = webOwner;
     busy = true;
     const message = expanded(imageOnly ? imageOnlyText : text, macros.list, skillSyntax);
     const title = chatTitle(text);
     const images = attachments.images;
     const acknowledgeDraft = captureDraftAcknowledgement();
     try {
+      const typed = await message;
+      if (!webDialogEntry || webOwner !== owner || webDialog !== dialog) return;
       await store.startChat({
         workspaceId: dialog.workspaceId,
         harness: WEB_DIALOG_SELECTION.harness,
@@ -850,7 +887,7 @@
         permissionMode,
         thinkingLevel: thinkingLevel || undefined,
         serviceTier: model?.supportsFast ? (fast ? 'fast' : undefined) : undefined,
-        text: firstWebDialogRequest(dialog, await message),
+        text: firstWebDialogRequest(dialog, typed),
         ...(title ? { title } : {}),
         ...(images.length ? { attachments: images } : {}),
       });
@@ -1581,6 +1618,7 @@
   <WebDialogRow
     dialog={webDialog}
     source={webDialogSource}
+    origin={webOrigin}
     opening={webDialogOpening}
     offers={webOffers}
     loadingOffers={webOffersLoading}

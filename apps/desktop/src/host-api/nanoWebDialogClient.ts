@@ -1,11 +1,11 @@
 import {
   NANO_WEB_DIALOG_ACCEPT_COMMAND,
   NANO_WEB_DIALOG_IMPORT_COMMAND,
-  NANO_WEB_DIALOG_OFFERS_COMMAND,
+  NANO_WEB_DIALOG_OFFERS_COMMAND_V2,
   type NanoWebDialogAcceptRequestV1,
   type NanoWebDialogAcceptedV1,
   type NanoWebDialogErrorV1,
-  type NanoWebDialogOfferV1,
+  type NanoWebDialogOfferV2,
   type NanoWebDialogTransferErrorV1,
   type NanoWebDialogV1,
 } from '../../../../contracts/nano-web-dialog-v1';
@@ -76,17 +76,21 @@ function text(value: unknown): value is string {
 }
 
 /** One malformed offer refuses the whole answer: the list is never half-trusted. */
-export function decodeNanoWebDialogOffers(value: unknown): readonly NanoWebDialogOfferV1[] | undefined {
+export function decodeNanoWebDialogOffers(value: unknown): readonly NanoWebDialogOfferV2[] | undefined {
   if (!Array.isArray(value)) return undefined;
-  const offers: NanoWebDialogOfferV1[] = [];
+  const offers: NanoWebDialogOfferV2[] = [];
   for (const item of value as unknown[]) {
     if (typeof item !== 'object' || item === null || Array.isArray(item)) return undefined;
-    const { transferId, workspaceId, workspaceName, createdAt, expiresAt, opened } = item as Record<string, unknown>;
+    const { transferId, workspaceId, workspaceName, createdAt, expiresAt, opened, messageCount, fileCount } = item as Record<string, unknown>;
     if (typeof transferId !== 'string' || !TRANSFER_ID.test(transferId) || !text(workspaceId) || typeof workspaceName !== 'string'
       || !text(createdAt) || !text(expiresAt) || typeof opened !== 'boolean') {
       return undefined;
     }
-    offers.push({ transferId, workspaceId, workspaceName, createdAt, expiresAt, opened });
+    if (messageCount !== undefined && (typeof messageCount !== 'number' || !Number.isSafeInteger(messageCount) || messageCount < 0)) return;
+    if (fileCount !== undefined && (typeof fileCount !== 'number' || !Number.isSafeInteger(fileCount) || fileCount < 0)) return;
+    offers.push({ transferId, workspaceId, workspaceName, createdAt, expiresAt, opened,
+      ...(messageCount === undefined ? {} : { messageCount }), ...(fileCount === undefined ? {} : { fileCount }) });
+
   }
   return offers;
 }
@@ -103,7 +107,7 @@ export interface NanoWebDialogClient {
   /** Opens the native chooser. `null` means the person cancelled; nothing changed. */
   import(): Promise<NanoWebDialogV1 | null>;
   /** The offers waiting for this computer in the selected workspace. Nothing is downloaded. */
-  offers(): Promise<readonly NanoWebDialogOfferV1[]>;
+  offers(): Promise<readonly NanoWebDialogOfferV2[]>;
   /** Imports the one offer the person chose, by transfer id and workspace. */
   accept(request: NanoWebDialogAcceptRequestV1): Promise<NanoWebDialogAcceptedV1>;
 }
@@ -125,7 +129,7 @@ export function createNanoWebDialogClient(invoke: HostInvoke): NanoWebDialogClie
     async offers() {
       let answer: unknown;
       try {
-        answer = await invoke<unknown>(NANO_WEB_DIALOG_OFFERS_COMMAND);
+        answer = await invoke<unknown>(NANO_WEB_DIALOG_OFFERS_COMMAND_V2);
       } catch (failure) {
         throw new NanoWebDialogOperationError(nanoWebDialogTransferError(failure));
       }

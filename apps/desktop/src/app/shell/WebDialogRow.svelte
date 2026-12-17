@@ -3,7 +3,8 @@
   import MessageSquareShare from '@lucide/svelte/icons/message-square-share';
   import X from '@lucide/svelte/icons/x';
   import { language, t } from '../../features/locale/language';
-  import type { NanoWebDialogOfferV1, NanoWebDialogV1 } from '../../../../../contracts/nano-web-dialog-v1';
+  import type { NanoWebDialogOfferV2, NanoWebDialogV1 } from '../../../../../contracts/nano-web-dialog-v1';
+  import WebContextLink from './WebContextLink.svelte';
   import { Spinner } from '../../lib/ui';
   import { webDialogOfferTime, type WebDialogSource } from './webDialogStart';
 
@@ -12,10 +13,11 @@
     dialog: NanoWebDialogV1 | undefined;
     /** Where the chosen dialog came from. */
     source: WebDialogSource;
+    origin: Pick<NanoWebDialogOfferV2, 'workspaceId' | 'transferId'> | undefined;
     /** The native chooser, the download or the verification is running. */
     opening: boolean;
     /** The offers waiting for this computer; `undefined` until the person asked for them. */
-    offers: readonly NanoWebDialogOfferV1[] | undefined;
+    offers: readonly NanoWebDialogOfferV2[] | undefined;
     /** The offers are being fetched. */
     loadingOffers: boolean;
     disabled: boolean;
@@ -25,10 +27,10 @@
     onShowOffers: () => void;
     onHideOffers: () => void;
     /** The person's explicit choice of one offer. */
-    onAccept: (offer: NanoWebDialogOfferV1) => void;
+    onAccept: (offer: NanoWebDialogOfferV2) => void;
     onRemove: () => void;
   }
-  let { dialog, source, opening, offers, loadingOffers, disabled, onChoose, onShowOffers, onHideOffers, onAccept, onRemove }: Props = $props();
+  let { dialog, source, origin, opening, offers, loadingOffers, disabled, onChoose, onShowOffers, onHideOffers, onAccept, onRemove }: Props = $props();
 </script>
 
 <div class="dialog-row" role="group" aria-label={$t('Continue a saved Web dialog…')}>
@@ -42,6 +44,9 @@
         <span>{$t('Saved Web dialog: {0} messages, {1} files', [dialog.messages, dialog.attachments])}</span>
       {/if}
     </span>
+    {#if source === 'web' && origin}
+      <WebContextLink {...origin} original {disabled} />
+    {/if}
     <button type="button" class="dialog-row__remove" {disabled} onclick={onRemove} aria-label={$t('Remove the saved Web dialog')} title={$t('Remove the saved Web dialog')}>
       <X size={13} aria-hidden="true" />
     </button>
@@ -63,6 +68,7 @@
     {#if offers.length === 0}
       <span class="dialog-offers__empty" role="status">{$t('No Web dialogs are waiting for this computer.')}</span>
     {:else}
+      <span>{$t('Importing saves a restricted local copy. You can open the original without copying it.')}</span>
       <ul class="dialog-offers__list">
         {#each offers as offer (offer.transferId)}
           {@const when = webDialogOfferTime(offer.createdAt, $language)}
@@ -77,8 +83,12 @@
               <MessageSquareShare size={13} aria-hidden="true" />
               <span>{$t('Web dialog from {0}', [when])}</span>
               {#if offer.workspaceName}<span class="dialog-offers__note">{offer.workspaceName}</span>{/if}
+              {#if offer.messageCount !== undefined && offer.fileCount !== undefined}
+                <span class="dialog-offers__note">{$t(offer.messageCount === 1 ? '{0} message' : '{0} messages', [offer.messageCount])} · {$t(offer.fileCount === 1 ? '{0} attachment' : '{0} attachments', [offer.fileCount])}</span>
+              {/if}
               {#if offer.opened}<span class="dialog-offers__note">{$t('already opened on this computer')}</span>{/if}
             </button>
+            <WebContextLink workspaceId={offer.workspaceId} transferId={offer.transferId} original disabled={disabled || opening} />
           </li>
         {/each}
       </ul>
@@ -150,6 +160,13 @@
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+  .dialog-offers__list li, .dialog-offers__item {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .dialog-offers__note {
     color: var(--piui-text-muted);

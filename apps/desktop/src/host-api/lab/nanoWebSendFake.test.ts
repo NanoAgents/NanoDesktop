@@ -74,6 +74,29 @@ describe('UI Lab Continue in Nano Web', () => {
     expect(JSON.stringify(first)).not.toMatch(/ws_|hs_|D:\/|sessionId|path/);
   });
 
+  it('recovers a lost response with a read-only receipt for the selected subset', async () => {
+    const host = labHost('demo', { nano: 'signed-in', webSend: 'lost-reply' });
+    const id = chatId(host);
+    const api = client(host);
+    const target = request(id);
+    const before = snapshot(host, id);
+    const preview = await api.preview(target);
+    const first = preview.messages[0];
+    if (!first) throw new Error('Expected a complete message');
+    const selection = { messages: [first.id], ticket: preview.ticket, intent: 'copy' as const };
+    await expect(host.invoke('nano_web_send_v2', { request: target })).rejects.toBe('invalid');
+    await expect(host.invoke('nano_web_send_v1', { request: { ...target, selection } })).rejects.toBe('invalid');
+    expect(await code(api.send({ ...target, selection }))).toBe('offline');
+    const retry = await api.preview(target);
+    expect(retry.pending).toEqual({ messages: [first.id], attachmentIds: [], unavailable: false, canCheck: true });
+    expect(await code(api.receipt({ ...target, ticket: preview.ticket }))).toBe('selection-changed');
+    const copy = await api.receipt({ ...target, ticket: retry.ticket });
+    expect(copy).toMatchObject({ replayed: true, imported: 1 });
+    expect(await api.preview(target)).toMatchObject({ pending: null, previousTransferId: copy?.transferId });
+    expect(await api.preview({ ...target, workspaceId: PERSONAL })).toMatchObject({ pending: null, previousTransferId: null });
+    expect(snapshot(host, id)).toBe(before);
+  });
+
   it('refuses without consent, outside the account workspaces, and for unknown chats or files, leaving everything as it was', async () => {
     const host = labHost('demo', { nano: 'signed-in' });
     const id = chatId(host);
