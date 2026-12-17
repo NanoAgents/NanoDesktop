@@ -199,6 +199,8 @@ const nextFrame: (callback: () => void) => void =
 
 export class WorkspaceStore {
   catalog = $state.raw<WorkspaceCatalog>(EMPTY_CATALOG);
+  /** A catalog was read from the host: until then its safe mode is not known. */
+  catalogKnown = $state(false);
   catalogLoading = $state(true);
   catalogError = $state<string>();
   snapshots = $state.raw<Record<string, SessionSnapshot>>({});
@@ -239,6 +241,12 @@ export class WorkspaceStore {
   /** Set by the pipeline editor; navigation away asks before discarding. */
   pipelineDirty = $state(false);
   pendingNavigation = $state<(() => void) | undefined>(undefined);
+  /**
+   * Set by the shell's work location: a navigation the person starts reaches
+   * it first, after the unsaved-pipeline guard. `true` means the shown
+   * location handled it and the local route stays exactly as it was.
+   */
+  navigationHook: ((route: Route) => boolean) | undefined = undefined;
 
   private catalogRequest = 0;
   private sessionRequest = 0;
@@ -433,8 +441,13 @@ export class WorkspaceStore {
     this.pendingNavigation = undefined;
   }
 
+  private handledElsewhere(route: Route): boolean {
+    return this.navigationHook?.(route) === true;
+  }
+
   navigate(route: Route): void {
     this.guard(() => {
+      if (this.handledElsewhere(route)) return;
       const next = allowedRoute(route);
       if (next.name === 'settings' && this.route.name !== 'settings') this.settingsReturnRoute = this.route;
       this.route = next;
@@ -450,8 +463,10 @@ export class WorkspaceStore {
   /** Open a pipeline run in its own project, e.g. from a run's chat. */
   openRun(workspaceId: string, runId: string | undefined): void {
     this.guard(() => {
+      const route: Route = runId ? { name: 'pipelines', section: 'runs', runId } : { name: 'pipelines', section: 'runs' };
+      if (this.handledElsewhere(route)) return;
       this.selectWorkspace(workspaceId);
-      this.route = allowedRoute(runId ? { name: 'pipelines', section: 'runs', runId } : { name: 'pipelines', section: 'runs' });
+      this.route = allowedRoute(route);
       this.sessionError = undefined;
       writeJson(ROUTE_KEY, this.route);
     });
@@ -459,6 +474,7 @@ export class WorkspaceStore {
 
   goHome(workspaceId?: string, harness?: 'nano'): void {
     this.guard(() => {
+      if (this.handledElsewhere({ name: 'home' })) return;
       if (workspaceId) {
         this.selectWorkspace(workspaceId);
         this.newChatRequest = { workspaceId, ...(harness ? { harness } : {}), seq: (this.newChatRequest?.seq ?? 0) + 1 };
@@ -678,6 +694,7 @@ export class WorkspaceStore {
       rememberHarnessNames(next.harnesses);
       this.catalog = next;
       lazyPipelines.code?.chatPipelines.recheckAutomatic((workspaceId, sessionId) => this.automaticAllowed(workspaceId, sessionId));
+      this.catalogKnown = true;
       // Chats whose lead is gone (deleted from another window or a restart) lose their cached Fusion role.
       fusionMembership.prune(new Set(next.sessions.map((session) => session.id)));
       // The project chosen for Home, not the open chat's, which only shadows it while the chat is open.
@@ -829,7 +846,9 @@ export class WorkspaceStore {
   async openSession(sessionId: string, options: { navigate?: boolean } = {}): Promise<void> {
     const navigate = options.navigate ?? true;
     if (navigate) {
-      this.guard(() => void this.openSession(sessionId, { navigate: false }));
+      this.guard(() => {
+        if (!this.handledElsewhere({ name: 'chat', sessionId })) void this.openSession(sessionId, { navigate: false });
+      });
       return;
     }
     const session = this.catalog.sessions.find((item) => item.id === sessionId);

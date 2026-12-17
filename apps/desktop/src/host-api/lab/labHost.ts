@@ -7,10 +7,13 @@ import { acpHandlers } from './acpFake';
 import { appUpdateHandlers, updateScenarioFromSearch, type LabUpdateScenario } from './appUpdateFake';
 import { classicHandlers } from './classicFake';
 import { createLabNanoAccount, nanoScenarioFromSearch, type LabNanoScenario } from './nanoAccountFake';
+import { createLabNanoBusiness } from './nanoBusinessFake';
 import { createLabNanoExecution } from './nanoExecutionFake';
 import { createLabNanoWebDialog, webContextScenarioFromSearch, webDialogScenarioFromSearch, type LabWebContextScenario, type LabWebDialogScenario } from './nanoWebDialogFake';
 import { createLabNanoWebSend, webSendScenarioFromSearch, type LabWebSendScenario } from './nanoWebSendFake';
 import { createLabNanoRemote, remoteScenarioFromSearch, type LabRemoteScenario } from './nanoRemoteFake';
+import { cloudScenarioFromSearch, createLabNanoCloud, type LabCloudScenario } from './nanoCloudFake';
+import { createLabNanoCloudRich } from './nanoCloudRichFake';
 import { nanoChatGptHandler, nanoProvidersHandler } from './nanoProvidersFake';
 import { composerHandlers } from './composerFake';
 import { composerInputsHandlers } from './composerInputsFake';
@@ -77,6 +80,10 @@ export interface LabHostOptions {
   readonly webSend?: LabWebSendScenario;
   /** Seeds one linked child under the first demo chat (see `sessionLinksFake.ts`). Defaults to `?links=seed`. */
   readonly links?: 'seed';
+  /** Synthetic Nano cloud server (see `nanoCloudFake.ts`). Defaults to `?cloud=`, then `ready`. */
+  readonly cloud?: LabCloudScenario;
+  /** The cloud location declares the rich family (`nanoCloudRichFake.ts`). Defaults to `?cloudRich=off` → `false`, then `true`. */
+  readonly cloudRich?: boolean;
 }
 
 export interface LabHost extends HostTransport {
@@ -233,6 +240,28 @@ export function createLabHost(options: LabHostOptions = {}): LabHost {
     state.safeMode,
   );
   const chatFiles = chatFilesHandlers(runtime);
+  // Cloud conversations of that account: synthetic, gated by the same account and safe mode.
+  const cloudRich = options.cloudRich ?? (typeof window === 'undefined' || new URLSearchParams(window.location.search).get('cloudRich') !== 'off');
+  const cloudCases = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('cloudCases');
+  const nanoCloud = createLabNanoCloud(
+    options.cloud ?? (typeof window === 'undefined' ? 'ready' : cloudScenarioFromSearch(window.location.search)),
+    nanoAccount,
+    bus,
+    clock,
+    state.safeMode,
+    {
+      rich: cloudRich,
+      ...(cloudCases === 'ready' || cloudCases === 'missing' || cloudCases === 'conflict' || cloudCases === 'revoked'
+        ? { cases: cloudCases } : {}),
+    },
+  );
+  // The rich family of the same location: its own uploads and files, the cloud host's conversations and turns.
+  const nanoCloudRich = createLabNanoCloudRich({
+    fence: () => nanoCloud.currentFence(),
+    safeMode: () => state.safeMode,
+    families: () => nanoCloud.contextV2()?.families ?? [],
+    sessions: nanoCloud.richSessions(),
+  });
   const handlers: LabHandlers = {
     ...workspaceHandlers(runtime),
     ...composerHandlers(runtime),
@@ -262,6 +291,7 @@ export function createLabHost(options: LabHostOptions = {}): LabHost {
       clock,
     ),
     ...nanoAccount.handlers,
+    ...createLabNanoBusiness(nanoAccount, clock, () => state.safeMode),
     ...createLabNanoExecution(state, nanoAccount, bus, clock, executionHosts),
     ...createLabNanoWebDialog(
       state,
@@ -279,6 +309,8 @@ export function createLabHost(options: LabHostOptions = {}): LabHost {
       },
     ),
     ...nanoRemote.handlers,
+    ...nanoCloud.handlers,
+    ...nanoCloudRich.handlers,
     nano_providers_v1: (args) => nanoProvidersHandler(state, args),
     nano_chatgpt_v1: (args) => nanoChatGptHandler(state, args),
     ...dictationHandlers(state, clock),

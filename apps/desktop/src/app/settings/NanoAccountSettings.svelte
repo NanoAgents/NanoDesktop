@@ -17,6 +17,8 @@
   import type { NanoRemote } from '../nano/nanoRemote.svelte';
   import { NANO_TIER_COPY, creditsFraction, creditsLevel, creditsText, lockCopy, retryAction } from '../nano/nanoView';
   import RemoteAccessSettings from './RemoteAccessSettings.svelte';
+  import NanoSubscriptionCounters from './NanoSubscriptionCounters.svelte';
+  import NanoPractice from './NanoPractice.svelte';
 
   interface Props {
     /** Safe mode: Nano is not contacted, so only the local sign-out is offered. */
@@ -33,6 +35,7 @@
 
   const status = $derived(account.status);
   const accountState = $derived(account.state);
+  const currentWorkspace = $derived(status?.workspaces.find((workspace) => workspace.id === status?.selectedWorkspaceId));
   const entitlements = $derived(account.entitlements);
   const credits = $derived(account.credits);
   const locale = $derived($language === 'ru' ? 'ru-RU' : 'en-US');
@@ -235,6 +238,14 @@
         </li>
       {/each}
     </ul>
+  {/if}
+
+  {#if !safeMode && !remoteMode && accountState === 'signed-in' && currentWorkspace && status.device}
+    {@const scope = { workspaceId: currentWorkspace.id, deviceId: status.device.id }}
+    {#key JSON.stringify([status.server.origin, scope.deviceId, scope.workspaceId])}
+      <NanoSubscriptionCounters {scope} workspaceName={currentWorkspace.name} />
+      <NanoPractice {scope} origin={status.server.origin} />
+    {/key}
   {/if}
 
   {#if status.credentialStore === 'memory'}

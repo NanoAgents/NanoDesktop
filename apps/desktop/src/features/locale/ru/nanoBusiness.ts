@@ -1,0 +1,62 @@
+/** User-facing business controls. The account and provider keys remain protocol values. */
+export const nanoBusinessRu: Readonly<Record<string, string>> = {
+  'Requests': 'Запросы',
+  'Local subscription counters': 'Счётчики личных подписок',
+  'Refresh preview': 'Обновить показания',
+  'Your employee number, source and connection date are visible when you opt in. Share only the previewed reading or its unavailable status and the update time.':
+    'После подключения компания увидит ваш номер, источник и дату подключения. Вы сами решаете, передать ли показание или отметку об отсутствии данных и время обновления.',
+  'Counts new local turns with receipts while enabled in this app session. Closing the app stops counting and drops unsent changes. No chat or sign-in data is shared.':
+    'Учитываются новые локальные запросы с данными о расходе. При закрытии приложения подсчёт остановится, несохранённые показания исчезнут. Тексты и данные входа не передаются.',
+  'Stop and remove snapshot': 'Отключить и удалить показание',
+  'Start counting locally': 'Начать подсчёт на устройстве',
+  'Connected': 'Подключено',
+  'Last shared': 'Передано',
+  'Remaining': 'Остаток',
+  'Expires': 'Действует до',
+  'Reading to share': 'К отправке',
+  'Share unavailable status': 'Сообщить об отсутствии данных',
+  'Share this reading': 'Передать показание',
+  'The company has paused this source. You can still withdraw consent.':
+    'Компания приостановила приём показаний. Согласие можно отозвать.',
+  'The change is unconfirmed. Refresh the preview and check the source.':
+    'Изменение не подтверждено. Обновите показания и проверьте источник.',
+  'Personal practice': 'Личная практика',
+  'Paid by your company. Processed by': 'Платит компания. Обработку выполняет',
+  'The gateway and external model receive the conversation. Administrators of this device or server may have access.':
+    'Переписка поступает на шлюз и в модель. Доступ возможен у администраторов устройства или сервера.',
+  'Visible to your employer': 'Что видит компания',
+  'Employee': 'Сотрудник',
+  'Credits used': 'Потрачено кредитов',
+  'Reserved': 'В резерве',
+  'Current credits and terms are unavailable. Refresh before sending.':
+    'Расход и условия не удалось обновить. Перед отправкой обновите данные.',
+  'Refresh terms': 'Обновить условия',
+  'Shared practice quota': 'Общий лимит на практику',
+  'Shared portion of the company budget': 'Выделенная доля бюджета компании',
+  'Shared company budget': 'Общий бюджет компании',
+  'The local copy is separate from your work chats. Personal notes stay on this device.':
+    'Копия хранится отдельно от рабочих чатов. Личные заметки остаются на устройстве.',
+  'Open personal space': 'Открыть личное пространство',
+  'Nano': 'Нано',
+  'Personal note · never sent automatically': 'Личная заметка · остаётся на устройстве',
+  'Personal draft': 'Личный черновик',
+  'No answer was confirmed. This request may have used credits. It will not be sent again automatically.':
+    'Ответ не подтверждён. Возможно списание кредитов. Автоматического повтора не будет.',
+  'Keep draft and review terms': 'Оставить черновик и проверить условия',
+  'Retry uses the same request ID. An accepted request cannot be charged again or replayed.':
+    'При повторе сохранится номер запроса. Если сервер уже принял запрос, повторной оплаты не будет. Вернуть потерянный ответ нельзя.',
+  'Retry the same request': 'Повторить с тем же номером',
+  'Keeping the draft ends this attempt. Sending it as a new request may use more credits.':
+    'Если оставить черновик, следующая отправка будет новым запросом с возможным списанием кредитов.',
+  'Sending shares this draft and the conversation above with the listed processors.':
+    'При отправке указанные выше обработчики получат черновик и всю переписку в этом окне.',
+  'Send using company credits': 'Отправить за счёт компании',
+  'Saved on this device': 'Сохранено на этом устройстве',
+  'Save locally': 'Сохранить на устройстве',
+  'Could not confirm the change. Check your connection and personal storage.':
+    'Изменение не подтверждено. Проверьте подключение и локальное хранилище.',
+  'Delete this personal history, draft and note from this device?':
+    'Удалить с устройства личную переписку, черновик и заметку?',
+  'Delete local data': 'Удалить с устройства',
+  'Clear personal space': 'Очистить личное пространство',
+};

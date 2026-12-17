@@ -1,0 +1,131 @@
+{
+  "$comment": "Synthetic vectors for contracts/work-location-v1.ts. Identifier shapes follow fixtures/nano-server-v1.json; the profile identifier is opaque. No real account data. keyVectors is shared by the TypeScript and Rust implementations of the location key: entries may be appended, never changed.",
+  "keyVectors": [
+    {
+      "location": {
+        "kind": "local"
+      },
+      "key": "[\"local\"]"
+    },
+    {
+      "location": {
+        "kind": "cloud",
+        "accountId": "usr_synthetic01",
+        "workspaceId": "ws_synthetic01",
+        "profileId": "prf_synthetic01"
+      },
+      "key": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_synthetic01\"]"
+    },
+    {
+      "location": {
+        "kind": "cloud",
+        "accountId": "usr_synthetic01",
+        "workspaceId": "ws_synthetic02",
+        "profileId": "prf_synthetic02"
+      },
+      "key": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic02\",\"prf_synthetic02\"]"
+    },
+    {
+      "location": {
+        "kind": "cloud",
+        "accountId": "usr_synthetic02",
+        "workspaceId": "ws_synthetic01",
+        "profileId": "prf_synthetic01"
+      },
+      "key": "[\"cloud\",\"usr_synthetic02\",\"ws_synthetic01\",\"prf_synthetic01\"]"
+    },
+    {
+      "location": {
+        "kind": "cloud",
+        "accountId": "usr_synthetic01",
+        "workspaceId": "ws_synthetic01",
+        "profileId": "prf_synthetic03"
+      },
+      "key": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_synthetic03\"]"
+    },
+    {
+      "location": {
+        "kind": "cloud",
+        "accountId": "a",
+        "workspaceId": "b\",\"c",
+        "profileId": "d"
+      },
+      "key": "[\"cloud\",\"a\",\"b\\\",\\\"c\",\"d\"]"
+    },
+    {
+      "location": {
+        "kind": "cloud",
+        "accountId": "a\",\"b",
+        "workspaceId": "c",
+        "profileId": "d"
+      },
+      "key": "[\"cloud\",\"a\\\",\\\"b\",\"c\",\"d\"]"
+    },
+    {
+      "location": {
+        "kind": "cloud",
+        "accountId": "usr_ё",
+        "workspaceId": "ws_\ttab",
+        "profileId": "prf_\nline"
+      },
+      "key": "[\"cloud\",\"usr_ё\",\"ws_\\ttab\",\"prf_\\nline\"]"
+    },
+    {
+      "location": {
+        "kind": "cloud",
+        "accountId": "local",
+        "workspaceId": "local",
+        "profileId": "local"
+      },
+      "key": "[\"cloud\",\"local\",\"local\",\"local\"]"
+    }
+  ],
+  "locationGuardVectors": {
+    "$comment": "Values the WebView guard of a work location refuses as a whole (apps/desktop/src/shared/location/workLocation.ts). Every keyVectors location is valid.",
+    "invalid": [
+      { "case": "extra field on local", "value": { "kind": "local", "accountId": "usr_synthetic01" } },
+      { "case": "extra field on cloud", "value": { "kind": "cloud", "accountId": "usr_synthetic01", "workspaceId": "ws_synthetic01", "profileId": "prf_synthetic01", "displayName": "Synthetic" } },
+      { "case": "missing profile", "value": { "kind": "cloud", "accountId": "usr_synthetic01", "workspaceId": "ws_synthetic01" } },
+      { "case": "missing kind", "value": { "accountId": "usr_synthetic01", "workspaceId": "ws_synthetic01", "profileId": "prf_synthetic01" } },
+      { "case": "cloud without owner", "value": { "kind": "cloud" } },
+      { "case": "empty account id", "value": { "kind": "cloud", "accountId": "", "workspaceId": "ws_synthetic01", "profileId": "prf_synthetic01" } },
+      { "case": "empty workspace id", "value": { "kind": "cloud", "accountId": "usr_synthetic01", "workspaceId": "", "profileId": "prf_synthetic01" } },
+      { "case": "empty profile id", "value": { "kind": "cloud", "accountId": "usr_synthetic01", "workspaceId": "ws_synthetic01", "profileId": "" } },
+      { "case": "numeric workspace id", "value": { "kind": "cloud", "accountId": "usr_synthetic01", "workspaceId": 1, "profileId": "prf_synthetic01" } },
+      { "case": "null profile id", "value": { "kind": "cloud", "accountId": "usr_synthetic01", "workspaceId": "ws_synthetic01", "profileId": null } },
+      { "case": "wrong kind", "value": { "kind": "Cloud", "accountId": "usr_synthetic01", "workspaceId": "ws_synthetic01", "profileId": "prf_synthetic01" } },
+      { "case": "local with owner", "value": { "kind": "local", "accountId": "usr_synthetic01", "workspaceId": "ws_synthetic01", "profileId": "prf_synthetic01" } },
+      { "case": "device kind", "value": { "kind": "device", "accountId": "usr_synthetic01", "hostId": "hst_synthetic01" } },
+      { "case": "device kind with cloud fields", "value": { "kind": "device", "accountId": "usr_synthetic01", "workspaceId": "ws_synthetic01", "profileId": "prf_synthetic01" } },
+      { "case": "string", "value": "local" },
+      { "case": "array", "value": ["local"] },
+      { "case": "null", "value": null }
+    ]
+  },
+  "contextGuardVectors": {
+    "$comment": "CloudLocationContextV1 vectors of the WebView guard. An invalid payload is refused as a whole: nothing of it is offered. A generation above Number.MAX_SAFE_INTEGER is refused by the WebView as well; it is tested there, not listed here.",
+    "valid": [
+      { "location": { "kind": "cloud", "accountId": "usr_synthetic01", "workspaceId": "ws_synthetic01", "profileId": "prf_synthetic01" }, "accountGeneration": 0, "families": [{ "id": "conversations", "version": 1 }] },
+      { "location": { "kind": "cloud", "accountId": "usr_synthetic02", "workspaceId": "ws_synthetic02", "profileId": "prf_synthetic02" }, "accountGeneration": 7, "families": [] }
+    ],
+    "invalid": [
+      { "case": "unknown family id", "value": { "location": { "kind": "cloud", "accountId": "usr_synthetic01", "workspaceId": "ws_synthetic01", "profileId": "prf_synthetic01" }, "accountGeneration": 1, "families": [{ "id": "files", "version": 1 }] } },
+      { "case": "unknown family version", "value": { "location": { "kind": "cloud", "accountId": "usr_synthetic01", "workspaceId": "ws_synthetic01", "profileId": "prf_synthetic01" }, "accountGeneration": 1, "families": [{ "id": "conversations", "version": 2 }] } },
+      { "case": "string family version", "value": { "location": { "kind": "cloud", "accountId": "usr_synthetic01", "workspaceId": "ws_synthetic01", "profileId": "prf_synthetic01" }, "accountGeneration": 1, "families": [{ "id": "conversations", "version": "1" }] } },
+      { "case": "known and unknown family", "value": { "location": { "kind": "cloud", "accountId": "usr_synthetic01", "workspaceId": "ws_synthetic01", "profileId": "prf_synthetic01" }, "accountGeneration": 1, "families": [{ "id": "conversations", "version": 1 }, { "id": "files", "version": 1 }] } },
+      { "case": "repeated family", "value": { "location": { "kind": "cloud", "accountId": "usr_synthetic01", "workspaceId": "ws_synthetic01", "profileId": "prf_synthetic01" }, "accountGeneration": 1, "families": [{ "id": "conversations", "version": 1 }, { "id": "conversations", "version": 1 }] } },
+      { "case": "extra family field", "value": { "location": { "kind": "cloud", "accountId": "usr_synthetic01", "workspaceId": "ws_synthetic01", "profileId": "prf_synthetic01" }, "accountGeneration": 1, "families": [{ "id": "conversations", "version": 1, "enabled": true }] } },
+      { "case": "families not an array", "value": { "location": { "kind": "cloud", "accountId": "usr_synthetic01", "workspaceId": "ws_synthetic01", "profileId": "prf_synthetic01" }, "accountGeneration": 1, "families": { "conversations": 1 } } },
+      { "case": "missing families", "value": { "location": { "kind": "cloud", "accountId": "usr_synthetic01", "workspaceId": "ws_synthetic01", "profileId": "prf_synthetic01" }, "accountGeneration": 1 } },
+      { "case": "negative generation", "value": { "location": { "kind": "cloud", "accountId": "usr_synthetic01", "workspaceId": "ws_synthetic01", "profileId": "prf_synthetic01" }, "accountGeneration": -1, "families": [{ "id": "conversations", "version": 1 }] } },
+      { "case": "fractional generation", "value": { "location": { "kind": "cloud", "accountId": "usr_synthetic01", "workspaceId": "ws_synthetic01", "profileId": "prf_synthetic01" }, "accountGeneration": 1.5, "families": [{ "id": "conversations", "version": 1 }] } },
+      { "case": "null generation", "value": { "location": { "kind": "cloud", "accountId": "usr_synthetic01", "workspaceId": "ws_synthetic01", "profileId": "prf_synthetic01" }, "accountGeneration": null, "families": [{ "id": "conversations", "version": 1 }] } },
+      { "case": "string generation", "value": { "location": { "kind": "cloud", "accountId": "usr_synthetic01", "workspaceId": "ws_synthetic01", "profileId": "prf_synthetic01" }, "accountGeneration": "1", "families": [{ "id": "conversations", "version": 1 }] } },
+      { "case": "local location", "value": { "location": { "kind": "local" }, "accountGeneration": 1, "families": [{ "id": "conversations", "version": 1 }] } },
+      { "case": "invalid location", "value": { "location": { "kind": "cloud", "accountId": "", "workspaceId": "ws_synthetic01", "profileId": "prf_synthetic01" }, "accountGeneration": 1, "families": [{ "id": "conversations", "version": 1 }] } },
+      { "case": "device location", "value": { "location": { "kind": "device", "accountId": "usr_synthetic01", "hostId": "hst_synthetic01" }, "accountGeneration": 1, "families": [{ "id": "conversations", "version": 1 }] } },
+      { "case": "extra field", "value": { "location": { "kind": "cloud", "accountId": "usr_synthetic01", "workspaceId": "ws_synthetic01", "profileId": "prf_synthetic01" }, "accountGeneration": 1, "families": [{ "id": "conversations", "version": 1 }], "profileName": "Synthetic" } },
+      { "case": "null", "value": null }
+    ]
+  }
+}

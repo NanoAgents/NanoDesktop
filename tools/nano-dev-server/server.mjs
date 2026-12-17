@@ -33,7 +33,7 @@ import {
   isSpki,
 } from './hosts.mjs';
 import { MAX_PAYLOAD, WsPeer, acceptKey, isClientKey } from './ws.mjs';
-
+import { createCloudFacade } from './cloud.mjs';
 const FIXTURE = JSON.parse(fs.readFileSync(new URL('../../contracts/fixtures/nano-server-v1.json', import.meta.url), 'utf8'));
 
 const CLIENT_ID = 'nano-desktop';
@@ -214,6 +214,8 @@ function normalizeOptions(options) {
   const remoteUiDir = typeof options.remoteUiDir === 'string' && options.remoteUiDir !== '' ? options.remoteUiDir : null;
   const pingIntervalMs = Number.isFinite(options.pingIntervalMs) && options.pingIntervalMs > 0 ? options.pingIntervalMs : 25_000;
   const pongTimeoutMs = Number.isFinite(options.pongTimeoutMs) && options.pongTimeoutMs > 0 ? options.pongTimeoutMs : 20_000;
+  const cloudConversations = options.cloudConversations !== false;
+  const cloudKeepaliveMs = Number.isFinite(options.cloudKeepaliveMs) && options.cloudKeepaliveMs > 0 ? options.cloudKeepaliveMs : 20_000;
   return {
     plan,
     credits,
@@ -222,6 +224,8 @@ function normalizeOptions(options) {
     scenario,
     executionHosts,
     streamDelayMs,
+    cloudConversations,
+    cloudKeepaliveMs,
     remoteUiDir,
     pingIntervalMs,
     pongTimeoutMs,
@@ -233,7 +237,7 @@ function normalizeOptions(options) {
  * Start the synthetic server.
  * @param {{ port?: number, plan?: 'free'|'paid', credits?: number, executionHosts?: boolean, scenario?: 'default'|'client-too-old'|'upstream-down'|'remote-off',
  *           accessTtlSeconds?: number, streamDelayMs?: number, remoteUiDir?: string, pingIntervalMs?: number,
- *           pongTimeoutMs?: number, log?: (line: string) => void }} [options]
+ *           pongTimeoutMs?: number, cloudConversations?: boolean, cloudKeepaliveMs?: number, log?: (line: string) => void }} [options]
  */
 export async function startNanoDevServer(options = {}) {
   const cfg = normalizeOptions(options);
@@ -339,7 +343,10 @@ export async function startNanoDevServer(options = {}) {
     const headers = {};
     if (error.retryAfter) headers['retry-after'] = String(error.retryAfter);
     if (error.closeConnection) headers.connection = 'close';
-    sendJson(res, error.status, { error: { code: error.code, message: error.message, retryable: error.retryable } }, headers);
+    const body = { error: { code: error.code, message: error.message, retryable: error.retryable } };
+    // `message_answered` of the cloud facade names the conversation at the top level.
+    if (error.sessionId !== undefined) body.sessionId = error.sessionId;
+    sendJson(res, error.status, body, headers);
   }
 
   function sendTokenError(res, error, description, status = 400) {
@@ -416,6 +423,7 @@ export async function startNanoDevServer(options = {}) {
     };
   }
 
+  /** Revokes a token family; its open cloud streams end at once (`NanoDesktopCloudStreamGuard`). */
   function revokeFamily(familyId) {
     const family = families.get(familyId);
     if (!family) return;
@@ -425,6 +433,7 @@ export async function startNanoDevServer(options = {}) {
     // A signed-out device loses its remote link and every browser on it at once.
     const link = links.get(family.deviceId);
     if (link) endLink(family.deviceId, link, 4401, 'authorization-ended', 4401, 'authorization-ended');
+    cloud.hooks.cutFamilyStreams(familyId);
   }
 
   /** `meta.minClientVersion`; the `client-too-old` scenario raises it above every real release. */
@@ -472,6 +481,7 @@ export async function startNanoDevServer(options = {}) {
     value.capabilities.cloudLaunch = true;
     value.capabilities.remoteAccess = cfg.scenario !== 'remote-off';
     value.capabilities.executionHosts = cfg.executionHosts;
+    value.capabilities.cloudConversations = cfg.cloudConversations;
     value.links = { billing: `${origin}/billing`, devices: `${origin}/account/devices`, signup: `${origin}/signup`, cloud: `${origin}/cloud` };
     value.minClientVersion = minClientVersion();
     return value;
@@ -1317,8 +1327,11 @@ export async function startNanoDevServer(options = {}) {
     }
     if (sub === 'gateway/v1/chat/completions' && method === 'POST') return handleChat(req, res, auth, workspace);
     if (sub === 'gateway/v1/models' && method === 'GET') return handleModels(res, workspace);
+    if ((await cloud.handle(req, res, url, sub, workspace, auth)) !== false) return;
     throw apiError('invalid_request', 'Unknown endpoint.', { status: 404 });
   }
+
+  const cloud = createCloudFacade({ fixture: FIXTURE, apiError, sendJson, readBody, baseEntitlements, modeRow, iso, options: cfg, revokeFamily });
 
   const server = http.createServer((req, res) => {
     res.on('finish', () => {
@@ -1379,10 +1392,13 @@ export async function startNanoDevServer(options = {}) {
       const index = workspaces.findIndex((workspace) => workspace.id === id);
       if (index >= 0) workspaces.splice(index, 1);
     },
+    ...cloud.hooks,
     close: () =>
       new Promise((resolve) => {
         hostRelay.stopAll();
         for (const peer of peers) peer.destroy();
+        // Ends every synthetic cloud turn first, so no hold or approval timer outlives the server.
+        cloud.hooks.forgetCloudTurns();
         server.closeAllConnections();
         server.close(() => resolve(undefined));
       }),
@@ -1426,8 +1442,17 @@ function parseCli(argv) {
         out.remoteUiDir = value;
         index += 1;
         break;
+      case '--cloud-conversations':
+        if (value !== 'on' && value !== 'off') throw new Error('--cloud-conversations takes on or off.');
+        out.cloudConversations = value === 'on';
+        index += 1;
+        break;
+      case '--cloud-keepalive':
+        out.cloudKeepaliveMs = Number(value);
+        index += 1;
+        break;
       default:
-        throw new Error(`Unknown argument ${flag}. Usage: server.mjs [--port N] [--plan free|paid] [--credits N] [--access-ttl SECONDS] [--scenario default|client-too-old|upstream-down|remote-off] [--stream-delay MS] [--remote-ui DIR] [--execution-hosts]`);
+        throw new Error(`Unknown argument ${flag}. Usage: server.mjs [--port N] [--plan free|paid] [--credits N] [--access-ttl SECONDS] [--scenario default|client-too-old|upstream-down|remote-off] [--stream-delay MS] [--remote-ui DIR] [--execution-hosts] [--cloud-conversations on|off] [--cloud-keepalive MS]`);
     }
   }
   return out;

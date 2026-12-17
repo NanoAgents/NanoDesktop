@@ -7,6 +7,8 @@
 #[path = "workspace_store.rs"]
 mod workspace_store;
 
+mod subscription_counters;
+
 #[path = "workspace_remembered_settings.rs"]
 mod remembered_settings;
 
@@ -1405,6 +1407,7 @@ struct WorkspaceHostInner {
     /// The Nano account, relay and launch data (ADR-048); unset until the app
     /// is set up, where a Nano start is refused before spawning.
     nano: Mutex<Option<Arc<crate::nano::NanoHost>>>,
+    business_counters: subscription_counters::NativeCounters,
     /// ACP agent descriptors, decisions and discovery (ADR-034).
     acp: AcpAgents,
     /// Chat placement (worktrees, handoff links, adopted sessions) and the
@@ -1459,6 +1462,7 @@ impl WorkspaceHost {
                 browser_forms: Mutex::new(None),
                 interactive_answers: AtomicBool::new(false),
                 nano: Mutex::new(None),
+                business_counters: subscription_counters::NativeCounters::default(),
                 acp: AcpAgents::open(app_data_dir)?,
                 tools: crate::session_placement::SessionTools::open(app_data_dir)?,
                 settings: RememberedSettingsStore::open(app_data_dir)?,
@@ -5713,6 +5717,7 @@ fn spawn_event_forwarder(forwarding: EventForwarding) -> JoinHandle<()> {
                                     .iter_mut()
                                     .find(|record| record.id == session_id)
                                     .ok_or_else(|| std::io::Error::other("session missing"))?;
+                                subscription_counters::observe(&inner, &state, record, &usage);
                                 piui_runtime::workspace_usage::merge_usage(
                                     &mut record.usage,
                                     usage,
@@ -5757,6 +5762,7 @@ fn spawn_event_forwarder(forwarding: EventForwarding) -> JoinHandle<()> {
                     WorkspaceEventPayload::TextDelta { block_id, text }
                 }
                 NativeEvent::Status { status, turn_v1 } => {
+                    subscription_counters::transition(&inner, &state, &session_id, status);
                     if let Ok(mut current) = state.turn_v1.lock() {
                         *current = turn_v1;
                     }

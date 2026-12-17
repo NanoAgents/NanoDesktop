@@ -132,12 +132,16 @@ export function labNanoLaunchReady(status: NanoAccountStatusV1): boolean {
 export interface LabNanoAccount {
   readonly handlers: LabHandlers;
   status(): NanoAccountStatusV1;
+  generation(): number;
+  /** Synthetic device revocation used by cloud reconnect scenarios. */
+  expire(): void;
 }
 
 export function createLabNanoAccount(scenario: LabNanoScenario, bus: LabEventBus, clock: LabClock, safeMode: boolean = false, executionHosts: boolean = false): LabNanoAccount {
   const workspaces = scenario === 'free' || scenario === 'exhausted' ? [PERSONAL] : [PERSONAL, TEAM];
   // Safe mode restores nothing: the host reports a signed-out account whatever is stored.
   let status: NanoAccountStatusV1 = initial(safeMode ? 'signed-out' : scenario, workspaces);
+  let generation = 0;
   let cancelSignIn: (() => void) | undefined;
   const avatar = createLabNanoAvatar(bus, () => status, safeMode);
 
@@ -225,6 +229,7 @@ export function createLabNanoAccount(scenario: LabNanoScenario, bus: LabEventBus
       if (status.state === 'signing-in') throw refusal('busy');
       if (status.state === 'signed-in') return status;
       if (status.state === 'offline') throw refusal('offline');
+      generation += 1;
       const waiting = publish({ state: 'signing-in', busy: true, lastError: null, capabilities: CAPABILITIES });
       cancelSignIn = clock.after(LAB_NANO_SIGN_IN_MS, () => {
         cancelSignIn = undefined;
@@ -238,11 +243,13 @@ export function createLabNanoAccount(scenario: LabNanoScenario, bus: LabEventBus
     nano_account_cancel_sign_in_v1: () => {
       requireLive();
       if (status.state !== 'signing-in') return status;
+      generation += 1;
       cancelSignIn?.();
       cancelSignIn = undefined;
       return publish({ state: 'signed-out', busy: false, capabilities: null, lastError: null });
     },
     nano_account_sign_out_v1: () => {
+      generation += 1;
       cancelSignIn?.();
       cancelSignIn = undefined;
       return publish({
@@ -296,5 +303,13 @@ export function createLabNanoAccount(scenario: LabNanoScenario, bus: LabEventBus
     },
   };
 
-  return { handlers, status: () => status };
+  return {
+    handlers,
+    status: () => status,
+    generation: () => generation,
+    expire: () => {
+      generation += 1;
+      publish({ state: 'expired', entitlements: null, usage: null, capabilities: null, busy: false, lastError: 'device-revoked' });
+    },
+  };
 }

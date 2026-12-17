@@ -1,5 +1,6 @@
-//! The Nano account, the model relay, the `nano` harness launch and the Nano
-//! Cloud window in the Rust host (ADR-047 to ADR-049).
+//! The Nano account, the model relay, the `nano` harness launch, the Nano
+//! Cloud window (ADR-047 to ADR-049) and the cloud conversations of the main
+//! window (ADR-084) in the Rust host.
 //!
 //! Everything secret stays here: tokens live in `piui-nano`, the relay key
 //! goes from `NativeRuntimeConfig.nano` only into the environment of that
@@ -20,7 +21,12 @@
 pub(crate) mod avatar;
 pub(crate) mod background_receive;
 pub(crate) mod browser;
+pub(crate) mod business;
 pub(crate) mod catalog;
+pub(crate) mod cloud_commands;
+mod cloud_streams;
+#[cfg(test)]
+mod cloud_tests;
 pub(crate) mod cloud_window;
 pub(crate) mod commands;
 pub(crate) mod connected_work;
@@ -62,7 +68,8 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 pub(crate) const PREFS_FILE: &str = "nano-account-v1.json";
 /// The first credential-store read waits until the window has painted.
 const RESTORE_DELAY: Duration = Duration::from_millis(1500);
-/// The only window that receives account events and may call app commands.
+/// The only window that receives account and cloud events and may call app
+/// commands.
 const MAIN_WINDOW: &str = "main";
 
 /// The host's Nano state, managed as `Arc<NanoHost>`.
@@ -71,10 +78,14 @@ pub(crate) struct NanoHost {
     /// The account, or why it could not be built (an unusable development
     /// issuer, no TLS client): every command then answers that error.
     account: Result<NanoAccount, NanoError>,
+    /// The cloud conversations of the main window over that account; `None`
+    /// when the account could not be built (no cloud location exists).
+    cloud: Option<cloud_commands::CloudHost>,
     /// The private Pi agent directory shared by all Nano sessions.
     agent_dir: PathBuf,
-    /// The cloud window's WebView profile folder.
-    cloud_profile_dir: PathBuf,
+    /// The cloud window and its profile folders, per account custody
+    /// (ADR-084).
+    cloud_window: cloud_window::CloudWindowCustody,
     /// Started by the first Nano launch; dropped with the application.
     relay: tokio::sync::OnceCell<Relay>,
     external_providers: Arc<ExternalProviderRegistry>,
@@ -95,9 +106,11 @@ pub(crate) struct NanoHost {
 impl NanoHost {
     /// Builds the account without any network call or credential read.
     /// `memory_store_only` (E2E hosts) never touches the OS credential store.
+    /// `cloud_root` holds the cloud window's profile folders; nothing is read
+    /// or created there before the first open.
     pub(crate) fn open(
         app_data_dir: &Path,
-        cloud_profile_dir: PathBuf,
+        cloud_root: PathBuf,
         safe_mode: bool,
         memory_store_only: bool,
         app_version: &str,
@@ -123,11 +136,16 @@ impl NanoHost {
         } else {
             DictationSources::new(dictation_path)
         };
+        let cloud = account
+            .as_ref()
+            .ok()
+            .map(|account| cloud_commands::CloudHost::new(account.clone(), safe_mode));
         Self {
             safe_mode,
             account,
+            cloud,
             agent_dir: app_data_dir.join("nano").join("pi-agent"),
-            cloud_profile_dir,
+            cloud_window: cloud_window::CloudWindowCustody::new(cloud_root),
             relay: tokio::sync::OnceCell::new(),
             external_providers: Arc::new(external_providers),
             external_provider_prompt: tokio::sync::Mutex::new(()),
@@ -240,11 +258,18 @@ impl NanoHost {
     pub(crate) fn for_tests(app_data_dir: &Path, safe_mode: bool) -> Self {
         let account = NanoConfig::from_parts(None, "0.3.0")
             .and_then(|config| NanoAccount::with_store(config, None, None));
+        let cloud = account
+            .as_ref()
+            .ok()
+            .map(|account| cloud_commands::CloudHost::new(account.clone(), safe_mode));
         Self {
             safe_mode,
             account,
+            cloud,
             agent_dir: app_data_dir.join("nano").join("pi-agent"),
-            cloud_profile_dir: app_data_dir.join("nano").join("cloud-profile"),
+            cloud_window: cloud_window::CloudWindowCustody::new(
+                app_data_dir.join("nano").join("cloud-profile"),
+            ),
             relay: tokio::sync::OnceCell::new(),
             external_providers: Arc::new(ExternalProviderRegistry::with_memory(
                 app_data_dir.join("nano-external-providers-v1.json"),
@@ -295,7 +320,7 @@ pub(crate) fn install<R: Runtime>(
     safe_mode: bool,
     e2e_isolated: bool,
 ) -> Arc<NanoHost> {
-    let cloud_profile_dir = if e2e_isolated {
+    let cloud_root = if e2e_isolated {
         app_data_dir.join("nano").join("cloud-profile")
     } else {
         app.path()
@@ -305,7 +330,7 @@ pub(crate) fn install<R: Runtime>(
     };
     let host = Arc::new(NanoHost::open(
         app_data_dir,
-        cloud_profile_dir,
+        cloud_root,
         safe_mode,
         e2e_isolated,
         env!("CARGO_PKG_VERSION"),
@@ -325,13 +350,15 @@ pub(crate) fn install<R: Runtime>(
     host
 }
 
-/// Whether the cloud window must close and forget its browsing data between
-/// two observed account states: on every entry into `signed-out` or
+/// Whether the status forwarder takes the cloud window's custody step
+/// between two observed account states: on every entry into `signed-out` or
 /// `expired` (from any state, including `offline` and `signing-in`) and on
 /// every generation change (sign-out, expiry, a new sign-in that may be
-/// another person's, a cancelled one). `signed-in` <-> `offline` keeps it.
+/// another person's, a cancelled one). `signed-in` <-> `offline` takes none.
 /// The generation also catches changes the status watch coalesced, such as
-/// sign-out followed by another sign-in.
+/// sign-out followed by another sign-in. The step itself closes only what
+/// an ended generation opened ([`cloud_window::CloudWindowCustody::end`]):
+/// after a coalesced change the window of the newer sign-in stays.
 fn cloud_custody_ended(
     previous: (AccountGeneration, NanoAccountStateV1),
     current: (AccountGeneration, NanoAccountStateV1),
@@ -346,13 +373,15 @@ fn cloud_custody_ended(
 }
 
 /// Emits every published status to the main window as
-/// `piui://nano-account-v1`, and closes the cloud window and forgets its
-/// browsing data when the account's custody ends ([`cloud_custody_ended`]).
+/// `piui://nano-account-v1`. On a custody change ([`cloud_custody_ended`]) it
+/// closes the cloud window and removes the profile folder of every ended
+/// custody, but never those of the current generation.
 fn spawn_status_forwarder<R: Runtime>(app: AppHandle<R>, host: Arc<NanoHost>) {
     let Ok(account) = host.account() else {
         return;
     };
     let account = account.clone();
+    host.observe_cloud_location();
     let mut changes = account.subscribe();
     let mut previous = (account.generation(), changes.borrow_and_update().state);
     tauri::async_runtime::spawn(async move {
@@ -360,11 +389,14 @@ fn spawn_status_forwarder<R: Runtime>(app: AppHandle<R>, host: Arc<NanoHost>) {
             let status = changes.borrow_and_update().clone();
             let current = (account.generation(), status.state);
             if cloud_custody_ended(previous, current) {
-                cloud_window::clear(&app, &host.cloud_profile_dir);
+                host.cloud_window.finish(host.end_cloud_custody());
+            } else {
+                host.cloud_window.refresh(host.as_ref());
             }
             previous = current;
             // Publish custody before account presentation. An old media request can
             // never be adopted by the UI of a newly signed-in account/workspace.
+            host.retain_cloud_rich_custody();
             let _ = app.emit_to(
                 MAIN_WINDOW,
                 piui_nano::account::avatar::NANO_AVATAR_EVENT_V1,
@@ -407,6 +439,7 @@ pub(crate) mod tests {
         let host = NanoHost {
             account: NanoConfig::from_parts(Some("http://example.com"), "0.3.0")
                 .and_then(|config| NanoAccount::with_store(config, None, None)),
+            cloud: None,
             ..NanoHost::for_tests(Path::new("unused"), false)
         };
         let status = host.status();
@@ -425,19 +458,21 @@ pub(crate) mod tests {
         let account = host.account().expect("account");
         let one = account.generation();
 
-        // signed-in <-> offline keeps the window and its data.
+        // signed-in <-> offline takes no custody step: window and data stay.
         assert!(!cloud_custody_ended((one, SignedIn), (one, Offline)));
         assert!(!cloud_custody_ended((one, Offline), (one, SignedIn)));
         assert!(!cloud_custody_ended((one, SignedIn), (one, SignedIn)));
-        // Entering signed-out or expired from any state clears it.
+        // Entering signed-out or expired from any state takes it.
         for previous in [SignedIn, Offline, SigningIn, Expired] {
             assert!(cloud_custody_ended((one, previous), (one, SignedOut)));
         }
         for previous in [SignedIn, Offline, SigningIn, SignedOut] {
             assert!(cloud_custody_ended((one, previous), (one, Expired)));
         }
-        // A new generation clears it even when the watch coalesced the
-        // sign-out away (signed-in, then signed-in as maybe someone else).
+        // So does a new generation, even when the watch coalesced the sign-out
+        // away (signed-in, then signed-in as maybe someone else). The step
+        // keeps a window the newer generation opened already
+        // (`cloud_window::custody_tests`).
         account.cancel_sign_in();
         assert_eq!(account.generation(), one, "no sign-in to cancel");
         let two = bump(account);

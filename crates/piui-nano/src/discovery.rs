@@ -1,10 +1,11 @@
 //! Server discovery: RFC 8414 metadata and the desktop meta document.
 
+use serde::Deserialize;
 use url::{Host, Url};
 
 use crate::config::NanoConfig;
 use crate::error::NanoError;
-use crate::net::{API_TIMEOUT, json_answer};
+use crate::net::{API_TIMEOUT, MAX_API_BODY, ServerFailure, read_capped};
 use crate::wire::{NANO_SERVER_API_VERSION, NanoAuthServerMetadataV1, NanoDesktopMetaV1};
 
 /// Validated site links (see [`site_url`]).
@@ -26,6 +27,51 @@ pub struct ServerDescription {
     pub revocation_endpoint: Url,
     pub meta: NanoDesktopMetaV1,
     pub links: NanoSiteLinks,
+    /// `capabilities.cloudConversations` of the same meta document.
+    pub cloud_conversations: CloudConversationsOffer,
+}
+
+/// `capabilities.cloudConversations` of the meta document: the proposed
+/// additive key of the cloud conversations family (ADR-084,
+/// `docs/NANO_DESKTOP_API.md` section 9). Discovery reads it from the one
+/// meta document it fetches, so the cloud module makes no meta request of
+/// its own. It is host-internal: the account's public capabilities
+/// (`NanoCapabilitiesV1`, `contracts/nano-account-v1.ts`) do not carry it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CloudConversationsOffer {
+    /// The key is absent (an older server) or `false`.
+    #[default]
+    NotOffered,
+    Offered,
+    /// A value of another type: outside the contract, so the cloud context
+    /// read answers `unsupported-server`. The account itself is unaffected.
+    Malformed,
+}
+
+/// The one key of the meta document the offer reads; every other field is
+/// ignored.
+#[derive(Deserialize)]
+struct OfferWire {
+    #[serde(default)]
+    capabilities: OfferCapabilitiesWire,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct OfferCapabilitiesWire {
+    #[serde(default)]
+    cloud_conversations: bool,
+}
+
+impl CloudConversationsOffer {
+    /// The offer of a meta document as it was read.
+    pub(crate) fn of(meta: &[u8]) -> Self {
+        match serde_json::from_slice::<OfferWire>(meta) {
+            Ok(wire) if wire.capabilities.cloud_conversations => Self::Offered,
+            Ok(_) => Self::NotOffered,
+            Err(_) => Self::Malformed,
+        }
+    }
 }
 
 /// Fetches and validates both discovery documents.
@@ -39,17 +85,16 @@ pub async fn discover(
     http: &reqwest::Client,
     config: &NanoConfig,
 ) -> Result<ServerDescription, NanoError> {
-    let meta_request = fetch::<NanoDesktopMetaV1>(http, config.api_url(&["meta"]));
+    let meta_request = fetch_body(http, config.api_url(&["meta"]));
     let metadata_request = fetch::<NanoAuthServerMetadataV1>(http, config.metadata_url());
     let (meta, metadata) = tokio::join!(meta_request, metadata_request);
-    validate(config, metadata?, meta?)
+    let metadata = metadata?;
+    describe(config, metadata, &meta?)
 }
 
-async fn fetch<T: serde::de::DeserializeOwned>(
-    http: &reqwest::Client,
-    url: Url,
-) -> Result<T, NanoError> {
-    let response = http
+/// The body of a public discovery document within `MAX_API_BODY`.
+async fn fetch_body(http: &reqwest::Client, url: Url) -> Result<Vec<u8>, NanoError> {
+    let mut response = http
         .get(url)
         .header(reqwest::header::ACCEPT, "application/json")
         .timeout(API_TIMEOUT)
@@ -59,10 +104,41 @@ async fn fetch<T: serde::de::DeserializeOwned>(
     if response.status() == reqwest::StatusCode::NOT_FOUND {
         return Err(NanoError::UnsupportedServer);
     }
-    json_answer(response).await
+    if !response.status().is_success() {
+        return Err(ServerFailure::read(response).await.account_error());
+    }
+    read_capped(&mut response, MAX_API_BODY).await
 }
 
-/// Validates fetched documents against the configuration.
+async fn fetch<T: serde::de::DeserializeOwned>(
+    http: &reqwest::Client,
+    url: Url,
+) -> Result<T, NanoError> {
+    let body = fetch_body(http, url).await?;
+    serde_json::from_slice(&body).map_err(|_| NanoError::UnsupportedServer)
+}
+
+/// [`validate`] of the meta document as it was read, with its cloud offer.
+///
+/// # Errors
+/// As [`validate`]; a meta document that is not `NanoDesktopMetaV1` is
+/// [`NanoError::UnsupportedServer`].
+pub(crate) fn describe(
+    config: &NanoConfig,
+    metadata: NanoAuthServerMetadataV1,
+    meta: &[u8],
+) -> Result<ServerDescription, NanoError> {
+    let parsed: NanoDesktopMetaV1 =
+        serde_json::from_slice(meta).map_err(|_| NanoError::UnsupportedServer)?;
+    Ok(ServerDescription {
+        cloud_conversations: CloudConversationsOffer::of(meta),
+        ..validate(config, metadata, parsed)?
+    })
+}
+
+/// Validates fetched documents against the configuration. The description
+/// offers no cloud conversations; [`discover`] adds the offer of the meta
+/// document it read.
 ///
 /// # Errors
 /// As [`discover`], without [`NanoError::Offline`].
@@ -110,6 +186,7 @@ pub fn validate(
         revocation_endpoint,
         meta,
         links,
+        cloud_conversations: CloudConversationsOffer::NotOffered,
     })
 }
 
@@ -182,6 +259,40 @@ mod tests {
             "https://nanoagents.ru/connect/token"
         );
         assert_eq!(server.links.cloud.as_str(), "https://hermes.nanoagents.ru/");
+    }
+
+    #[test]
+    fn the_cloud_offer_comes_from_the_same_meta_document() {
+        let (metadata, mut meta) = documents();
+        let bytes = |meta: &serde_json::Value| serde_json::to_vec(meta).expect("bytes");
+        let mut raw = serde_json::to_value(&meta).expect("meta");
+        let described = |raw: &serde_json::Value| {
+            describe(&production(), metadata.clone(), &bytes(raw))
+                .map(|server| server.cloud_conversations)
+        };
+        assert_eq!(described(&raw), Ok(CloudConversationsOffer::NotOffered));
+        raw["capabilities"]["cloudConversations"] = serde_json::Value::Bool(true);
+        assert_eq!(described(&raw), Ok(CloudConversationsOffer::Offered));
+        raw["capabilities"]["cloudConversations"] = serde_json::Value::Bool(false);
+        assert_eq!(described(&raw), Ok(CloudConversationsOffer::NotOffered));
+        // A value outside the contract is the cloud module's refusal, not the account's.
+        raw["capabilities"]["cloudConversations"] = serde_json::Value::from("yes");
+        assert_eq!(described(&raw), Ok(CloudConversationsOffer::Malformed));
+        // Everything else is validated as before, and the public capabilities are unchanged.
+        let server = describe(&production(), metadata.clone(), &bytes(&raw)).expect("valid");
+        assert_eq!(server.meta, meta);
+        meta.api_version = 2;
+        let raw = serde_json::to_value(&meta).expect("meta");
+        assert_eq!(described(&raw), Err(NanoError::UnsupportedServer));
+        assert_eq!(
+            describe(&production(), metadata, b"{}"),
+            Err(NanoError::UnsupportedServer)
+        );
+        assert_eq!(
+            validate(&production(), documents().0, documents().1)
+                .map(|server| server.cloud_conversations),
+            Ok(CloudConversationsOffer::NotOffered)
+        );
     }
 
     #[test]

@@ -220,7 +220,7 @@ async fn dispatch(app: &AppHandle, request: Request) -> Reply {
             }))
         }
         Request::Logout => {
-            super::commands::nano_account_sign_out_v1(app.clone(), nano)
+            super::commands::nano_account_sign_out_v1(nano)
                 .await
                 .map_err(|error| error.to_string())?;
             Ok("Signed out of Nano.".to_owned())

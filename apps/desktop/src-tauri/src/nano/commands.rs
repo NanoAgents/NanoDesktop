@@ -8,6 +8,7 @@
 //! Requests reject unknown fields. The WebView never supplies a URL: links
 //! are an enum resolved by the host.
 
+use std::path::Path;
 use std::sync::Arc;
 
 use base64::Engine as _;
@@ -19,7 +20,7 @@ use piui_nano::{AccountGeneration, NanoAccount, NanoError};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Runtime, State, Url};
 
-use super::cloud_window::{self, CloudPolicy};
+use super::cloud_window::{self, AccountCustody, CloudEnding, CloudPolicy, CloudWindowInstance};
 use super::{NanoHost, browser};
 
 /// Audio the host sends to the dictation endpoint, whatever the plan says.
@@ -121,6 +122,53 @@ impl NanoHost {
         }
     }
 
+    /// The cloud window's custody step of an account change (ADR-084): what
+    /// it closed and which folders to remove
+    /// ([`cloud_window::CloudWindowCustody::end`]). Only an ended custody's
+    /// window and folder are ended.
+    pub(crate) fn end_cloud_custody(&self) -> CloudEnding {
+        self.cloud_window.end(self)
+    }
+
+    /// The host's part of `nano_cloud_open_v1`. `build` creates the window:
+    /// the Tauri builder in the command, a recorded fake in the tests.
+    ///
+    /// The steps are the gate, then the fast path that focuses the current
+    /// custody's open window, then the server call
+    /// ([`Self::cloud_target`]), then the custody's open
+    /// ([`cloud_window::CloudWindowCustody::open`]). It answers the outcome
+    /// and what it ended on the way, for the caller to remove.
+    pub(crate) async fn open_cloud(
+        &self,
+        build: impl FnOnce(Url, CloudPolicy, &Path) -> Result<Box<dyn CloudWindowInstance>, NanoError>
+        + Send,
+    ) -> (Result<(), NanoError>, CloudEnding) {
+        let generation = match self.cloud_account() {
+            Ok((_, generation)) => generation,
+            Err(error) => return (Err(error), CloudEnding::default()),
+        };
+        let (focused, mut ending) = self.cloud_window.focus(self, generation);
+        if focused {
+            return (Ok(()), ending);
+        }
+        let scope = self.scope();
+        let (url, policy, admitted) = match self.cloud_target().await {
+            Ok(target) => target,
+            Err(error) => return (Err(error), ending),
+        };
+        if admitted != generation || scope != self.scope() {
+            return (Err(NanoError::SignInRequired), ending);
+        }
+        let (opened, opening) = self.cloud_window.open(self, generation, |profile| {
+            if self.scope() != scope {
+                return Err(NanoError::SignInRequired);
+            }
+            build(url, policy, profile)
+        });
+        ending.absorb(opening);
+        (opened, ending)
+    }
+
     /// Starts the browser sign-in; answers `signing-in` at once.
     pub(crate) async fn sign_in(&self) -> Result<NanoAccountStatusV1, NanoError> {
         let account = self.live_account()?;
@@ -136,8 +184,6 @@ impl NanoHost {
         Ok(self.live_account()?.cancel_sign_in())
     }
 
-    /// Signs out. Allowed in safe mode, where it forgets the credential
-    /// without a network call. Every relay session is cut at once.
     pub(crate) async fn sign_out(&self) -> Result<NanoAccountStatusV1, NanoError> {
         let result = self.account()?.sign_out(!self.safe_mode).await;
         if let Some(relay) = self.relay.get() {
@@ -252,6 +298,26 @@ impl NanoHost {
     }
 }
 
+/// The account as the cloud window's custody reads it, under the custody's
+/// lock. The custody lock is taken first; the account's state lock only
+/// briefly inside it, never the other way round.
+impl AccountCustody for NanoHost {
+    fn scope(&self) -> Option<(u64, u64)> {
+        self.window_epoch()
+    }
+
+    fn current(&self) -> Option<(AccountGeneration, NanoAccountStateV1)> {
+        self.account().ok().map(|account| {
+            let (generation, status) = account.status_with_generation();
+            (generation, status.state)
+        })
+    }
+
+    fn may_open(&self, generation: AccountGeneration) -> Result<(), NanoError> {
+        self.cloud_still_allowed(generation)
+    }
+}
+
 #[tauri::command]
 pub fn nano_account_status_v1(host: State<'_, Arc<NanoHost>>) -> NanoAccountStatusV1 {
     host.status()
@@ -272,15 +338,14 @@ pub fn nano_account_cancel_sign_in_v1(
 }
 
 #[tauri::command]
-pub async fn nano_account_sign_out_v1<R: Runtime>(
-    app: AppHandle<R>,
+pub async fn nano_account_sign_out_v1(
     host: State<'_, Arc<NanoHost>>,
 ) -> Result<NanoAccountStatusV1, NanoCommandError> {
-    let result = host.sign_out().await;
-    // The cloud window's browsing data goes with the account, whatever the
-    // credential store said.
-    cloud_window::clear(&app, &host.cloud_profile_dir);
-    Ok(result?)
+    let ended = host.sign_out().await;
+    // The cloud window and profile folder of every ended custody go, whatever
+    // the credential store said; a newer sign-in's stay (ADR-084).
+    host.cloud_window.finish(host.end_cloud_custody());
+    Ok(ended?)
 }
 
 #[tauri::command]
@@ -306,26 +371,21 @@ pub async fn nano_account_open_link_v1(
     Ok(host.open_link(request).await?)
 }
 
-/// Opens or focuses the Nano Cloud window: only for a signed-in account whose
-/// plan includes the cloud, checked before focusing, after the server call
-/// and once more after the window exists (a sign-out racing the open closes
-/// it again and forgets its data).
+/// Opens or focuses the Nano Cloud window. It does so only for a signed-in
+/// account whose plan includes the cloud: checked before focusing, after the
+/// server call and once more with the window's custody after it was built (a
+/// sign-out racing the open closes the window again). It focuses only the
+/// window of the current custody (ADR-084, [`NanoHost::open_cloud`]).
 #[tauri::command]
 pub async fn nano_cloud_open_v1<R: Runtime>(
     app: AppHandle<R>,
     host: State<'_, Arc<NanoHost>>,
 ) -> Result<(), NanoCommandError> {
-    host.cloud_account()?;
-    if cloud_window::focus_existing(&app) {
-        return Ok(());
-    }
-    let (url, policy, generation) = host.cloud_target().await?;
-    cloud_window::open_or_focus(&app, url, host.cloud_profile_dir.clone(), policy)?;
-    if let Err(error) = host.cloud_still_allowed(generation) {
-        cloud_window::clear(&app, &host.cloud_profile_dir);
-        return Err(error.into());
-    }
-    Ok(())
+    let (opened, ending) = host
+        .open_cloud(|url, policy, profile| cloud_window::build(&app, url, profile, policy))
+        .await;
+    host.cloud_window.finish(ending);
+    Ok(opened?)
 }
 
 #[tauri::command]
@@ -532,6 +592,32 @@ mod tests {
         // No server was contacted and nothing was started.
         assert!(host.relay.get().is_none());
         let _ = std::fs::remove_dir_all(directory);
+    }
+
+    #[tokio::test]
+    async fn the_open_refuses_safe_mode_and_a_signed_out_account_before_any_folder() {
+        for (purpose, safe_mode, refusal) in [
+            ("open-safe", true, NanoError::SafeMode),
+            ("open-signed-out", false, NanoError::SignInRequired),
+        ] {
+            let (host, directory) = fresh(purpose, safe_mode);
+            let (opened, ending) = host
+                .open_cloud(|_, _, _| panic!("{purpose}: nothing is built"))
+                .await;
+            assert_eq!(opened, Err(refusal), "{purpose}");
+            assert_eq!(ending, CloudEnding::default(), "{purpose}");
+            assert!(
+                !host.cloud_window.root().exists(),
+                "{purpose}: no profile folder is created"
+            );
+            assert_eq!(
+                host.end_cloud_custody(),
+                CloudEnding::default(),
+                "{purpose}"
+            );
+            assert!(host.relay.get().is_none(), "{purpose}");
+            let _ = std::fs::remove_dir_all(directory);
+        }
     }
 
     #[test]

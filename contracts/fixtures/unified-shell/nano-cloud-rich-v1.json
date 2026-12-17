@@ -1,0 +1,1667 @@
+{
+  "contract": "contracts/nano-cloud-rich-v1.ts",
+  "server": "NanoAgentProject/Controllers/NanoDesktopCloudRichController.cs",
+  "generatedBy": "make_rich_fixture.py from HermesChatAttachmentPolicy.cs, HermesRuntimeProxyService.Steer.cs and HermesSessionSearchModels.cs",
+  "family": {
+    "id": "conversations",
+    "version": 2
+  },
+  "context": {
+    "families": [
+      {
+        "id": "conversations",
+        "version": 1
+      },
+      {
+        "id": "conversations",
+        "version": 2
+      }
+    ],
+    "withoutRich": [
+      {
+        "id": "conversations",
+        "version": 1
+      }
+    ]
+  },
+  "routes": [
+    "GET /api/desktop/v1/workspaces/{}/cloud/chat/policy",
+    "POST /api/desktop/v1/workspaces/{}/cloud/chat/turns/{}/steer",
+    "POST /api/desktop/v1/workspaces/{}/cloud/sessions/search",
+    "DELETE /api/desktop/v1/workspaces/{}/cloud/sessions/{}",
+    "POST /api/desktop/v1/workspaces/{}/cloud/sessions/{}/branch",
+    "GET /api/desktop/v1/workspaces/{}/cloud/sub-sessions",
+    "POST /api/desktop/v1/workspaces/{}/cloud/sub-sessions/{}/accept",
+    "POST /api/desktop/v1/workspaces/{}/cloud/sub-sessions/{}/dismiss",
+    "POST /api/desktop/v1/workspaces/{}/cloud/sub-sessions/{}/stop",
+    "POST /api/desktop/v1/workspaces/{}/cloud/chat/uploads/sessions",
+    "GET /api/desktop/v1/workspaces/{}/cloud/chat/uploads/sessions/{}",
+    "PUT /api/desktop/v1/workspaces/{}/cloud/chat/uploads/sessions/{}",
+    "DELETE /api/desktop/v1/workspaces/{}/cloud/chat/uploads/sessions/{}",
+    "POST /api/desktop/v1/workspaces/{}/cloud/chat/uploads",
+    "POST /api/desktop/v1/workspaces/{}/cloud/chat/with-attachments",
+    "GET /api/desktop/v1/workspaces/{}/cloud/files/{}"
+  ],
+  "policy": {
+    "wire": {
+      "attachments": {
+        "maxCount": 10,
+        "maxFileBytes": 314572800,
+        "maxTotalBytes": 314572800,
+        "maxInlineBytes": 104857600,
+        "uploadChunkBytes": 4194304,
+        "maxUploadChunkBytes": 16777216,
+        "imageExtensions": [
+          ".png",
+          ".jpg",
+          ".jpeg",
+          ".webp",
+          ".gif",
+          ".bmp"
+        ],
+        "documents": [
+          {
+            "extension": ".3gp",
+            "mimeType": "video/3gpp"
+          },
+          {
+            "extension": ".aac",
+            "mimeType": "audio/aac"
+          },
+          {
+            "extension": ".aif",
+            "mimeType": "audio/aiff"
+          },
+          {
+            "extension": ".aiff",
+            "mimeType": "audio/aiff"
+          },
+          {
+            "extension": ".amr",
+            "mimeType": "audio/amr"
+          },
+          {
+            "extension": ".avi",
+            "mimeType": "video/x-msvideo"
+          },
+          {
+            "extension": ".bat",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".c",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".cfg",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".conf",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".cpp",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".cs",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".css",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".csv",
+            "mimeType": "text/csv"
+          },
+          {
+            "extension": ".doc",
+            "mimeType": "application/msword"
+          },
+          {
+            "extension": ".docx",
+            "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          },
+          {
+            "extension": ".env",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".flac",
+            "mimeType": "audio/flac"
+          },
+          {
+            "extension": ".flv",
+            "mimeType": "video/x-flv"
+          },
+          {
+            "extension": ".go",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".h",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".hpp",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".htm",
+            "mimeType": "text/html"
+          },
+          {
+            "extension": ".html",
+            "mimeType": "text/html"
+          },
+          {
+            "extension": ".ini",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".ipynb",
+            "mimeType": "application/x-ipynb+json"
+          },
+          {
+            "extension": ".java",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".js",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".json",
+            "mimeType": "application/json"
+          },
+          {
+            "extension": ".jsonl",
+            "mimeType": "application/jsonl"
+          },
+          {
+            "extension": ".jsx",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".kt",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".log",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".m4a",
+            "mimeType": "audio/mp4"
+          },
+          {
+            "extension": ".m4v",
+            "mimeType": "video/x-m4v"
+          },
+          {
+            "extension": ".markdown",
+            "mimeType": "text/markdown"
+          },
+          {
+            "extension": ".md",
+            "mimeType": "text/markdown"
+          },
+          {
+            "extension": ".mjs",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".mka",
+            "mimeType": "audio/x-matroska"
+          },
+          {
+            "extension": ".mkv",
+            "mimeType": "video/x-matroska"
+          },
+          {
+            "extension": ".mov",
+            "mimeType": "video/quicktime"
+          },
+          {
+            "extension": ".mp3",
+            "mimeType": "audio/mpeg"
+          },
+          {
+            "extension": ".mp4",
+            "mimeType": "video/mp4"
+          },
+          {
+            "extension": ".mpeg",
+            "mimeType": "video/mpeg"
+          },
+          {
+            "extension": ".mpg",
+            "mimeType": "video/mpeg"
+          },
+          {
+            "extension": ".odp",
+            "mimeType": "application/vnd.oasis.opendocument.presentation"
+          },
+          {
+            "extension": ".ods",
+            "mimeType": "application/vnd.oasis.opendocument.spreadsheet"
+          },
+          {
+            "extension": ".odt",
+            "mimeType": "application/vnd.oasis.opendocument.text"
+          },
+          {
+            "extension": ".oga",
+            "mimeType": "audio/ogg"
+          },
+          {
+            "extension": ".ogg",
+            "mimeType": "audio/ogg"
+          },
+          {
+            "extension": ".ogv",
+            "mimeType": "video/ogg"
+          },
+          {
+            "extension": ".opus",
+            "mimeType": "audio/opus"
+          },
+          {
+            "extension": ".pdf",
+            "mimeType": "application/pdf"
+          },
+          {
+            "extension": ".php",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".ppt",
+            "mimeType": "application/vnd.ms-powerpoint"
+          },
+          {
+            "extension": ".pptx",
+            "mimeType": "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+          },
+          {
+            "extension": ".ps1",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".py",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".rb",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".rs",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".rtf",
+            "mimeType": "application/rtf"
+          },
+          {
+            "extension": ".sh",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".sql",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".srt",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".svg",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".swift",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".tex",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".toml",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".ts",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".tsv",
+            "mimeType": "text/tab-separated-values"
+          },
+          {
+            "extension": ".tsx",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".txt",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".vtt",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".wav",
+            "mimeType": "audio/wav"
+          },
+          {
+            "extension": ".webm",
+            "mimeType": "video/webm"
+          },
+          {
+            "extension": ".wma",
+            "mimeType": "audio/x-ms-wma"
+          },
+          {
+            "extension": ".wmv",
+            "mimeType": "video/x-ms-wmv"
+          },
+          {
+            "extension": ".xls",
+            "mimeType": "application/vnd.ms-excel"
+          },
+          {
+            "extension": ".xlsx",
+            "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          },
+          {
+            "extension": ".xml",
+            "mimeType": "application/xml"
+          },
+          {
+            "extension": ".yaml",
+            "mimeType": "application/yaml"
+          },
+          {
+            "extension": ".yml",
+            "mimeType": "application/yaml"
+          },
+          {
+            "extension": ".zip",
+            "mimeType": "application/zip"
+          }
+        ]
+      },
+      "steer": {
+        "maxTextLength": 2000
+      },
+      "search": {
+        "minQueryLength": 2,
+        "maxQueryLength": 500
+      }
+    },
+    "host": {
+      "attachments": {
+        "maxCount": 10,
+        "maxFileBytes": 314572800,
+        "maxTotalBytes": 314572800,
+        "maxInlineBytes": 104857600,
+        "uploadChunkBytes": 4194304,
+        "maxUploadChunkBytes": 16777216,
+        "imageExtensions": [
+          ".png",
+          ".jpg",
+          ".jpeg",
+          ".webp",
+          ".gif",
+          ".bmp"
+        ],
+        "documents": [
+          {
+            "extension": ".3gp",
+            "mimeType": "video/3gpp"
+          },
+          {
+            "extension": ".aac",
+            "mimeType": "audio/aac"
+          },
+          {
+            "extension": ".aif",
+            "mimeType": "audio/aiff"
+          },
+          {
+            "extension": ".aiff",
+            "mimeType": "audio/aiff"
+          },
+          {
+            "extension": ".amr",
+            "mimeType": "audio/amr"
+          },
+          {
+            "extension": ".avi",
+            "mimeType": "video/x-msvideo"
+          },
+          {
+            "extension": ".bat",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".c",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".cfg",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".conf",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".cpp",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".cs",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".css",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".csv",
+            "mimeType": "text/csv"
+          },
+          {
+            "extension": ".doc",
+            "mimeType": "application/msword"
+          },
+          {
+            "extension": ".docx",
+            "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+          },
+          {
+            "extension": ".env",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".flac",
+            "mimeType": "audio/flac"
+          },
+          {
+            "extension": ".flv",
+            "mimeType": "video/x-flv"
+          },
+          {
+            "extension": ".go",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".h",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".hpp",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".htm",
+            "mimeType": "text/html"
+          },
+          {
+            "extension": ".html",
+            "mimeType": "text/html"
+          },
+          {
+            "extension": ".ini",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".ipynb",
+            "mimeType": "application/x-ipynb+json"
+          },
+          {
+            "extension": ".java",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".js",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".json",
+            "mimeType": "application/json"
+          },
+          {
+            "extension": ".jsonl",
+            "mimeType": "application/jsonl"
+          },
+          {
+            "extension": ".jsx",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".kt",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".log",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".m4a",
+            "mimeType": "audio/mp4"
+          },
+          {
+            "extension": ".m4v",
+            "mimeType": "video/x-m4v"
+          },
+          {
+            "extension": ".markdown",
+            "mimeType": "text/markdown"
+          },
+          {
+            "extension": ".md",
+            "mimeType": "text/markdown"
+          },
+          {
+            "extension": ".mjs",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".mka",
+            "mimeType": "audio/x-matroska"
+          },
+          {
+            "extension": ".mkv",
+            "mimeType": "video/x-matroska"
+          },
+          {
+            "extension": ".mov",
+            "mimeType": "video/quicktime"
+          },
+          {
+            "extension": ".mp3",
+            "mimeType": "audio/mpeg"
+          },
+          {
+            "extension": ".mp4",
+            "mimeType": "video/mp4"
+          },
+          {
+            "extension": ".mpeg",
+            "mimeType": "video/mpeg"
+          },
+          {
+            "extension": ".mpg",
+            "mimeType": "video/mpeg"
+          },
+          {
+            "extension": ".odp",
+            "mimeType": "application/vnd.oasis.opendocument.presentation"
+          },
+          {
+            "extension": ".ods",
+            "mimeType": "application/vnd.oasis.opendocument.spreadsheet"
+          },
+          {
+            "extension": ".odt",
+            "mimeType": "application/vnd.oasis.opendocument.text"
+          },
+          {
+            "extension": ".oga",
+            "mimeType": "audio/ogg"
+          },
+          {
+            "extension": ".ogg",
+            "mimeType": "audio/ogg"
+          },
+          {
+            "extension": ".ogv",
+            "mimeType": "video/ogg"
+          },
+          {
+            "extension": ".opus",
+            "mimeType": "audio/opus"
+          },
+          {
+            "extension": ".pdf",
+            "mimeType": "application/pdf"
+          },
+          {
+            "extension": ".php",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".ppt",
+            "mimeType": "application/vnd.ms-powerpoint"
+          },
+          {
+            "extension": ".pptx",
+            "mimeType": "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+          },
+          {
+            "extension": ".ps1",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".py",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".rb",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".rs",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".rtf",
+            "mimeType": "application/rtf"
+          },
+          {
+            "extension": ".sh",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".sql",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".srt",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".svg",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".swift",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".tex",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".toml",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".ts",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".tsv",
+            "mimeType": "text/tab-separated-values"
+          },
+          {
+            "extension": ".tsx",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".txt",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".vtt",
+            "mimeType": "text/plain"
+          },
+          {
+            "extension": ".wav",
+            "mimeType": "audio/wav"
+          },
+          {
+            "extension": ".webm",
+            "mimeType": "video/webm"
+          },
+          {
+            "extension": ".wma",
+            "mimeType": "audio/x-ms-wma"
+          },
+          {
+            "extension": ".wmv",
+            "mimeType": "video/x-ms-wmv"
+          },
+          {
+            "extension": ".xls",
+            "mimeType": "application/vnd.ms-excel"
+          },
+          {
+            "extension": ".xlsx",
+            "mimeType": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          },
+          {
+            "extension": ".xml",
+            "mimeType": "application/xml"
+          },
+          {
+            "extension": ".yaml",
+            "mimeType": "application/yaml"
+          },
+          {
+            "extension": ".yml",
+            "mimeType": "application/yaml"
+          },
+          {
+            "extension": ".zip",
+            "mimeType": "application/zip"
+          }
+        ]
+      },
+      "steer": {
+        "maxTextLength": 2000
+      },
+      "search": {
+        "minQueryLength": 2,
+        "maxQueryLength": 500
+      }
+    }
+  },
+  "fence": {
+    "location": "[\"cloud\",\"owner\",\"ws_synthetic01\",\"prf_1\"]",
+    "accountGeneration": 3
+  },
+  "handles": {
+    "valid": [
+      "AAAAAAAAAAAAAAAAAAAAAA",
+      "abcdefghijklmnop_-0123"
+    ],
+    "invalid": [
+      "",
+      "AAAAAAAAAAAAAAAAAAAAA",
+      "AAAAAAAAAAAAAAAAAAAAAAA",
+      "AAAAAAAAAAAAAAAAAAAAA=",
+      "AAAAAAAAAAAAAAAAAAAA/A",
+      "AAAAAAAAAAAAAAAAAAAA A"
+    ]
+  },
+  "steer": {
+    "wire": {
+      "text": "Use the CSV"
+    },
+    "input": "  Use the CSV  ",
+    "answerWire": {
+      "turnId": "0123456789abcdef0123456789abcdef",
+      "sessionId": "sess_synthetic01",
+      "startedAtUtc": "2026-11-15T10:00:00Z",
+      "completedAtUtc": null,
+      "outcome": null,
+      "costCredits": null,
+      "costShared": false,
+      "stopRequested": false
+    },
+    "hostAnswer": {
+      "protocol": 1,
+      "fence": {
+        "location": "[\"cloud\",\"owner\",\"ws_synthetic01\",\"prf_1\"]",
+        "accountGeneration": 3
+      },
+      "outcome": "steered",
+      "turn": {
+        "turnId": "0123456789abcdef0123456789abcdef",
+        "sessionId": "sess_synthetic01",
+        "startedAtUtc": "2026-11-15T10:00:00Z",
+        "completedAtUtc": null,
+        "outcome": null
+      }
+    }
+  },
+  "search": {
+    "wire": {
+      "query": "quarterly report",
+      "sessionIds": null
+    },
+    "input": " quarterly report ",
+    "answerWire": {
+      "hits": [
+        {
+          "sessionId": "sess_synthetic01",
+          "snippet": "the quarterly report is ready",
+          "messageId": null
+        }
+      ],
+      "indexing": true
+    },
+    "hostAnswer": {
+      "protocol": 1,
+      "fence": {
+        "location": "[\"cloud\",\"owner\",\"ws_synthetic01\",\"prf_1\"]",
+        "accountGeneration": 3
+      },
+      "query": "quarterly report",
+      "hits": [
+        {
+          "sessionId": "sess_synthetic01",
+          "snippet": "the quarterly report is ready"
+        }
+      ],
+      "indexing": true
+    }
+  },
+  "branch": {
+    "wire": {
+      "messageId": 41
+    },
+    "answerWire": {
+      "sessionId": "sess_branch01",
+      "parentSessionId": "sess_synthetic01",
+      "title": "Branch of the report",
+      "agentId": 0,
+      "draft": "Here is the table"
+    },
+    "hostAnswer": {
+      "protocol": 1,
+      "fence": {
+        "location": "[\"cloud\",\"owner\",\"ws_synthetic01\",\"prf_1\"]",
+        "accountGeneration": 3
+      },
+      "outcome": "branched",
+      "branch": {
+        "sessionId": "sess_branch01",
+        "parentSessionId": "sess_synthetic01",
+        "title": "Branch of the report",
+        "agentId": 0,
+        "draft": "Here is the table"
+      }
+    }
+  },
+  "linked": {
+    "answerWire": {
+      "items": [
+        {
+          "id": 7,
+          "parentSessionId": "sess_synthetic01",
+          "sessionId": "",
+          "title": "Quarterly report",
+          "state": "proposed",
+          "initiation": "offer",
+          "prompt": "Collect the quarterly numbers",
+          "createdAtUtc": "2026-11-15T10:00:00Z",
+          "finishedAtUtc": null,
+          "isProposal": true,
+          "isLive": false,
+          "isBranch": false
+        },
+        {
+          "id": 5,
+          "parentSessionId": "sess_synthetic01",
+          "sessionId": "sess_child01",
+          "title": "Draft",
+          "state": "idle",
+          "initiation": "branch",
+          "prompt": null,
+          "createdAtUtc": "2026-11-15T10:00:00Z",
+          "finishedAtUtc": "2026-11-15T10:05:00Z",
+          "isProposal": false,
+          "isLive": false,
+          "isBranch": true
+        }
+      ],
+      "activeSessionIds": [
+        "sess_synthetic01"
+      ],
+      "wakePending": false
+    },
+    "hostAnswer": {
+      "protocol": 1,
+      "fence": {
+        "location": "[\"cloud\",\"owner\",\"ws_synthetic01\",\"prf_1\"]",
+        "accountGeneration": 3
+      },
+      "linked": [
+        {
+          "id": 7,
+          "parentSessionId": "sess_synthetic01",
+          "sessionId": "",
+          "title": "Quarterly report",
+          "state": "proposed",
+          "initiation": "offer",
+          "prompt": "Collect the quarterly numbers",
+          "createdAtUtc": "2026-11-15T10:00:00Z",
+          "finishedAtUtc": null
+        },
+        {
+          "id": 5,
+          "parentSessionId": "sess_synthetic01",
+          "sessionId": "sess_child01",
+          "title": "Draft",
+          "state": "idle",
+          "initiation": "branch",
+          "prompt": null,
+          "createdAtUtc": "2026-11-15T10:00:00Z",
+          "finishedAtUtc": "2026-11-15T10:05:00Z"
+        }
+      ],
+      "activeSessionIds": [
+        "sess_synthetic01"
+      ],
+      "wakePending": false
+    },
+    "decideWire": {
+      "id": 7,
+      "parentSessionId": "sess_synthetic01",
+      "sessionId": "",
+      "title": "Quarterly report",
+      "state": "queued",
+      "initiation": "offer",
+      "prompt": "Collect the quarterly numbers",
+      "createdAtUtc": "2026-11-15T10:00:00Z",
+      "finishedAtUtc": null,
+      "isProposal": false,
+      "isLive": true,
+      "isBranch": false
+    },
+    "decideHostAnswer": {
+      "protocol": 1,
+      "fence": {
+        "location": "[\"cloud\",\"owner\",\"ws_synthetic01\",\"prf_1\"]",
+        "accountGeneration": 3
+      },
+      "outcome": "decided",
+      "linked": {
+        "id": 7,
+        "parentSessionId": "sess_synthetic01",
+        "sessionId": "",
+        "title": "Quarterly report",
+        "state": "queued",
+        "initiation": "offer",
+        "prompt": "Collect the quarterly numbers",
+        "createdAtUtc": "2026-11-15T10:00:00Z",
+        "finishedAtUtc": null
+      }
+    }
+  },
+  "history": {
+    "pageWire": {
+      "sessionId": "sess_synthetic01",
+      "offset": 0,
+      "hasOlder": false,
+      "messages": [
+        {
+          "id": 41,
+          "sessionId": "sess_synthetic01",
+          "role": "user",
+          "content": "Here is the table",
+          "reasoning": null,
+          "timestampUtc": "2026-11-15T10:00:00Z",
+          "finishReason": null,
+          "toolName": null,
+          "tokenCount": 0,
+          "toolSteps": [],
+          "attachments": [
+            {
+              "type": "file",
+              "url": null,
+              "mimeType": "text/csv",
+              "source": null,
+              "fileId": null,
+              "name": "table.csv",
+              "caption": null,
+              "documentKey": null,
+              "fileKey": null
+            }
+          ]
+        },
+        {
+          "id": 42,
+          "sessionId": "sess_synthetic01",
+          "role": "assistant",
+          "content": "Done",
+          "reasoning": null,
+          "timestampUtc": "2026-11-15T10:00:00Z",
+          "finishReason": "stop",
+          "toolName": null,
+          "tokenCount": 0,
+          "toolSteps": [],
+          "attachments": [
+            {
+              "type": "file",
+              "url": "/api/hermes/files/dG9rZW4tcmVwb3J0",
+              "mimeType": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+              "source": "Hermes workspace",
+              "fileId": "dG9rZW4tcmVwb3J0",
+              "name": "report.docx",
+              "caption": "Report",
+              "documentKey": "report-key",
+              "fileKey": null
+            },
+            {
+              "type": "image",
+              "url": "https://example.invalid/remote.png",
+              "mimeType": "image/png",
+              "source": null,
+              "fileId": null,
+              "name": "remote.png",
+              "caption": null,
+              "documentKey": null,
+              "fileKey": null
+            },
+            {
+              "type": "file",
+              "url": "/api/hermes/files/dG9rZW4tdXJs?download=1",
+              "mimeType": "application/pdf",
+              "source": "Hermes workspace",
+              "fileId": null,
+              "name": "scan.pdf",
+              "caption": null,
+              "documentKey": null,
+              "fileKey": null
+            },
+            {
+              "type": "file",
+              "url": null,
+              "mimeType": "text/plain",
+              "source": null,
+              "fileId": "../outside",
+              "name": "outside.txt",
+              "caption": null,
+              "documentKey": null,
+              "fileKey": null
+            },
+            {
+              "type": "file",
+              "url": null,
+              "mimeType": null,
+              "source": null,
+              "fileId": null,
+              "name": null,
+              "caption": null,
+              "documentKey": null,
+              "fileKey": null
+            }
+          ]
+        }
+      ]
+    },
+    "files": [
+      {
+        "message": 0,
+        "attachment": 0,
+        "file": false,
+        "document": false,
+        "source": null
+      },
+      {
+        "message": 1,
+        "attachment": 0,
+        "file": true,
+        "document": true,
+        "source": "Hermes workspace"
+      },
+      {
+        "message": 1,
+        "attachment": 1,
+        "file": false,
+        "document": false,
+        "source": null
+      },
+      {
+        "message": 1,
+        "attachment": 2,
+        "file": true,
+        "document": false,
+        "source": "Hermes workspace"
+      },
+      {
+        "message": 1,
+        "attachment": 3,
+        "file": false,
+        "document": false,
+        "source": null
+      },
+      {
+        "message": 1,
+        "attachment": 4,
+        "file": false,
+        "document": false,
+        "source": null
+      }
+    ],
+    "tokens": [
+      "dG9rZW4tcmVwb3J0",
+      "dG9rZW4tdXJs"
+    ]
+  },
+  "upload": {
+    "startWire": {
+      "sessionId": "fedcba9876543210fedcba9876543210",
+      "name": "table.csv",
+      "size": 10,
+      "offset": 0,
+      "chunkBytes": 4194304,
+      "done": false,
+      "uploadId": null,
+      "chunks": 0,
+      "seconds": 0
+    },
+    "doneWire": {
+      "sessionId": "fedcba9876543210fedcba9876543210",
+      "name": "table.csv",
+      "size": 10,
+      "offset": 10,
+      "chunkBytes": 4194304,
+      "done": true,
+      "uploadId": "fedcba9876543210fedcba9876543210/table.csv",
+      "chunks": 1,
+      "seconds": 0.25
+    },
+    "wholeWire": {
+      "uploadId": "fedcba9876543210fedcba9876543210/table.csv",
+      "name": "table.csv",
+      "size": 10
+    },
+    "invalidUploadIds": [
+      "",
+      "x/table.csv",
+      "fedcba9876543210fedcba9876543210/",
+      "fedcba9876543210fedcba9876543210/.",
+      "fedcba9876543210fedcba9876543210/..",
+      "fedcba9876543210fedcba9876543210/a/b",
+      "fedcba9876543210fedcba9876543210/a\\b",
+      "FEDCBA9876543210FEDCBA9876543210/table.csv"
+    ],
+    "validUploadIds": [
+      "fedcba9876543210fedcba9876543210/table.csv",
+      "fedcba9876543210fedcba9876543210/report final.docx"
+    ]
+  },
+  "send": {
+    "fields": [
+      "message",
+      "model",
+      "sessionId",
+      "clientMessageId"
+    ],
+    "uploadFields": [
+      "uploadIds",
+      "uploadSizes"
+    ],
+    "filePart": "files",
+    "order": "uploadIds and uploadSizes in attachment order, then inline files in attachment order; the server key hashes the uploads first, then inline files"
+  },
+  "refusals": [
+    {
+      "operation": "steer",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "steer_not_accepted",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "steer-not-accepted"
+    },
+    {
+      "operation": "steer",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "turn_not_running",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "turn-not-running"
+    },
+    {
+      "operation": "steer",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "turn_not_found",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "turn-not-found"
+    },
+    {
+      "operation": "steer",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "invalid_request",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "invalid"
+    },
+    {
+      "operation": "steer",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "session_not_found",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "not-found"
+    },
+    {
+      "operation": "steer",
+      "status": 502,
+      "body": {
+        "error": {
+          "code": "upstream_unavailable",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "outcome": "unconfirmed"
+    },
+    {
+      "operation": "steer",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "profile_changed",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "stale-fence"
+    },
+    {
+      "operation": "delete",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "session_not_found",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "outcome": "already-gone"
+    },
+    {
+      "operation": "delete",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "turn_busy",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "turn-busy"
+    },
+    {
+      "operation": "delete",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "session_rejected",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "session-rejected"
+    },
+    {
+      "operation": "delete",
+      "status": 502,
+      "body": {
+        "error": {
+          "code": "upstream_unavailable",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "outcome": "unconfirmed"
+    },
+    {
+      "operation": "branch",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "session_rejected",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "session-rejected"
+    },
+    {
+      "operation": "branch",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "session_not_found",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "not-found"
+    },
+    {
+      "operation": "branch",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "invalid_request",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "invalid"
+    },
+    {
+      "operation": "branch",
+      "status": 402,
+      "body": {
+        "error": {
+          "code": "credits_exhausted",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "credits-exhausted"
+    },
+    {
+      "operation": "branch",
+      "status": 502,
+      "body": {
+        "error": {
+          "code": "upstream_unavailable",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "outcome": "unconfirmed"
+    },
+    {
+      "operation": "branch",
+      "status": 500,
+      "body": "<html>proxy</html>",
+      "outcome": "unconfirmed"
+    },
+    {
+      "operation": "decideLinked",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "proposal_closed",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "proposal-closed"
+    },
+    {
+      "operation": "decideLinked",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "linked_limit",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "linked-limit"
+    },
+    {
+      "operation": "decideLinked",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "linked_disabled",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "linked-disabled"
+    },
+    {
+      "operation": "decideLinked",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "linked_not_found",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "linked-not-found"
+    },
+    {
+      "operation": "decideLinked",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "linked_rejected",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "linked-rejected"
+    },
+    {
+      "operation": "decideLinked",
+      "status": 502,
+      "body": {
+        "error": {
+          "code": "upstream_unavailable",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "outcome": "unconfirmed"
+    },
+    {
+      "operation": "search",
+      "status": 502,
+      "body": {
+        "error": {
+          "code": "upstream_unavailable",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "upstream-unavailable"
+    },
+    {
+      "operation": "search",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "invalid_request",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "invalid"
+    },
+    {
+      "operation": "upload",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "attachment_format",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "attachment-format"
+    },
+    {
+      "operation": "upload",
+      "status": 413,
+      "body": {
+        "error": {
+          "code": "attachment_too_large",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "attachment-too-large"
+    },
+    {
+      "operation": "upload",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "upload_gone",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "upload-gone"
+    },
+    {
+      "operation": "upload",
+      "status": 422,
+      "body": {
+        "error": {
+          "code": "storage_quota",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "storage-quota"
+    },
+    {
+      "operation": "upload",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "upload_offset",
+          "message": "Synthetic.",
+          "retryable": false
+        },
+        "offset": 4194304
+      },
+      "offset": 4194304,
+      "busy": false
+    },
+    {
+      "operation": "upload",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "upload_busy",
+          "message": "Synthetic.",
+          "retryable": false
+        },
+        "offset": 8388608
+      },
+      "offset": 8388608,
+      "busy": true
+    },
+    {
+      "operation": "upload",
+      "status": 503,
+      "body": {
+        "error": {
+          "code": "runtime_outdated",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "fallback": "whole"
+    },
+    {
+      "operation": "upload",
+      "status": 502,
+      "body": {
+        "error": {
+          "code": "upstream_unavailable",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "outcome": "paused"
+    },
+    {
+      "operation": "send",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "attachment_count",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "attachment-count"
+    },
+    {
+      "operation": "send",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "upload_not_found",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "upload-not-found"
+    },
+    {
+      "operation": "send",
+      "status": 400,
+      "body": {
+        "error": {
+          "code": "attachment_format",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "attachment-format"
+    },
+    {
+      "operation": "send",
+      "status": 413,
+      "body": {
+        "error": {
+          "code": "attachment_too_large",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "attachment-too-large"
+    },
+    {
+      "operation": "send",
+      "status": 409,
+      "body": {
+        "error": {
+          "code": "turn_busy",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "outcome": "busy"
+    },
+    {
+      "operation": "send",
+      "status": 502,
+      "body": {
+        "error": {
+          "code": "upstream_unavailable",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "outcome": "interrupted"
+    },
+    {
+      "operation": "file",
+      "status": 404,
+      "body": {
+        "error": {
+          "code": "file_not_found",
+          "message": "Synthetic.",
+          "retryable": false
+        }
+      },
+      "code": "file-not-found"
+    }
+  ]
+}

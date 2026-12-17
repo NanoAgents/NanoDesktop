@@ -1,0 +1,223 @@
+use super::business::{NanoCloudCaseRequestV1, NanoCloudTargetKindV1, NanoCloudTargetRequestV1};
+use super::*;
+use NanoCloudErrorCodeV1 as Code;
+
+const ID: &str = "12345678-1234-4abc-8877-123456789abc";
+
+fn business(server: &FakeNano) {
+    server.state().cloud.as_mut().expect("cloud").context["families"] =
+        json!([{"id":"conversations","version":1},{"id":"business","version":1}]);
+}
+
+fn card() -> Value {
+    json!({"id":ID,"title":"Synthetic","version":1,"revision":2,"state":"running",
+        "updatedAtUtc":"2026-12-16T10:00:00Z","canDecide":true,"independent":false,
+        "note":"must remain private"})
+}
+
+fn case(fence: &NanoCloudHostFenceV1) -> NanoCloudCaseRequestV1 {
+    NanoCloudCaseRequestV1 {
+        fence: fence.clone(),
+        id: ID.to_owned(),
+    }
+}
+
+fn target(fence: &NanoCloudHostFenceV1, id: &str) -> NanoCloudTargetRequestV1 {
+    NanoCloudTargetRequestV1 {
+        fence: fence.clone(),
+        kind: NanoCloudTargetKindV1::Business,
+        id: id.to_owned(),
+    }
+}
+
+#[tokio::test]
+async fn employee_cases_are_opt_in_projected_and_fenced() {
+    let (server, _account, cloud) = cloud_server().await;
+    let fence = open_location(&cloud).await;
+    let before = cloud_calls(&server).len();
+    assert_eq!(
+        cloud
+            .cases(fenced(&fence))
+            .await
+            .err()
+            .expect("hidden")
+            .code,
+        Code::FeatureUnavailable
+    );
+    assert_eq!(cloud_calls(&server).len(), before);
+    business(&server);
+    let fence = open_location(&cloud).await;
+    answer(&server, "cases", 200, json!({"cases":[card()]}));
+    let list = to_value(cloud.cases(fenced(&fence)).await.expect("list"));
+    assert_eq!(list["cases"][0]["id"], ID);
+    assert!(list["cases"][0].get("note").is_none());
+    answer(
+        &server,
+        "case",
+        200,
+        json!({"card":card(),"history":[],"files":[],
+        "summary":{"billed":250.25,"verifiedBilled":75,"expected":80,"difference":-5,"unresolved":0,"currency":"RUB"}}),
+    );
+    let detail = to_value(cloud.case_detail(case(&fence)).await.expect("detail"));
+    assert_eq!(detail["detail"]["summary"]["billed"], "250.25");
+    assert_eq!(detail["detail"]["summary"]["difference"], "-5");
+    for (status, code, expected) in [
+        (404, "case_not_found", Code::NotFound),
+        (409, "case_conflict", Code::Invalid),
+    ] {
+        answer(&server, "case", status, json!({"error":{"code":code}}));
+        assert_eq!(
+            cloud
+                .case_detail(case(&fence))
+                .await
+                .err()
+                .expect("revoked case")
+                .code,
+            expected
+        );
+        assert!(cloud.cases(fenced(&fence)).await.is_ok());
+    }
+    answer(
+        &server,
+        "case",
+        404,
+        json!({"error":{"code":"workspace_not_found"}}),
+    );
+    assert_eq!(
+        cloud
+            .case_detail(case(&fence))
+            .await
+            .err()
+            .expect("revoked workspace")
+            .code,
+        Code::WorkspaceNotFound
+    );
+    assert_eq!(
+        cloud
+            .conversations(fenced(&fence))
+            .await
+            .expect_err("stale")
+            .code,
+        Code::StaleFence
+    );
+}
+
+#[tokio::test]
+async fn sso_link_is_one_confirmed_destination_on_the_device_origin() {
+    let (server, _account, cloud) = cloud_server().await;
+    business(&server);
+    let fence = open_location(&cloud).await;
+    let before = cloud_calls(&server).len();
+    assert!(
+        cloud
+            .target_ticket(target(&fence, "../../other"))
+            .await
+            .is_err()
+    );
+    assert_eq!(cloud_calls(&server).len(), before);
+    let url = format!("{}/api/hermes/sso/desktop?code=synthetic", server.origin);
+    let expected = format!("business/{ID}");
+    let owner = cloud.admit(&fence).expect("active owner");
+    let workspace = &owner.custody.workspace;
+    let profile = &owner.profile;
+    for response in [
+        json!({"url":url,"expiresAt":"later"}),
+        json!({"url":url,"expiresAt":"later","target":expected}),
+        json!({"url":url,"expiresAt":"later","target":expected,"workspaceId":"ws_other","profileId":profile}),
+        json!({"url":url,"expiresAt":"later","target":expected,"workspaceId":workspace,"profileId":"prf_999"}),
+        json!({"url":url,"expiresAt":"later","target":"business/another","workspaceId":workspace,"profileId":profile}),
+        json!({"url":format!("{url}&next=/evil"),"expiresAt":"later","target":expected,"workspaceId":workspace,"profileId":profile}),
+        json!({"url":"https://invalid.example/api/hermes/sso/desktop?code=test","expiresAt":"later","target":expected,"workspaceId":workspace,"profileId":profile}),
+    ] {
+        answer(&server, "launch", 200, response);
+        assert!(cloud.target_ticket(target(&fence, ID)).await.is_err());
+    }
+    answer(
+        &server,
+        "launch",
+        200,
+        json!({"url":url,"expiresAt":"later","target":expected,"workspaceId":workspace,"profileId":profile}),
+    );
+    let ticket = cloud
+        .target_ticket(target(&fence, ID))
+        .await
+        .expect("ticket");
+    assert_eq!(
+        cloud_calls(&server).last().expect("request").target,
+        expected
+    );
+    assert!(ticket.current());
+    let transfer = "ctr_AAECAwQFBgcICQoLDA0ODw";
+    answer(
+        &server,
+        "launch",
+        200,
+        json!({"url":url,"expiresAt":"later","target":format!("context/{transfer}"),"workspaceId":workspace,"profileId":profile}),
+    );
+    let transfer_ticket = cloud
+        .target_ticket(NanoCloudTargetRequestV1 {
+            fence: fence.clone(),
+            kind: NanoCloudTargetKindV1::Context,
+            id: transfer.to_owned(),
+        })
+        .await
+        .expect("transfer ticket");
+    assert!(transfer_ticket.current());
+    server.state().cloud.as_mut().expect("cloud").context["profileId"] = json!("prf_987");
+    assert_eq!(
+        cloud
+            .target_ticket(target(&fence, ID))
+            .await
+            .err()
+            .expect("profile changed")
+            .code,
+        Code::StaleFence
+    );
+    assert!(ticket.url().is_none());
+    assert!(transfer_ticket.url().is_none());
+}
+
+#[tokio::test]
+async fn old_context_cannot_reopen_a_revoked_workspace() {
+    let (server, _account, cloud) = cloud_server().await;
+    business(&server);
+    let fence = open_location(&cloud).await;
+    let held = custody::hold(&server, "context");
+    let pending = {
+        let cloud = cloud.clone();
+        tokio::spawn(async move { cloud.context_v2().await })
+    };
+    held.arrived.notified().await;
+    answer(
+        &server,
+        "cases",
+        404,
+        json!({"error":{"code":"workspace_not_found"}}),
+    );
+    assert!(cloud.cases(fenced(&fence)).await.is_err());
+    held.release.notify_one();
+    assert_eq!(
+        pending
+            .await
+            .expect("task")
+            .expect_err("stale context")
+            .code,
+        Code::StaleFence
+    );
+    assert_eq!(
+        cloud
+            .conversations(fenced(&fence))
+            .await
+            .expect_err("stale")
+            .code,
+        Code::StaleFence
+    );
+}
+
+#[test]
+fn native_report_does_not_round_a_currency_value() {
+    let summary: business::NanoCloudCaseSummaryV1 = serde_json::from_str(
+        r#"{"billed":9007199254740991.01,"verifiedBilled":1.00,"expected":0,"difference":-0.01,"unresolved":1,"currency":"RUB"}"#).expect("report");
+    assert_eq!(summary.billed, "9007199254740991.01");
+    assert_eq!(summary.verified_billed, "1.00");
+}
