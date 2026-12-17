@@ -6,6 +6,7 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig, normalizePath, type Plugin } from 'vite';
 import { NANO_REMOTE_COMMANDS, NANO_REMOTE_CHANNELS, NANO_REMOTE_SHELL_CONTRACTS, NANO_REMOTE_SUBPROTOCOL } from '../../contracts/nano-remote-v1';
 import { WORK_STOP_COMMAND } from '../../contracts/work-stop-v1';
+import { FRAME_NAVIGATION_VERSION } from '../../contracts/nano-remote-navigation-v2';
 
 const packageRoot = dirname(fileURLToPath(import.meta.url));
 const repository = resolve(packageRoot, '../..');
@@ -80,6 +81,7 @@ function remoteBoundary(): Plugin {
           manifestVersion: 1,
           package: '@piui/nano-ui',
           contractVersion: 1,
+          navigationVersion: FRAME_NAVIGATION_VERSION,
           transport: NANO_REMOTE_SUBPROTOCOL,
           shell: NANO_REMOTE_SHELL_CONTRACTS,
           // Maximum protocol surface only. The connected host grants an actual subset.

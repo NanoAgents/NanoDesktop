@@ -19,7 +19,7 @@
   import Workflow from '@lucide/svelte/icons/workflow';
   import Sparkles from '@lucide/svelte/icons/sparkles';
   import { remoteHarnessSupported } from './remotePolicy';
-  import { remoteMode, hostSupports } from '../nano/remoteMode';
+  import { remoteMode, pipelineAccess } from '../nano/remoteMode';
   import { t } from '../../features/locale/language';
   import { nanoAccount } from '../nano/nanoAccount.svelte';
   import { Badge, Button, Dialog, Menu, Picker, Spinner, matchesShortcut, toasts, type PickerItem } from '../../lib/ui';
@@ -415,7 +415,7 @@
       {#snippet leading()}<Save />{/snippet}
       {$t('Save')}
     </Button>{/if}
-    {#if !remoteMode || (hostSupports('orchestration_start_run_v6') && editor.remoteRunnable)}
+    {#if !remoteMode || (pipelineAccess().start && editor.remoteRunnable && (!dirty || pipelineAccess().edit))}
     <Button size="sm" variant="primary" onclick={() => void run()} disabled={editor.safeMode || editor.busy || editor.graph.nodes.length === 0} loading={editor.operation === 'run'}>
       {#snippet leading()}<Play />{/snippet}
       {$t('Run')}
@@ -423,6 +423,7 @@
     {:else if editor.graph.nodes.length}
       <span class="remote-note">{$t('Start this pipeline on the computer.')}</span>
     {/if}
+    {#if !remoteMode || pipelineAccess().edit}
     <Menu
       align="end"
       items={[
@@ -437,6 +438,7 @@
         <button type="button" class="icon-trigger" aria-label={$t('More pipeline actions')} {...props}><Ellipsis size={16} /></button>
       {/snippet}
     </Menu>
+    {/if}
     <input bind:this={filePicker} type="file" accept=".json,application/json" hidden onchange={(event) => void importPicked(event)} />
   </header>
 

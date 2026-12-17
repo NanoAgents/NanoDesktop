@@ -1,9 +1,10 @@
 /**
- * What the Nano Web host page tells the bundle (only a device id and display
- * preferences, in the URL fragment so they never reach a server log) and how
+ * What the Nano Web host page tells the bundle (device id, display preferences
+ * and a navigation nonce in the fragment so they never reach a server log) and how
  * the page retries after a connection ends.
  */
 import { nanoRemoteViewerSocketPath } from '../../../../contracts/nano-remote-v1';
+import { FRAME_NAVIGATION_NONCE } from '../../../../contracts/nano-remote-navigation-v2';
 import type { ClosedReason } from './connection';
 
 export type GateLanguage = 'en' | 'ru';
@@ -13,6 +14,8 @@ export interface Launch {
   readonly device: string;
   readonly language: GateLanguage;
   readonly theme: GateTheme;
+  /** Present only for an embedding page that negotiated navigation v2. Not a remote grant. */
+  readonly frameNonce?: string;
 }
 
 const DEVICE = /^dev_[A-Za-z0-9_-]{1,36}$/;
@@ -21,12 +24,16 @@ const DEVICE = /^dev_[A-Za-z0-9_-]{1,36}$/;
 export function parseLaunch(hash: string): Launch | undefined {
   const params = new URLSearchParams(hash.startsWith('#') ? hash.slice(1) : hash);
   const device = params.get('device') ?? '';
-  if (!DEVICE.test(device)) return undefined;
+  if (!DEVICE.test(device) || params.getAll('device').length !== 1) return undefined;
+  const nonces = params.getAll('frameNonce');
+  const frameNonce = nonces[0];
+  if (nonces.length > 1 || (frameNonce !== undefined && !FRAME_NAVIGATION_NONCE.test(frameNonce))) return undefined;
   const theme = params.get('theme');
   return {
     device,
     language: params.get('lang') === 'en' ? 'en' : 'ru',
     theme: theme === 'light' || theme === 'dark' ? theme : 'system',
+    ...(frameNonce === undefined ? {} : { frameNonce }),
   };
 }
 

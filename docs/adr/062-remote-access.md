@@ -71,6 +71,26 @@ Nano server and has exactly one listener, the loopback relay (ADR-048).
    session board tool and cannot fire run-finished automations even if a rule
    is enabled later. The host forwards the negotiated event channels.
 
+## Negotiated controls and frame navigation
+
+The host advertises commands after pairing. The connection details show
+pipeline reads, starts and edits separately. The editor requires its complete
+read set, then checks start and save independently. A supported saved graph
+can run unchanged on a host that offers start without edit. Each action still
+requires host validation of project trust and the graph itself. Board and
+schedule reads do not imply write access.
+
+The viewer manifest advertises `navigationVersion: 2` independently of the
+socket protocol. The parent generates a fresh UUID v4 `frameNonce` for each
+opening and passes it only in the URL fragment. Double Escape sends only
+`FocusBarV2` from `contracts/nano-remote-navigation-v2.ts` to the same origin.
+The parent checks the current connected overlay, window, address, origin,
+message shape and nonce. This message can only move focus. Legacy pages
+without the nonce still receive v1. New pages allow v1 only on legacy frames.
+An invalid or duplicate launch identity disables the chord and the viewer,
+leaving the parent bar accessible by Tab without falling back to v1.
+Neither message conveys trust, a control action or a destination URL.
+
 ## Alternatives rejected
 
 - Trusting the signed-in account alone (no per-browser key or approval).

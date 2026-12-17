@@ -289,6 +289,48 @@ test('a native script graph remains inspectable with its start and editing contr
   await expect(page.getByRole('button', { name: 'Run', exact: true })).toHaveCount(0);
 });
 
+for (const access of ['view', 'start', 'edit'] as const) {
+  test(`a phone keeps pipeline access separate for ${access} permission`, async ({ page }) => {
+    lab.options.approval = 'auto';
+    lab.options.commands = NANO_REMOTE_COMMANDS.filter((command) =>
+      (command !== 'orchestration_save_graph_v6' || access === 'edit')
+      && (command !== 'orchestration_start_run_v6' || access === 'start'));
+    const title = `Access test ${access}`;
+    await seedRemotePipeline(lab, title);
+    await page.setViewportSize({ width: 320, height: 640 });
+    const next = lab.nextViewer();
+    await page.goto(lab.launch());
+    const viewer = await next;
+    await page.getByRole('button', { name: 'More', exact: true }).click();
+    await page.getByRole('button', { name: 'About this connection' }).click();
+    const details = page.getByRole('dialog', { name: 'Remote access details' });
+    await expect(details.locator('dt')).toHaveText(['View saved pipelines', 'Start pipelines', 'Edit pipelines']);
+    await expect(details.locator('dd')).toHaveText([
+      'Supported here', access === 'start' ? 'Supported here' : 'Unavailable here',
+      access === 'edit' ? 'Supported here' : 'Unavailable here',
+    ]);
+    expect(await details.evaluate((dialog) => dialog.scrollWidth <= dialog.clientWidth)).toBe(true);
+    await page.keyboard.press('Escape');
+    await page.getByRole('button', { name: 'Pipelines', exact: true }).click();
+    await page.getByRole('button', { name: 'Open', exact: true }).click();
+    await page.locator('.piui-picker').getByText(title, { exact: true }).click();
+    const name = page.getByRole('textbox', { name: 'Pipeline name' });
+    await expect(name).toHaveValue(title);
+    await expect(name).toBeEnabled({ enabled: access === 'edit' });
+    const run = page.getByRole('button', { name: 'Run', exact: true });
+    if (access === 'start') await run.click();
+    else await expect(run).toHaveCount(0);
+    if (access === 'edit') {
+      await name.fill(title + ' revised');
+      await page.getByRole('button', { name: 'Save', exact: true }).click();
+    } else await expect(page.getByRole('button', { name: 'More pipeline actions' })).toHaveCount(0);
+    const mutations = () => viewer.requests.map((request) => request.command)
+      .filter((command) => command === 'orchestration_save_graph_v6' || command === 'orchestration_start_run_v6');
+    await expect.poll(mutations).toEqual(access === 'start' ? ['orchestration_start_run_v6'] :
+      access === 'edit' ? ['orchestration_save_graph_v6'] : []);
+  });
+}
+
 test('a runs-only host shows run history without offering its unavailable editor', async ({ page }) => {
   lab.options.approval = 'auto';
   lab.options.commands = NANO_REMOTE_COMMANDS.filter((cmd) => !cmd.startsWith('orchestration_')

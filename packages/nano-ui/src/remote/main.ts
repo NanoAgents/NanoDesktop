@@ -21,7 +21,7 @@ import { pairedDeviceName } from '../../../../apps/desktop/src/app/nano/sessionW
 
 /**
  * Entry of the Nano Web remote bundle (ADR-062). The host page supplies a device
- * id in the URL fragment and nothing else; the cookie session of the same origin
+ * id, appearance and optional navigation nonce in the URL fragment. The same-origin cookie
  * authorizes the relay socket. The desktop shell mounts only after the computer
  * welcomed this browser and agrees on the shell contract numbers.
  */
@@ -53,7 +53,7 @@ async function main(target: HTMLElement): Promise<void> {
   const launch = parseLaunch(location.hash);
   const attempts = createAttemptCounter(sessionStorageOrUndefined());
   stylePreference.apply();
-  installEscapeChord(window);
+  if (launch) installEscapeChord(window, launch.frameNonce);
   holdTheme(launch?.theme ?? 'system');
   const requested = launch?.language ?? 'ru';
   gateModel.language = requested;
