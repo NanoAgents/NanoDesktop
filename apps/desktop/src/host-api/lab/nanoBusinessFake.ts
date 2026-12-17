@@ -3,12 +3,14 @@ import type {
   NanoPracticeOfferV1, NanoPracticeRequestV1, NanoPublishCounterV1,
 } from '../../../../../contracts/nano-business-v1';
 import { DAY, seededIso, type LabClock } from './labClock';
+import type { NanoWorkTextOfferV1, NanoWorkTextRequestV1 } from '../../../../../contracts/nano-work-text-v1';
 import type { LabHandlers } from './labHandlers';
 import { arrayOf, boolean, decodeArgument, enumOf, object, option, string, u64 } from './labSchema';
 import type { LabNanoAccount } from './nanoAccountFake';
 
 const source = enumOf(['codex', 'claude', 'pi', 'prime', 'acp']);
 const scope = object({ workspaceId: string, deviceId: string });
+const workAnswer = object({ scope, version: string, requestId: string, text: string });
 const consent = object({ scope, source, version: string, enabled: boolean });
 const snapshot = object({ scope, source, version: string, previewTokens: option(u64) });
 const answer = object({
@@ -22,6 +24,8 @@ const samples = new Map<NanoCounterSourceV1, number | null>([['codex', 83], ['cl
 interface AccountFixture {
   sources: Map<NanoCounterSourceV1, NanoCounterV1>;
   receipts: Set<string>;
+  workReceipts: Set<string>;
+  workTermsChanged?: boolean;
   version: string;
   revision: number;
 }
@@ -30,6 +34,7 @@ interface AccountFixture {
  * No model or account calls. The fake retains operation IDs but never messages. */
 export function createLabNanoBusiness(account: LabNanoAccount, clock: LabClock, safeMode: () => boolean): LabHandlers {
   const mode = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('nanoBusiness');
+  const workScenario = typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('workText');
   const workspaces = new Map<string, AccountFixture>();
 
   function active(request: NanoBusinessScopeV1): AccountFixture {
@@ -42,7 +47,7 @@ export function createLabNanoBusiness(account: LabNanoAccount, clock: LabClock, 
     const key = JSON.stringify([account.generation(), request.workspaceId, request.deviceId]);
     let value = workspaces.get(key);
     if (!value) {
-      value = { version: 'terms-' + key, receipts: new Set(), sources: new Map(), revision: 0 };
+      value = { version: 'terms-' + key, receipts: new Set(), workReceipts: new Set(), sources: new Map(), revision: 0 };
       for (const name of samples.keys()) {
         value.sources.set(name, {
           source: name, enabled: false, available: true, serverUtc: clock.iso(), version: 'initial',
@@ -61,6 +66,35 @@ export function createLabNanoBusiness(account: LabNanoAccount, clock: LabClock, 
   }
 
   return {
+    nano_work_text_offer_v1(args): NanoWorkTextOfferV1 {
+      const fixture = active(decodeArgument<NanoBusinessScopeV1>(args, 'request', scope));
+      const remaining = workScenario === 'limit' ? 0 : 4 - fixture.workReceipts.size;
+      return {
+        workspaceMemberId: 1, payer: 'UI Lab · Work', periodStartUtc: seededIso(0), periodEndUtc: seededIso(DAY),
+        personalLimitCredits: 4, personalAvailableCredits: remaining,
+        personalReservedCredits: mode === 'uncertain' ? fixture.workReceipts.size : 0,
+        status: remaining > 0 ? 'ready' : 'limit',
+        version: remaining > 0 ? (fixture.workTermsChanged ? 'updated-' : 'work-') + fixture.version : null,
+        recipients: { gatewayOperator: 'Lab Gateway', gatewayRegion: 'A', providerOperator: 'Lab Model',
+          providerRegion: fixture.workTermsChanged ? 'C' : 'B' },
+      };
+    },
+    async nano_work_text_answer_v1(args): Promise<string | null> {
+      const request = decodeArgument<NanoWorkTextRequestV1>(args, 'request', workAnswer);
+      const fixture = active(request.scope);
+      if (workScenario === 'changed') fixture.workTermsChanged = true;
+      const current = (fixture.workTermsChanged ? 'updated-' : 'work-') + fixture.version;
+      if (workScenario === 'limit' || fixture.workReceipts.size >= 4 || request.version !== current) return null;
+      if (!request.requestId || !request.text.trim() || fixture.workReceipts.has(request.requestId)) {
+        throw { code: 'feature-unavailable' };
+      }
+      fixture.workReceipts.add(request.requestId);
+      if (workScenario === 'deferred') {
+        await new Promise<void>(resolve => window.addEventListener('lab-work-text-release', () => resolve(), { once: true }));
+      }
+      if (mode === 'uncertain') throw { code: 'offline' };
+      return '✓ UI Lab · Work result';
+    },
     nano_business_counters_v1(args): NanoCounterViewV1[] {
       const fixture = active(decodeArgument<NanoBusinessScopeV1>(args, 'request', scope));
       return Array.from(fixture.sources.values(), row => ({

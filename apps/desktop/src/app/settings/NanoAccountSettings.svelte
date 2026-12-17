@@ -19,6 +19,7 @@
   import RemoteAccessSettings from './RemoteAccessSettings.svelte';
   import NanoSubscriptionCounters from './NanoSubscriptionCounters.svelte';
   import NanoPractice from './NanoPractice.svelte';
+  import NanoWorkText from './NanoWorkText.svelte';
 
   interface Props {
     /** Safe mode: Nano is not contacted, so only the local sign-out is offered. */
@@ -243,6 +244,7 @@
   {#if !safeMode && !remoteMode && accountState === 'signed-in' && currentWorkspace && status.device}
     {@const scope = { workspaceId: currentWorkspace.id, deviceId: status.device.id }}
     {#key JSON.stringify([status.server.origin, scope.deviceId, scope.workspaceId])}
+      <NanoWorkText {scope} origin={status.server.origin} />
       <NanoSubscriptionCounters {scope} workspaceName={currentWorkspace.name} />
       <NanoPractice {scope} origin={status.server.origin} />
     {/key}

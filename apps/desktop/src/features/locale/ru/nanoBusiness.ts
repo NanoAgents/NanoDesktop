@@ -21,6 +21,36 @@ export const nanoBusinessRu: Readonly<Record<string, string>> = {
   'The change is unconfirmed. Refresh the preview and check the source.':
     'Изменение не подтверждено. Обновите показания и проверьте источник.',
   'Personal practice': 'Личная практика',
+  'One work request': 'Разовый рабочий запрос',
+  'Collapse': 'Свернуть',
+  'Unknown': 'Нет данных',
+  'Paid by {0}': 'Платит {0}',
+  'My balance · {0} of {1} credits': 'Мой остаток · {0} из {1} кредитов',
+  'Across all company workspaces, including practice. Until {0}.':
+    'Во всех пространствах компании, включая практику. До {0}.',
+  'Who receives the text': 'Кому поступит текст',
+  'Gateway': 'Шлюз',
+  'Model provider': 'Поставщик модели',
+  'Fast mode sends only this text. Files, chat history and personal notes stay out.':
+    'В быстром режиме уйдёт только этот текст. Файлы, переписка и личные заметки останутся на устройстве.',
+  'Work text': 'Текст запроса',
+  'I agree to send this text to the listed recipients at the expense of {0}.':
+    'Разрешаю отправить текст указанным получателям. Платит {0}.',
+  'The draft and answer are cleared when you leave these settings.':
+    'При выходе из этих настроек черновик и ответ исчезнут.',
+  'Send work text': 'Отправить запрос',
+  'Start a new request': 'Новый запрос',
+  'The request finished after you left. The answer was not saved. A new request may use more credits.':
+    'Запрос выполнен после выхода из настроек. Ответ не сохранён. Новый запрос может стоить дополнительных кредитов.',
+  'Terms changed. Your text was not sent. Review the new terms before confirming.':
+    'Условия изменились. Текст не отправлен. Проверьте новые условия перед подтверждением.',
+  'Answer': 'Ответ',
+  'A spending limit has been reached or is reserved for pending requests.':
+    'Лимит исчерпан или зарезервирован под текущие запросы.',
+  'Charges are being checked. New requests are paused.':
+    'Идёт сверка расходов. Новые запросы приостановлены.',
+  'There is no active budget period.': 'Сейчас нет действующего бюджета.',
+  'Work text is unavailable for this account.': 'Рабочие запросы недоступны для этого аккаунта.',
   'Paid by your company. Processed by': 'Платит компания. Обработку выполняет',
   'The gateway and external model receive the conversation. Administrators of this device or server may have access.':
     'Переписка поступает на шлюз и в модель. Доступ возможен у администраторов устройства или сервера.',
