@@ -72,6 +72,7 @@
 //! the custody it was read under.
 
 pub mod business;
+pub mod catalog;
 mod cursor;
 mod families;
 mod readers;
@@ -913,6 +914,14 @@ impl NanoCloud {
     /// refusal of the facade that establishes that the server did not accept
     /// the message.
     pub async fn send(&self, request: NanoCloudSendRequestV1) -> Answer<NanoCloudSendResult> {
+        self.send_to(request, None).await
+    }
+
+    async fn send_to(
+        &self,
+        request: NanoCloudSendRequestV1,
+        agent_id: Option<i32>,
+    ) -> Answer<NanoCloudSendResult> {
         if !is_client_message_id(&request.client_message_id)
             || request.message.trim().is_empty()
             || request
@@ -932,7 +941,7 @@ impl NanoCloud {
             })
             .map_err(|_| NanoCloudErrorV1::from(NanoCloudErrorCodeV1::Invalid))?,
         );
-        let url = self.url(&admitted.custody.workspace, &["chat", "stream"]);
+        let url = self.chat_url(&admitted, agent_id, request.session_id.as_deref(), "stream")?;
         let answer = |outcome| NanoCloudSendAnswerV1 {
             protocol: NanoCloudProtocolV1,
             fence: admitted.fence.clone(),
@@ -1203,8 +1212,16 @@ impl NanoCloud {
     /// # Errors
     /// As [`Self::send`].
     pub async fn send_v2(&self, request: NanoCloudSendRequestV1) -> Answer<NanoCloudSendAnswerV2> {
+        self.send_to_v2(request, None).await
+    }
+
+    async fn send_to_v2(
+        &self,
+        request: NanoCloudSendRequestV1,
+        agent_id: Option<i32>,
+    ) -> Answer<NanoCloudSendAnswerV2> {
         let document = self.readers.document();
-        let NanoCloudSendResult { answer, stream } = self.send(request).await?;
+        let NanoCloudSendResult { answer, stream } = self.send_to(request, agent_id).await?;
         let outcome = match stream {
             None => answer.outcome,
             Some(stream) => {

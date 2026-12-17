@@ -168,13 +168,15 @@ async fn command(
             .map(to_value)
             .map_err(code),
         Operation::Context => unreachable!("the context read takes no fence"),
+        Operation::Catalog => cloud.tasks(fenced(fence)).await.map(to_value).map_err(code),
         Operation::Business | Operation::Launch => {
             unreachable!("covered by business cases with a company profile")
         }
     }
 }
 
-const FENCED: [Operation; 7] = [
+const FENCED: [Operation; 8] = [
+    Operation::Catalog,
     Operation::Conversations,
     Operation::History,
     Operation::Send,
@@ -187,6 +189,7 @@ const FENCED: [Operation; 7] = [
 /// Answers every fenced route successfully; a send and a reconnect each get
 /// a stream that opens.
 fn serve_everything(server: &FakeNano) -> Vec<mpsc::UnboundedSender<Bytes>> {
+    answer(server, "tasks", 200, json!({"tasks":[]}));
     let f = fixture();
     let records = at(&f, "serverRecords");
     answer(
@@ -219,6 +222,7 @@ fn serve_everything(server: &FakeNano) -> Vec<mpsc::UnboundedSender<Bytes>> {
 #[tokio::test]
 async fn every_fenced_request_names_the_profile_of_the_admitted_location() {
     let (server, _account, cloud) = cloud_server().await;
+    super::catalog_lists::catalogs(&server);
     let fence = open_location(&cloud).await;
     let _senders = serve_everything(&server);
     for operation in FENCED {
@@ -253,6 +257,7 @@ async fn every_fenced_request_names_the_profile_of_the_admitted_location() {
 #[tokio::test]
 async fn a_request_for_a_changed_profile_reads_and_changes_nothing() {
     let (server, _account, cloud) = cloud_server().await;
+    super::catalog_lists::catalogs(&server);
     for operation in FENCED {
         set_profile(&server, "prf_101");
         let fence = open_location(&cloud).await;

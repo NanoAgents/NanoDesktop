@@ -628,6 +628,7 @@ impl From<NanoCloudErrorCodeV1> for NanoCloudErrorV1 {
 pub(crate) enum Operation {
     Context,
     Business,
+    Catalog,
     Launch,
     Conversations,
     History,
