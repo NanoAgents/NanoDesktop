@@ -810,6 +810,14 @@ pub fn run() -> Result<(), tauri::Error> {
         None
     };
     let mut context = tauri::generate_context!();
+    #[cfg(debug_assertions)]
+    if e2e_directories.is_some() {
+        let matching_origin = context.config().build.dev_url.as_ref().is_some_and(|url| {
+            std::env::var(E2E_AUTOMATION_PAGE_ORIGIN_ENV)
+                .is_ok_and(|expected| url.origin().ascii_serialization() == expected)
+        });
+        eprintln!("[e2e] isolated host, matching build origin={matching_origin}");
+    }
     // Windows, the taskbar and the tray show small sizes: use the simplified
     // mark that the icon file carries at 32-64 px instead of letting the OS
     // shrink the full 256 px logo (the default pick from icons/icon.ico).
@@ -902,7 +910,9 @@ pub fn run() -> Result<(), tauri::Error> {
                 if let Some(script) = &e2e_automation_script {
                     builder = builder.initialization_script(script.as_str());
                 }
+                eprintln!("[e2e] creating main WebView");
                 builder.build()?;
+                eprintln!("[e2e] main WebView created");
             }
             #[cfg(debug_assertions)]
             let app_data_dir = match &e2e_directories {
@@ -1035,6 +1045,10 @@ pub fn run() -> Result<(), tauri::Error> {
             // The Nano account, relay and cloud window (ADR-047 to ADR-049):
             // nothing contacts a Nano server here; a stored session is
             // restored after first paint, and never in safe mode.
+            #[cfg(debug_assertions)]
+            if e2e_isolated {
+                eprintln!("[e2e] opening account service");
+            }
             let nano_host = nano::install(app, &app_data_dir, safe_mode, e2e_isolated);
             // Opt-in background receiving of work from a paired device: it
             // looks only at local state until the person switches it on, and
@@ -1097,6 +1111,10 @@ pub fn run() -> Result<(), tauri::Error> {
             }
             if let Some(server) = agent_server {
                 server.start(app.handle().clone());
+            }
+            #[cfg(debug_assertions)]
+            if e2e_isolated {
+                eprintln!("[e2e] host setup complete");
             }
             Ok(())
         })

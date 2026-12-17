@@ -97,7 +97,13 @@ export async function createWebviewAutomationServer({ allowedOrigin, commandBoun
     });
   }
 
+  // Report only status codes on startup failure. Paths include the transport capability.
+  const responseCounts = new Map();
   const server = createServer(async (request, response) => {
+    response.once('finish', () => {
+      const status = response.statusCode;
+      responseCounts.set(status, (responseCounts.get(status) ?? 0) + 1);
+    });
     try {
       if (request.headers.origin !== allowedOrigin) {
         writeResponse(response, 403);
@@ -226,6 +232,7 @@ export async function createWebviewAutomationServer({ allowedOrigin, commandBoun
     endpoint,
     get currentPage() { return currentClient === undefined ? undefined : { ...currentClient }; },
     get generation() { return readyGeneration; },
+    get responseCounts() { return Object.fromEntries(responseCounts); },
     evaluate(expression) {
       if (typeof expression !== 'string') return Promise.reject(new TypeError('Automation expression must be a string.'));
       return command('evaluate', { expression });

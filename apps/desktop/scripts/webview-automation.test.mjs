@@ -26,6 +26,7 @@ describe('WebView automation loopback transport', () => {
       const ready = await announce(server, 'page-one');
       expect(ready.status).toBe(204);
       expect(server.generation).toBe(1);
+      expect(server.responseCounts).toEqual({ 403: 1, 204: 1 });
       expect(server.currentPage?.href).toBe(`${ORIGIN}/`);
 
       const resultPromise = server.evaluate('6 * 7');
