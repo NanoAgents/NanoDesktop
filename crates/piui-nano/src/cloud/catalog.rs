@@ -75,6 +75,72 @@ pub struct NanoCloudCatalogAnswerV1<T> {
     pub items: Vec<T>,
 }
 
+/// Isolated from the v1 list so a legacy viewer cannot mislabel a graph
+/// schedule as an ordinary runtime job. Only these fields may cross IPC.
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NanoCloudGraphScheduleV2 {
+    source: ScheduleSource,
+    id: String,
+    draft_id: String,
+    draft_revision: i32,
+    name: String,
+    enabled: bool,
+    state: String,
+    schedule_kind: GraphCadence,
+    interval_minutes: Option<i32>,
+    run_at: Option<String>,
+    next_run_at: Option<String>,
+    last_run_at: Option<String>,
+    time_zone: Option<String>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum ScheduleSource {
+    Graph,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+enum GraphCadence {
+    Once,
+    Interval,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NanoCloudSchedulesAnswerV2 {
+    protocol: u8,
+    fence: NanoCloudHostFenceV1,
+    items: Vec<NanoCloudScheduleV1>,
+    graph_schedules: Option<Vec<NanoCloudGraphScheduleV2>>,
+}
+
+fn graph_schedules(value: serde_json::Value) -> Option<Vec<NanoCloudGraphScheduleV2>> {
+    let rows: Vec<NanoCloudGraphScheduleV2> = serde_json::from_value(value).ok()?;
+    let mut ids = HashSet::new();
+    for row in &rows {
+        if !super::business::is_guid(&row.id)
+            || !super::business::is_guid(&row.draft_id)
+            || row.draft_revision <= 0
+            || row.state.trim().is_empty()
+            // Server timestamps are absolute UTC. The renderer verifies
+            // calendar validity before formatting in the local time zone.
+            || [&row.run_at, &row.next_run_at, &row.last_run_at]
+                .into_iter().flatten().any(|at| !at.ends_with('Z'))
+            || !ids.insert(&row.id)
+            || !matches!(
+                (&row.schedule_kind, row.interval_minutes),
+                (GraphCadence::Once, None) | (GraphCadence::Interval, Some(1..))
+            )
+        {
+            return None;
+        }
+    }
+    Some(rows)
+}
+
 impl NanoCloud {
     async fn catalog_rows<T: DeserializeOwned>(
         &self,
@@ -185,6 +251,33 @@ impl NanoCloud {
             "schedules",
         )
         .await
+    }
+
+    /// One authorized read. Legacy runtime jobs and graph rules have
+    /// different identities, revision semantics and execution owners.
+    ///
+    /// # Errors
+    /// Missing v2 capability, stale owner or unavailable runtime catalog.
+    pub async fn schedules_v2(
+        &self,
+        request: NanoCloudFencedRequestV1,
+    ) -> Answer<NanoCloudSchedulesAnswerV2> {
+        let admitted = self.admit_family(&request.fence, "automation", 2)?;
+        let url = self.url(&admitted.custody.workspace, &["catalog", "schedules"]);
+        let mut body = self.get_json(Operation::Catalog, &admitted, url).await?;
+        let result = body
+            .get_mut("schedules")
+            .and_then(|rows| serde_json::from_value(rows.take()).ok())
+            .ok_or_else(|| NanoCloudErrorV1::from(Code::UnsupportedServer))
+            .map(|items| NanoCloudSchedulesAnswerV2 {
+                protocol: 2,
+                fence: admitted.fence.clone(),
+                items,
+                graph_schedules: body
+                    .get_mut("graphSchedules")
+                    .and_then(|rows| graph_schedules(rows.take())),
+            });
+        self.deliver(&admitted, result)
     }
 
     // The existing chat route is authoritative for id 0 and every continuation.

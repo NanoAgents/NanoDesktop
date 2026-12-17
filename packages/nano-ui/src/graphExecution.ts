@@ -24,8 +24,9 @@ export function mountGraphExecution(target: HTMLElement, options: GraphExecution
   const current = writable(projectExecution(options.state));
   let disposed = false;
   const owner = options.onAction;
+  const attached = () => target.isConnected && root.parentNode === target;
   const onAction: typeof owner = action => {
-    if (!disposed && root.parentNode === target) return owner({ ...action });
+    if (!disposed && attached()) return owner({ ...action });
   };
   const component = mount(GraphExecution, {
     target: root,
@@ -36,7 +37,11 @@ export function mountGraphExecution(target: HTMLElement, options: GraphExecution
 
   return {
     update(state) {
-      if (!disposed) flushSync(() => current.set(projectExecution(state)));
+      if (disposed) return false;
+      const connected = attached();
+      const projected = connected ? projectExecution(state) : null;
+      flushSync(() => current.set(projected));
+      return connected && (state === null || projected !== null);
     },
     setAppearance(value) {
       if (!appearances.has(value)) throw new Error('Unsupported graph execution appearance.');

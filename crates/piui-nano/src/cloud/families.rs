@@ -23,6 +23,7 @@ pub(super) const IMPLEMENTED_FAMILIES: &[(&str, u64)] = &[
     ("personas", 1),
     ("skills", 1),
     ("automation", 1),
+    ("automation", 2),
 ];
 
 /// A declared and implemented family/version pair.
@@ -201,6 +202,14 @@ pub(super) fn context(
                 version,
             });
         }
+    }
+    // The v2 calendar still contains all the runtime jobs of v1.
+    // Never expose the combined read without its baseline declaration.
+    if !families
+        .iter()
+        .any(|pair| pair.id == "automation" && pair.version == 1)
+    {
+        families.retain(|pair| pair.id != "automation" || pair.version != 2);
     }
     families.sort();
     let current = NanoCloudLocationContextV2 {

@@ -1183,6 +1183,7 @@ pub fn run() -> Result<(), tauri::Error> {
             nano::cloud_commands::catalog::nano_cloud_skills_v1,
             nano::cloud_commands::catalog::nano_cloud_tasks_v1,
             nano::cloud_commands::catalog::nano_cloud_schedules_v1,
+            nano::cloud_commands::catalog::nano_cloud_schedules_v2,
             nano::cloud_commands::catalog::nano_cloud_send_agent_v1,
             nano::cloud_commands::catalog::nano_cloud_send_agent_rich_v1,
             nano::cloud_commands::cases::nano_cloud_cases_v1,

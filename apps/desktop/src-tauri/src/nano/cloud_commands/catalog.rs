@@ -1,8 +1,8 @@
 //! Main-window catalog commands. Requests are strict typed selections, never URLs.
 
 use piui_nano::cloud::catalog::{
-    NanoCloudAgentV1, NanoCloudCatalogAnswerV1, NanoCloudScheduleV1, NanoCloudSkillV1,
-    NanoCloudTaskV1,
+    NanoCloudAgentV1, NanoCloudCatalogAnswerV1, NanoCloudScheduleV1, NanoCloudSchedulesAnswerV2,
+    NanoCloudSkillV1, NanoCloudTaskV1,
 };
 use piui_nano::cloud::{
     NanoCloudErrorV1, NanoCloudRichErrorV1, NanoCloudSendAnswerV2, NanoCloudSendRichAnswerV1,
@@ -47,6 +47,15 @@ pub async fn nano_cloud_schedules_v1(
 ) -> Result<NanoCloudCatalogAnswerV1<NanoCloudScheduleV1>, NanoCloudErrorV1> {
     let request = decode(request)?;
     host.cloud_host()?.cloud.schedules(request).await
+}
+
+#[tauri::command]
+pub async fn nano_cloud_schedules_v2(
+    host: State<'_, Arc<NanoHost>>,
+    request: Option<Value>,
+) -> Result<NanoCloudSchedulesAnswerV2, NanoCloudErrorV1> {
+    let request = decode(request)?;
+    host.cloud_host()?.cloud.schedules_v2(request).await
 }
 
 #[tauri::command]

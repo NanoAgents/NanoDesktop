@@ -406,6 +406,7 @@ export interface CloudCatalog {
   readonly skills?: CloudCatalogClient['skills'];
   readonly tasks?: CloudCatalogClient['tasks'];
   readonly schedules?: CloudCatalogClient['schedules'];
+  readonly schedulesV2?: CloudCatalogClient['schedulesV2'];
 }
 
 /** Slash is forbidden in server session ids, so agent drafts cannot alias a session. */
@@ -511,6 +512,8 @@ export class CloudConversations {
           ...(agent && port.agents && { agents: port.agents }),
           ...(skills && port.skills && { skills: port.skills }),
           ...(automation && port.tasks && port.schedules && { tasks: port.tasks, schedules: port.schedules }),
+          ...(automation && hasCloudFamily(context, { id: 'automation', version: 2 }) && port.schedulesV2
+            && { schedulesV2: port.schedulesV2 }),
         };
       }
       const rich = this.options.rich;

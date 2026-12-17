@@ -152,6 +152,128 @@ async fn catalog_projection_is_opt_in_and_profile_bound() {
 }
 
 #[tokio::test]
+async fn graph_schedules_keep_runtime_jobs_and_require_an_authorized_v2_catalog() {
+    let (server, _account, cloud) = cloud_server().await;
+    server.state().cloud.as_mut().unwrap().context["families"] = json!([
+        {"id":"conversations","version":1}, {"id":"automation","version":2}
+    ]);
+    let missing_base = open_location(&cloud).await;
+    let before = cloud_calls(&server).len();
+    assert_eq!(
+        cloud
+            .schedules_v2(fenced(&missing_base))
+            .await
+            .err()
+            .unwrap()
+            .code,
+        Code::FeatureUnavailable
+    );
+    assert_eq!(cloud_calls(&server).len(), before);
+    catalogs(&server);
+    let v1 = open_location(&cloud).await;
+    let before = cloud_calls(&server).len();
+    assert_eq!(
+        cloud.schedules_v2(fenced(&v1)).await.err().unwrap().code,
+        Code::FeatureUnavailable
+    );
+    assert_eq!(cloud_calls(&server).len(), before);
+
+    let job = json!({
+        "id":"daily", "name":"Digest", "scheduleKind":"once", "enabled":true,
+        "state":"scheduled", "prompt":"private"
+    });
+    let graph = json!({
+        "source":"graph", "id":"bf0bb3ce-c528-4c40-8674-b295e62e9fba",
+        "draftId":"cc5296d2-0cc0-4d95-a392-4c097253a5fa", "draftRevision":7,
+        "name":"Digest", "enabled":true, "state":"scheduled", "scheduleKind":"interval",
+        "intervalMinutes":30, "nextRunAt":"2026-12-17T16:30:00Z", "timeZone":"UTC",
+        "prompt":"private", "inputs":{"private":true}, "result":"private", "target":"private"
+    });
+    let lists = json!({"schedules":[job],"graphSchedules":[graph]});
+    answer(&server, "schedules", 200, lists.clone());
+    let old = to_value(cloud.schedules(fenced(&v1)).await.unwrap());
+    assert_eq!(old["protocol"], 1);
+    assert!(old.get("graphSchedules").is_none());
+    assert_eq!(old["items"].as_array().unwrap().len(), 1);
+
+    server.state().cloud.as_mut().unwrap().context["families"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"automation","version":2}));
+    let fence = open_location(&cloud).await;
+    let before = cloud_calls(&server).len();
+    answer(&server, "schedules", 200, lists);
+    let current = to_value(cloud.schedules_v2(fenced(&fence)).await.unwrap());
+    assert_eq!(cloud_calls(&server).len(), before + 1);
+    assert_eq!(current["protocol"], 2);
+    assert_eq!(current["fence"], to_value(&fence));
+    assert_eq!(current["items"], old["items"]);
+    assert_eq!(current["graphSchedules"][0]["draftRevision"], 7);
+    assert_eq!(current["graphSchedules"][0]["id"], graph["id"]);
+    assert_eq!(current["graphSchedules"][0]["draftId"], graph["draftId"]);
+    assert_eq!(current["graphSchedules"][0]["lastRunAt"], Value::Null);
+    assert!(!current.to_string().contains("private"));
+
+    let mut once = graph.clone();
+    once["scheduleKind"] = json!("once");
+    once["intervalMinutes"] = Value::Null;
+    once["runAt"] = json!("2026-12-17T16:30:00Z");
+    for rows in [json!([]), json!([once])] {
+        answer(
+            &server,
+            "schedules",
+            200,
+            json!({"schedules":[], "graphSchedules":rows}),
+        );
+        let full = to_value(cloud.schedules_v2(fenced(&fence)).await.unwrap());
+        assert_eq!(
+            full["graphSchedules"].as_array().unwrap().len(),
+            rows.as_array().unwrap().len()
+        );
+    }
+
+    let mut invalid = vec![json!([graph, graph]), Value::Null];
+    for (key, value) in [
+        ("id", json!("00000000-0000-0000-0000-000000000000")),
+        ("draftId", json!("foreign")),
+        ("draftRevision", json!(0)),
+        ("nextRunAt", json!("2026-12-17T16:30:00")),
+        ("state", json!("")),
+        ("source", json!("runtime")),
+        ("intervalMinutes", json!(0)),
+        ("scheduleKind", json!("once")),
+    ] {
+        let mut row = graph.clone();
+        row[key] = value;
+        invalid.push(json!([row]));
+    }
+    for rows in invalid {
+        answer(
+            &server,
+            "schedules",
+            200,
+            json!({"schedules":[job], "graphSchedules":rows}),
+        );
+        let partial = to_value(cloud.schedules_v2(fenced(&fence)).await.unwrap());
+        assert_eq!(partial["items"], old["items"]);
+        assert_eq!(partial.get("graphSchedules"), Some(&Value::Null));
+    }
+    answer(&server, "schedules", 200, json!({"schedules":[job]}));
+    let partial = to_value(cloud.schedules_v2(fenced(&fence)).await.unwrap());
+    assert_eq!(partial.get("graphSchedules"), Some(&Value::Null));
+    answer(
+        &server,
+        "schedules",
+        409,
+        json!({"error":{"code":"profile_changed"}}),
+    );
+    assert_eq!(
+        cloud.schedules_v2(fenced(&fence)).await.err().unwrap().code,
+        Code::StaleFence
+    );
+}
+
+#[tokio::test]
 async fn extra_agent_is_explicit_new_chat_only_and_keeps_the_original_send_protocol() {
     let (server, _account, cloud) = cloud_server().await;
     let fence = open_location(&cloud).await;

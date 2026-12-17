@@ -8,6 +8,20 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 No changes yet.
 
+## [0.3.25] - 2026-12-17
+
+### Cloud work
+
+- See where a task is running and whether it still depends on your computer. Open an available company case or chat from the desktop, with the source, result and review decision together.
+- Choose an available cloud agent, inspect skills and view schedules in local time. The workspace controls which actions are available.
+- Pick the messages and files to copy. A repeated request checks the original transfer. Remote access is tied to the approved view.
+- When your company enables work requests, check the payer and recipients before sending a single text. The balance shows reservations separately.
+
+### Fixes
+
+- Stop the selected run even while a result is loading. Cancelling a schedule and stopping a running task remain separate actions.
+- Hover over a message to see its time. The chat list now shows the correct time of the last activity.
+
 ## [0.3.24] - 2026-12-16
 
 ### Fixed
@@ -545,7 +559,8 @@ PiUI is now a desktop workbench for native agent harnesses and multi-agent pipel
 - Added cache-first session discovery, bounded transcript rendering, explicit project trust, personal chats, and typed local Pi RPC streaming.
 - Added safe rebuildable indexing, versioned host contracts, extension manifest validation, fake runtime scenarios, and platform/security foundations.
 
-[Unreleased]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.24...HEAD
+[Unreleased]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.25...HEAD
+[0.3.25]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.24...v0.3.25
 [0.3.24]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.23...v0.3.24
 [0.3.23]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.22...v0.3.23
 [0.3.22]: https://github.com/CrazyAngelm/PiUI/compare/v0.3.21...v0.3.22
