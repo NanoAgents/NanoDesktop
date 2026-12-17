@@ -130,6 +130,9 @@ pub struct NanoWebDialogOfferV1 {
 #[serde(rename_all = "camelCase")]
 pub struct NanoWebDialogAcceptedV1 {
     workspace_id: String,
+    /// Correlates this approved copy with its local chat creation only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    first_request_id: Option<String>,
     messages: u64,
     attachments: u64,
     context: String,
@@ -257,6 +260,9 @@ fn still_current(
     if epoch != nano.window_epoch() {
         return Err(NanoWebDialogError::SignInRequired);
     }
+    if nano.status().capabilities.and_then(|c| c.context_transfer) == Some(false) {
+        return Err(NanoWebDialogError::Unavailable);
+    }
     Ok(())
 }
 
@@ -286,6 +292,19 @@ pub async fn nano_web_dialog_offers_v2(
 /// Imports the one offer the person chose.
 #[tauri::command]
 pub async fn nano_web_dialog_accept_v1(
+    nano: State<'_, Arc<NanoHost>>,
+    host: State<'_, HostState>,
+    request: NanoWebDialogAcceptRequest,
+) -> Result<NanoWebDialogAcceptedV1, NanoWebTransferError> {
+    let mut result = nano_web_dialog_accept_v2(nano, host, request).await?;
+    result.first_request_id = None;
+    Ok(result)
+}
+
+/// V2 also returns a one-use chat creation id when this account exposes
+/// the verified source profile. Older responses remain usable as copies.
+#[tauri::command]
+pub async fn nano_web_dialog_accept_v2(
     nano: State<'_, Arc<NanoHost>>,
     host: State<'_, HostState>,
     request: NanoWebDialogAcceptRequest,
@@ -345,7 +364,16 @@ pub(crate) async fn run_accept(
         free_space: &available_space,
         gate: &allowed,
     };
-    accept(&transfer, &request, import).await
+    let mut answer = accept(&transfer, &request, import).await?;
+    allowed()?;
+    answer.first_request_id = nano.web_origins.accept(
+        nano,
+        opened.epoch,
+        &request.workspace_id,
+        &request.transfer_id,
+        &answer.workspace_id,
+    );
+    Ok(answer)
 }
 
 async fn list_offers(
@@ -485,6 +513,7 @@ async fn confirm(
     }
     NanoWebDialogAcceptedV1 {
         workspace_id: dialog.workspace_id,
+        first_request_id: None,
         messages: dialog.messages,
         attachments: dialog.attachments,
         context: dialog.context,

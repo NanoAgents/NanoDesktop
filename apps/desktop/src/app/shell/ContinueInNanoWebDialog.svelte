@@ -31,10 +31,10 @@
   let result = $state.raw<NanoWebSendV2>();
   let sequence = 0;
 
-  const signedIn = $derived(nanoAccount.status?.state === 'signed-in');
+  const signedIn = $derived(nanoAccount.status?.state === 'signed-in' && nanoAccount.status?.capabilities?.contextTransfer !== false);
   const workspaces = $derived(signedIn ? (nanoAccount.status?.workspaces ?? []) : []);
   const target = $derived(workspaces.find((workspace) => workspace.id === workspaceId));
-  const owner = $derived(JSON.stringify([sessionId, nanoAccount.status?.server.origin, nanoAccount.status?.device?.id,
+  const owner = $derived(JSON.stringify([sessionId, signedIn, nanoAccount.status?.server.origin, nanoAccount.status?.device?.id,
     nanoAccount.status?.selectedWorkspaceId, location.current?.cloudOwnerGeneration, target?.id, target?.name, target?.role]));
   const pending = $derived(preview?.pending);
   const retry = $derived(!!pending && !separate);

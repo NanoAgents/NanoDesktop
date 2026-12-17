@@ -29,6 +29,22 @@ use std::fs;
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
 
+/// A link belongs to a single locally owned ordinary Nano chat. A secondary
+/// session, a detached project, or a moved copy must not inherit it.
+pub(crate) fn origin_project(host: &HostState, id: &str) -> Option<String> {
+    validate_session_id(id).ok()?;
+    let record = host.workspace.record(id).ok()?;
+    if record.harness != super::HarnessKind::Nano
+        || record.run_id.is_some()
+        || host.workspace.is_fusion_sidekick(id)
+    {
+        return None;
+    }
+    host.workspace.require_execution_owner(&record).ok()?;
+    verified_project_directory(host, &record.workspace_id, true).ok()?;
+    Some(record.workspace_id)
+}
+
 /// Bytes read to identify a staged file; the same head the chat-file registry
 /// inspects.
 const HEAD_BYTES: u64 = 4_096;
@@ -76,6 +92,8 @@ pub(crate) async fn read_source(
         return Err(WorkspaceError::safe_mode());
     }
     validate_session_id(session_id)?;
+    let record = host.workspace.record(session_id)?;
+    host.workspace.require_execution_owner(&record)?;
     let blocks = persisted_history_blocks(host, session_id).await?;
     let files = if approved.is_empty() {
         Vec::new()

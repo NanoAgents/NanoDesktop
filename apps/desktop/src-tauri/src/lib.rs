@@ -810,6 +810,14 @@ pub fn run() -> Result<(), tauri::Error> {
         None
     };
     let mut context = tauri::generate_context!();
+    #[cfg(debug_assertions)]
+    if e2e_directories.is_some() {
+        let matching_origin = context.config().build.dev_url.as_ref().is_some_and(|url| {
+            std::env::var(E2E_AUTOMATION_PAGE_ORIGIN_ENV)
+                .is_ok_and(|expected| url.origin().ascii_serialization() == expected)
+        });
+        eprintln!("[e2e] isolated host, matching build origin={matching_origin}");
+    }
     // Windows, the taskbar and the tray show small sizes: use the simplified
     // mark that the icon file carries at 32-64 px instead of letting the OS
     // shrink the full 256 px logo (the default pick from icons/icon.ico).
@@ -896,13 +904,36 @@ pub fn run() -> Result<(), tauri::Error> {
                             "E2E WebView automation requires a manually created main window",
                         )
                     })?;
-                let mut builder =
-                    tauri::WebviewWindowBuilder::from_config(app.handle(), main_config)?
-                        .data_directory(e2e_directories.webview_data_dir.clone());
-                if let Some(script) = &e2e_automation_script {
-                    builder = builder.initialization_script(script.as_str());
+                let handle = app.handle().clone();
+                let window_config = main_config.clone();
+                let profile = e2e_directories.webview_data_dir.clone();
+                let open_window = move || -> tauri::Result<()> {
+                    let mut builder =
+                        tauri::WebviewWindowBuilder::from_config(&handle, &window_config)?
+                            .data_directory(profile);
+                    if let Some(script) = &e2e_automation_script {
+                        builder = builder.initialization_script(script.as_str());
+                    }
+                    eprintln!("[e2e] creating main WebView");
+                    builder.build()?;
+                    eprintln!("[e2e] main WebView created");
+                    Ok(())
+                };
+                // Queue construction of the isolated Windows test window after
+                // setup. Tauri dispatches the actual build on the event loop.
+                // The normal app still uses its configured startup window.
+                #[cfg(windows)]
+                {
+                    let shutdown = app.handle().clone();
+                    tauri::async_runtime::spawn_blocking(move || {
+                        if let Err(error) = open_window() {
+                            eprintln!("[e2e] main WebView creation failed: {error}");
+                            shutdown.exit(1);
+                        }
+                    });
                 }
-                builder.build()?;
+                #[cfg(not(windows))]
+                open_window()?;
             }
             #[cfg(debug_assertions)]
             let app_data_dir = match &e2e_directories {
@@ -1035,6 +1066,10 @@ pub fn run() -> Result<(), tauri::Error> {
             // The Nano account, relay and cloud window (ADR-047 to ADR-049):
             // nothing contacts a Nano server here; a stored session is
             // restored after first paint, and never in safe mode.
+            #[cfg(debug_assertions)]
+            if e2e_isolated {
+                eprintln!("[e2e] opening account service");
+            }
             let nano_host = nano::install(app, &app_data_dir, safe_mode, e2e_isolated);
             // Opt-in background receiving of work from a paired device: it
             // looks only at local state until the person switches it on, and
@@ -1098,6 +1133,10 @@ pub fn run() -> Result<(), tauri::Error> {
             if let Some(server) = agent_server {
                 server.start(app.handle().clone());
             }
+            #[cfg(debug_assertions)]
+            if e2e_isolated {
+                eprintln!("[e2e] host setup complete");
+            }
             Ok(())
         })
         .invoke_handler(guarded_commands(tauri::generate_handler![
@@ -1153,6 +1192,9 @@ pub fn run() -> Result<(), tauri::Error> {
             nano::web_dialog_transfer::nano_web_dialog_offers_v1,
             nano::web_dialog_transfer::nano_web_dialog_offers_v2,
             nano::web_dialog_transfer::nano_web_dialog_accept_v1,
+            nano::web_dialog_transfer::nano_web_dialog_accept_v2,
+            nano::web_origin::nano_web_dialog_start_v1,
+            nano::web_origin::nano_web_dialog_origin_v1,
             nano::web_send::nano_web_send_preview_v1,
             nano::web_send::nano_web_send_receipt_v1,
             nano::web_send::nano_web_send_v1,

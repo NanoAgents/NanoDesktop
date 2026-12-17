@@ -9,6 +9,7 @@
   import { webDialogOfferTime, type WebDialogSource } from './webDialogStart';
 
   interface Props {
+    canReceiveWeb: boolean;
     /** The dialog this chat will continue; none until the person has chosen one. */
     dialog: NanoWebDialogV1 | undefined;
     /** Where the chosen dialog came from. */
@@ -30,7 +31,7 @@
     onAccept: (offer: NanoWebDialogOfferV2) => void;
     onRemove: () => void;
   }
-  let { dialog, source, origin, opening, offers, loadingOffers, disabled, onChoose, onShowOffers, onHideOffers, onAccept, onRemove }: Props = $props();
+  let { dialog, source, origin, opening, offers, loadingOffers, disabled, canReceiveWeb, onChoose, onShowOffers, onHideOffers, onAccept, onRemove }: Props = $props();
 </script>
 
 <div class="dialog-row" role="group" aria-label={$t('Continue a saved Web dialog…')}>
@@ -44,17 +45,19 @@
         <span>{$t('Saved Web dialog: {0} messages, {1} files', [dialog.messages, dialog.attachments])}</span>
       {/if}
     </span>
-    {#if source === 'web' && origin}
+    {#if canReceiveWeb && source === 'web' && origin}
       <WebContextLink {...origin} original {disabled} />
     {/if}
     <button type="button" class="dialog-row__remove" {disabled} onclick={onRemove} aria-label={$t('Remove the saved Web dialog')} title={$t('Remove the saved Web dialog')}>
       <X size={13} aria-hidden="true" />
     </button>
   {:else}
+    {#if canReceiveWeb}
     <button type="button" class="dialog-row__choose" disabled={disabled || opening || loadingOffers} aria-busy={loadingOffers || undefined} aria-expanded={offers !== undefined} onclick={offers === undefined ? onShowOffers : onHideOffers}>
       {#if loadingOffers}<Spinner size={12} />{:else}<MessageSquareShare size={13} aria-hidden="true" />{/if}
       <span>{$t('From Nano Web…')}</span>
     </button>
+    {/if}
     <button type="button" class="dialog-row__choose" disabled={disabled || opening} aria-busy={opening || undefined} onclick={onChoose}>
       {#if opening}<Spinner size={12} />{:else}<FileArchive size={13} aria-hidden="true" />{/if}
       <span>{$t('From archive…')}</span>
@@ -62,7 +65,7 @@
   {/if}
 </div>
 
-{#if !dialog && offers !== undefined}
+{#if canReceiveWeb && !dialog && offers !== undefined}
   <div class="dialog-offers" role="group" aria-label={$t('Continue with context')}>
     <span class="dialog-offers__caption">{$t('Continue with context')}</span>
     {#if offers.length === 0}

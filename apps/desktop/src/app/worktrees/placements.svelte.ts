@@ -2,9 +2,9 @@ import { remoteMode } from '../nano/remoteMode';
 import type { ChatPlacementV1, WorkspacePlacementCommandV1, WorkspacePlacementResultV1 } from '../../../../../contracts/workspace-placement-v1';
 
 /** The placement client, loaded on first use so first paint stays small. */
-export async function placementRequest(command: WorkspacePlacementCommandV1): Promise<WorkspacePlacementResultV1> {
+export async function placementRequest(command: WorkspacePlacementCommandV1, webDialogRequestId?: string): Promise<WorkspacePlacementResultV1> {
   const { placementHost } = await import('../../host-api/placementClient');
-  return placementHost.request(command);
+  return placementHost.request(command, webDialogRequestId);
 }
 
 /**

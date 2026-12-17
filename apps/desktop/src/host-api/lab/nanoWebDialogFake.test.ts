@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NanoWebDialogAcceptedV1, NanoWebDialogOfferV1, NanoWebDialogV1 } from '../../../../../contracts/nano-web-dialog-v1';
-import { createNanoWebDialogClient } from '../nanoWebDialogClient';
+import { createNanoWebDialogClient, readWebOrigin } from '../nanoWebDialogClient';
 import { acceptWebDialogOffer, loadWebDialogOffers, openWebDialog } from '../../app/shell/webDialogActions';
 import type { ProjectSummary, WorkspaceResult } from './labContracts';
 import type { LabHost } from './labHost';
@@ -172,6 +172,33 @@ describe('UI Lab incoming Web context', () => {
       expect(await rejection(host.invoke(ACCEPT, { request })), JSON.stringify(request)).toBe('not-found');
     }
     expect(snapshotOfHost(host)).toBe(before);
+  });
+
+  it('binds a local creation once before the first message, without trusting an id from another chat', async () => {
+    const host = labHost('demo', { nano: 'signed-in' });
+    const [offer] = await host.invoke<readonly NanoWebDialogOfferV1[]>(OFFERS);
+    if (!offer) throw new Error('Expected an offer.');
+    const { workspaceId, transferId } = offer;
+    const client = createNanoWebDialogClient((command, args) => host.invoke(command, args));
+    const copy = await client.accept(offer);
+    await host.invoke('set_project_trust', { projectId: copy.workspaceId, trustState: 'trusted' });
+    const create = async (id: string | undefined) => {
+      const result = await host.invoke<WorkspaceResult>(id ? 'nano_web_dialog_start_v1' : 'workspace_command_v15', {
+        command: { type: 'createSession', workspaceId: copy.workspaceId, harness: 'nano', permissionMode: 'read-only',
+          model: { id: 'auto', provider: 'nano', name: 'Auto' } },
+        ...(id ? { webDialogRequestId: id } : {}),
+      });
+      if (result.type !== 'session') throw new Error('Expected the new session.');
+      return result.snapshot.session.id;
+    };
+    const lookup = (sessionId: string) => readWebOrigin({ sessionId }, (command, args) => host.invoke(command, args));
+    expect(await rejection(create('00000000-0000-4000-8000-000000000001'))).toMatchObject({ code: 'CONFLICT' });
+    expect(await lookup(await create(undefined))).toBeUndefined();
+    const id = await create(copy.firstRequestId);
+    expect(await lookup(id)).toEqual({ workspaceId, transferId });
+    expect(await rejection(create(copy.firstRequestId))).toMatchObject({ code: 'CONFLICT' });
+    await host.invoke('nano_account_sign_out_v1');
+    expect(await lookup(id)).toBeUndefined();
   });
 
   it('a lost acknowledgement keeps the copy, repeats only the confirmation and never adds a second project', async () => {

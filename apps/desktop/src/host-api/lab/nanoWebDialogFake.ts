@@ -1,10 +1,14 @@
 import type {
   NanoWebDialogAcceptRequestV1,
   NanoWebDialogAcceptedV1,
+  NanoWebDialogAcceptedV2,
   NanoWebDialogOfferV2,
+  NanoWebDialogOriginRequestV1,
+  NanoWebDialogOriginV1,
   NanoWebDialogV1,
 } from '../../../../../contracts/nano-web-dialog-v1';
-import type { LabHandlers } from './labHandlers';
+import { workspaceFailure } from './labErrors';
+import type { LabArgs, LabHandlers } from './labHandlers';
 import { labUuid } from './labRandom';
 import type { LabState } from './labState';
 import type { LabNanoAccount } from './nanoAccountFake';
@@ -77,12 +81,17 @@ export function createLabNanoWebDialog(
   account: LabNanoAccount,
   scenario: LabWebDialogScenario,
   incoming: LabWebContextScenario = 'ready',
+  startChat: (name: 'workspace_command_v15' | 'workspace_placement_v1', args: LabArgs) => unknown,
 ): LabHandlers {
   let imported = 0;
   /** Imports recorded locally: the host's ledger, keyed by transfer id. */
   const recorded = new Map<string, NanoWebDialogV1>();
   /** Offers the server no longer lists. */
   const confirmed = new Set<string>();
+  type Binding = { generation: number; project: string; reference: NanoWebDialogOriginV1 };
+  const bound = new Map<string, Binding>();
+  let pending: (Binding & { request: string }) | undefined;
+  let accepted = 0;
   let lostOnce = false;
 
   function refuseUnlessUsable(): void {
@@ -131,11 +140,23 @@ export function createLabNanoWebDialog(
 
   function offers(): readonly NanoWebDialogOfferV2[] {
     refuseUnlessUsable();
+    if (account.status().capabilities?.contextTransfer === false) throw 'unavailable';
     if (incoming === 'empty') return [];
     const selected = account.status().selectedWorkspaceId;
     return waiting()
       .filter((offer) => offer.workspaceId === selected)
       .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  }
+
+  function created(request: string, sessionId: string): void {
+    if (pending?.request !== request) return;
+    const accepted = pending;
+    pending = undefined;
+    const session = state.sessions.get(sessionId);
+    if (session?.harness === 'nano' && session.workspaceId === accepted.project && !session.runId
+      && account.generation() === accepted.generation && account.status().selectedWorkspaceId === accepted.reference.workspaceId) {
+      bound.set(sessionId, accepted);
+    }
   }
 
   return {
@@ -149,27 +170,65 @@ export function createLabNanoWebDialog(
     nano_web_dialog_offers_v1: () => offers().map(({ transferId, workspaceId, workspaceName, createdAt, expiresAt, opened }) =>
       ({ transferId, workspaceId, workspaceName, createdAt, expiresAt, opened })),
     nano_web_dialog_offers_v2: offers,
-    nano_web_dialog_accept_v1: (args): NanoWebDialogAcceptedV1 => {
-      refuseUnlessUsable();
-      const { request } = (args ?? {}) as { request?: NanoWebDialogAcceptRequestV1 };
-      const selected = account.status().selectedWorkspaceId;
-      // Identified by both values, among the offers the server still lists for this workspace.
-      const offer = waiting().find(
-        (item) => item.transferId === request?.transferId && item.workspaceId === request.workspaceId && item.workspaceId === selected,
-      );
-      if (!offer || incoming === 'empty' || incoming === 'gone') throw 'not-found';
-      if (incoming === 'busy') throw 'dialog-busy';
-      // A recorded import is never repeated: only the confirmation is.
-      const dialog = recorded.get(offer.transferId)
-        ?? { workspaceId: addRestrictedProject(), messages: 4, attachments: 1, context: LAB_WEB_DIALOG_CONTEXT };
-      recorded.set(offer.transferId, dialog);
-      if (incoming === 'lost-ack' && !lostOnce) {
-        lostOnce = true;
-        return { ...dialog, acknowledged: false };
-      }
-      confirmed.add(offer.transferId);
-      recorded.delete(offer.transferId);
-      return { ...dialog, acknowledged: true };
+    nano_web_dialog_origin_v1: (args): NanoWebDialogOriginV1 | null => {
+      const { request } = (args ?? {}) as { request?: NanoWebDialogOriginRequestV1 };
+      const current = account.status();
+      if (!request || state.safeMode || current.state !== 'signed-in' || current.capabilities?.contextTransfer === false) return null;
+      const session = state.sessions.get(request.sessionId);
+      const record = bound.get(request.sessionId);
+      if (!record || session?.harness !== 'nano' || session.runId || record.project !== session.workspaceId
+        || !state.projects.some((p) => p.id === record.project && p.trustState === 'trusted' && !p.missing)
+        || record.generation !== account.generation() || current.selectedWorkspaceId !== record.reference.workspaceId) return null;
+      return record.reference;
     },
+    nano_web_dialog_start_v1: async (args) => {
+      const id = args.webDialogRequestId;
+      const command = args.command as { type?: string; harness?: string; workspaceId?: string } | undefined;
+      if (!command || command.harness !== 'nano' || (command.type !== 'createSession' && command.type !== 'createChat')) {
+        throw workspaceFailure('INVALID_ARGUMENT');
+      }
+      const current = account.status();
+      if (state.safeMode || current.state !== 'signed-in' || current.capabilities?.contextTransfer === false
+        || typeof id !== 'string' || id !== pending?.request || command.workspaceId !== pending.project
+        || account.generation() !== pending.generation || current.selectedWorkspaceId !== pending.reference.workspaceId) {
+        throw workspaceFailure('CONFLICT');
+      }
+      const answer = await startChat(command.type === 'createSession' ? 'workspace_command_v15' : 'workspace_placement_v1', { command });
+      const opened = answer as { snapshot?: { session: { id: string } } };
+      if (opened.snapshot) created(id, opened.snapshot.session.id);
+      return answer;
+    },
+    nano_web_dialog_accept_v1: (args): NanoWebDialogAcceptedV1 => {
+      const { firstRequestId: _id, ...answer } = accept(args);
+      return answer;
+    },
+    nano_web_dialog_accept_v2: accept,
   };
+
+  function accept(args: LabArgs): NanoWebDialogAcceptedV2 {
+    refuseUnlessUsable();
+    if (account.status().capabilities?.contextTransfer === false) throw 'unavailable';
+    const { request } = (args ?? {}) as { request?: NanoWebDialogAcceptRequestV1 };
+    const selected = account.status().selectedWorkspaceId;
+    // Identified by both values, among the offers the server still lists for this workspace.
+    const offer = waiting().find(
+      (item) => item.transferId === request?.transferId && item.workspaceId === request.workspaceId && item.workspaceId === selected,
+    );
+    if (!offer || incoming === 'empty' || incoming === 'gone') throw 'not-found';
+    if (incoming === 'busy') throw 'dialog-busy';
+    // A recorded import is never repeated: only the confirmation is.
+    const dialog = recorded.get(offer.transferId)
+      ?? { workspaceId: addRestrictedProject(), messages: 4, attachments: 1, context: LAB_WEB_DIALOG_CONTEXT };
+    recorded.set(offer.transferId, dialog);
+    const firstRequestId = labUuid('web-copy-' + (++accepted));
+    pending = { request: firstRequestId, generation: account.generation(), project: dialog.workspaceId,
+      reference: { transferId: offer.transferId, workspaceId: offer.workspaceId } };
+    if (incoming === 'lost-ack' && !lostOnce) {
+      lostOnce = true;
+      return { ...dialog, firstRequestId, acknowledged: false };
+    }
+    confirmed.add(offer.transferId);
+    recorded.delete(offer.transferId);
+    return { ...dialog, firstRequestId, acknowledged: true };
+  }
 }

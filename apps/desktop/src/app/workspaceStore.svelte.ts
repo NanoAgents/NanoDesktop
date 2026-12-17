@@ -75,6 +75,8 @@ export interface InboxApproval {
 }
 
 export interface NewChatRequest {
+  /** One local creation request, issued by the verified Web importer. */
+  webDialogRequestId?: string;
   workspaceId: string;
   harness: HarnessKind;
   model?: WorkspaceModel;
@@ -1008,7 +1010,7 @@ export class WorkspaceStore {
       ...(placement.worktree ? { worktree: placement.worktree } : {}),
       ...(placement.continuedFrom ? { continuedFrom: placement.continuedFrom } : {}),
       ...(placement.branch ? { branch: placement.branch } : {}),
-    });
+    }, request.webDialogRequestId);
     if (result.type !== 'created') throw new WorkspaceOperationError('CONFLICT', 'The host returned an unexpected create-session result.');
     placements.put(result.placement);
     return { type: 'session', snapshot: result.snapshot };
@@ -1036,7 +1038,7 @@ export class WorkspaceStore {
           permissionMode: request.permissionMode,
           ...(model ? { model } : {}),
           ...(options.title ? { title: options.title } : {}),
-        });
+        }, request.webDialogRequestId);
     if (result.type !== 'session' && result.type !== 'accepted') {
       throw new WorkspaceOperationError('CONFLICT', 'The host returned an unexpected create-session result.');
     }

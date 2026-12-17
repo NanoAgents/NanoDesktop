@@ -137,7 +137,7 @@ export interface LabNanoAccount {
   expire(): void;
 }
 
-export function createLabNanoAccount(scenario: LabNanoScenario, bus: LabEventBus, clock: LabClock, safeMode: boolean = false, executionHosts: boolean = false): LabNanoAccount {
+export function createLabNanoAccount(scenario: LabNanoScenario, bus: LabEventBus, clock: LabClock, safeMode: boolean = false, executionHosts: boolean = false, contextTransfer?: boolean): LabNanoAccount {
   const workspaces = scenario === 'free' || scenario === 'exhausted' ? [PERSONAL] : [PERSONAL, TEAM];
   // Safe mode restores nothing: the host reports a signed-out account whatever is stored.
   let status: NanoAccountStatusV1 = initial(safeMode ? 'signed-out' : scenario, workspaces);
@@ -191,7 +191,7 @@ export function createLabNanoAccount(scenario: LabNanoScenario, bus: LabEventBus
       workspaces: rows,
       selectedWorkspaceId: workspaceId,
       entitlements: entitlementsFor(variant, workspaceId),
-      capabilities: executionHosts ? { ...CAPABILITIES, executionHosts: true } : CAPABILITIES,
+      capabilities: { ...CAPABILITIES, ...(executionHosts ? { executionHosts } : {}), ...(contextTransfer === undefined ? {} : { contextTransfer }) },
       credentialStore: 'os',
       busy: false,
       lastError: null,

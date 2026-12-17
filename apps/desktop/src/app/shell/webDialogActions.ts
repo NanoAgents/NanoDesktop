@@ -1,5 +1,5 @@
 import type {
-  NanoWebDialogAcceptedV1,
+  NanoWebDialogAcceptedV2,
   NanoWebDialogOfferV1,
   NanoWebDialogTransferErrorV1,
   NanoWebDialogV1,
@@ -32,7 +32,7 @@ export type WebDialogOffersOutcome =
   | { readonly kind: 'failed'; readonly code: NanoWebDialogTransferErrorV1; readonly message: string };
 
 export type WebDialogAcceptOutcome =
-  | { readonly kind: 'opened'; readonly dialog: NanoWebDialogV1; readonly acknowledged: boolean }
+  | { readonly kind: 'opened'; readonly dialog: Omit<NanoWebDialogAcceptedV2, 'acknowledged'>; readonly acknowledged: boolean }
   | { readonly kind: 'failed'; readonly code: NanoWebDialogTransferErrorV1; readonly message: string };
 
 function failure(error: unknown): { readonly kind: 'failed'; readonly code: NanoWebDialogTransferErrorV1; readonly message: string } {
@@ -57,7 +57,7 @@ export async function loadWebDialogOffers(
  */
 export async function acceptWebDialogOffer(
   offer: Pick<NanoWebDialogOfferV1, 'transferId' | 'workspaceId'>,
-  accept: (request: { readonly transferId: string; readonly workspaceId: string }) => Promise<NanoWebDialogAcceptedV1> = nanoWebDialog.accept,
+  accept: (request: { readonly transferId: string; readonly workspaceId: string }) => Promise<NanoWebDialogAcceptedV2> = nanoWebDialog.accept,
 ): Promise<WebDialogAcceptOutcome> {
   try {
     const { acknowledged, ...dialog } = await accept({ transferId: offer.transferId, workspaceId: offer.workspaceId });

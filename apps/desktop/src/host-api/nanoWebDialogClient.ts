@@ -1,11 +1,14 @@
 import {
-  NANO_WEB_DIALOG_ACCEPT_COMMAND,
+  NANO_WEB_DIALOG_ACCEPT_COMMAND_V2,
   NANO_WEB_DIALOG_IMPORT_COMMAND,
   NANO_WEB_DIALOG_OFFERS_COMMAND_V2,
+  NANO_WEB_DIALOG_ORIGIN_COMMAND,
   type NanoWebDialogAcceptRequestV1,
-  type NanoWebDialogAcceptedV1,
+  type NanoWebDialogAcceptedV2,
   type NanoWebDialogErrorV1,
   type NanoWebDialogOfferV2,
+  type NanoWebDialogOriginRequestV1,
+  type NanoWebDialogOriginV1,
   type NanoWebDialogTransferErrorV1,
   type NanoWebDialogV1,
 } from '../../../../contracts/nano-web-dialog-v1';
@@ -95,12 +98,25 @@ export function decodeNanoWebDialogOffers(value: unknown): readonly NanoWebDialo
   return offers;
 }
 
-export function decodeNanoWebDialogAccepted(value: unknown): NanoWebDialogAcceptedV1 | undefined {
+export function decodeNanoWebDialogAccepted(value: unknown): NanoWebDialogAcceptedV2 | undefined {
   const dialog = decodeNanoWebDialog(value);
   if (!dialog) return undefined;
-  const { acknowledged } = value as Record<string, unknown>;
+  const { acknowledged, firstRequestId } = value as Record<string, unknown>;
   if (typeof acknowledged !== 'boolean') return undefined;
-  return { ...dialog, acknowledged };
+  if (firstRequestId !== undefined && (!text(firstRequestId)
+    || !/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(firstRequestId))) return undefined;
+  return { ...dialog, acknowledged, ...(firstRequestId ? { firstRequestId } : {}) };
+}
+
+/** Older hosts, stale ownership and missing or unreadable references all hide the link. */
+export async function readWebOrigin(request: NanoWebDialogOriginRequestV1, invoke: HostInvoke = hostInvoke): Promise<NanoWebDialogOriginV1 | undefined> {
+  try {
+    const value = await invoke<unknown>(NANO_WEB_DIALOG_ORIGIN_COMMAND, { request: { sessionId: request.sessionId } });
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return;
+    const { workspaceId, transferId } = value as Record<string, unknown>;
+    if (text(workspaceId) && text(transferId) && TRANSFER_ID.test(transferId)) return { workspaceId, transferId };
+  } catch { /* No reference available. */ }
+  return undefined;
 }
 
 export interface NanoWebDialogClient {
@@ -109,7 +125,7 @@ export interface NanoWebDialogClient {
   /** The offers waiting for this computer in the selected workspace. Nothing is downloaded. */
   offers(): Promise<readonly NanoWebDialogOfferV2[]>;
   /** Imports the one offer the person chose, by transfer id and workspace. */
-  accept(request: NanoWebDialogAcceptRequestV1): Promise<NanoWebDialogAcceptedV1>;
+  accept(request: NanoWebDialogAcceptRequestV1): Promise<NanoWebDialogAcceptedV2>;
 }
 
 /** The invoke seam lets the UI Lab host answer in tests, as for the Nano account client. */
@@ -140,7 +156,7 @@ export function createNanoWebDialogClient(invoke: HostInvoke): NanoWebDialogClie
     async accept(request) {
       let answer: unknown;
       try {
-        answer = await invoke<unknown>(NANO_WEB_DIALOG_ACCEPT_COMMAND, { request: { transferId: request.transferId, workspaceId: request.workspaceId } });
+        answer = await invoke<unknown>(NANO_WEB_DIALOG_ACCEPT_COMMAND_V2, { request: { transferId: request.transferId, workspaceId: request.workspaceId } });
       } catch (failure) {
         throw new NanoWebDialogOperationError(nanoWebDialogTransferError(failure));
       }

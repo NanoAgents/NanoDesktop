@@ -38,7 +38,7 @@
     onTrust: (workspace: WorkspaceSummary) => void;
     onNavigate?: () => void;
     onDeleteSession: (sessionId: string) => void;
-    onMoveWork: (sessionId: string) => void;
+    onMoveWork: (sessionId: string, destination?: 'web') => void;
     /** Hides the sidebar; absent in a narrow window, where it is a drawer. */
     onCollapse?: () => void;
     /** Shows a chat in a new pane beside the current one (split panes). */

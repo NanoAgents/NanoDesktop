@@ -1,4 +1,5 @@
 import { hostInvoke, type HostInvoke } from './transport';
+import { NANO_WEB_DIALOG_START_COMMAND } from '../../../../contracts/nano-web-dialog-v1';
 import type {
   ChatPlacementV1,
   ManagedWorktreeV1,
@@ -114,15 +115,17 @@ export function decodePlacementResult(value: unknown): WorkspacePlacementResultV
 }
 
 export interface PlacementClient {
-  request(command: WorkspacePlacementCommandV1): Promise<WorkspacePlacementResultV1>;
+  request(command: WorkspacePlacementCommandV1, webDialogRequestId?: string): Promise<WorkspacePlacementResultV1>;
 }
 
 export function createPlacementClient(invoke: HostInvoke): PlacementClient {
   return {
-    async request(command) {
+    async request(command, webDialogRequestId) {
       let result: unknown;
       try {
-        result = await invoke<unknown>('workspace_placement_v1', { command });
+        result = command.type === 'createChat' && webDialogRequestId
+          ? await invoke<unknown>(NANO_WEB_DIALOG_START_COMMAND, { command, webDialogRequestId })
+          : await invoke<unknown>('workspace_placement_v1', { command });
       } catch (error) {
         throw sessionToolError(error);
       }

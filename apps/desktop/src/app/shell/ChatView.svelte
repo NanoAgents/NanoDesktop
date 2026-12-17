@@ -528,6 +528,12 @@
       </header>
 
       {#key sessionId}<WorkStatus status={workStatus} />{/key}
+      {#if !remoteMode && !store.safeMode && session.harness === 'nano' && !session.runId && !isSidekick && !workRecovery
+        && workspace?.trust === 'trusted' && !workspace.missing && nanoAccount.signedIn && nanoAccount.status?.capabilities?.contextTransfer !== false}
+        {#await import('./WebChatOrigin.svelte') then link}
+          <link.default {sessionId} />
+        {/await}
+      {/if}
       {#if workRecovery}
         <p role="status" class="chat__transfer-status">{$t(NANO_WORK_STATUS_COPY[workRecovery.state])}</p>
       {/if}

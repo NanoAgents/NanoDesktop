@@ -1,3 +1,6 @@
+import type { WorkspaceCommand, WorkspaceResult } from './workspace-v15';
+import type { WorkspacePlacementCommandV1, WorkspacePlacementResultV1 } from './workspace-placement-v1';
+
 /**
  * Local main-window IPC for continuing a saved personal Nano Web dialog.
  * The command is excluded from Nano Web remote dispatch: it opens a native file
@@ -50,6 +53,30 @@ export type NanoWebDialogImportResultV1 = NanoWebDialogV1 | null;
 export const NANO_WEB_DIALOG_OFFERS_COMMAND = 'nano_web_dialog_offers_v1';
 export const NANO_WEB_DIALOG_OFFERS_COMMAND_V2 = 'nano_web_dialog_offers_v2';
 export const NANO_WEB_DIALOG_ACCEPT_COMMAND = 'nano_web_dialog_accept_v1';
+export const NANO_WEB_DIALOG_ACCEPT_COMMAND_V2 = 'nano_web_dialog_accept_v2';
+export const NANO_WEB_DIALOG_START_COMMAND = 'nano_web_dialog_start_v1';
+
+/** Only the local verified Web importer can authorize one new Nano session.
+ * The standard create commands still own the trust and runtime checks. */
+export interface NanoWebDialogStartRequestV1 {
+  readonly webDialogRequestId: string;
+  readonly command: (Extract<WorkspaceCommand, { type: 'createSession' }>
+    | Extract<WorkspacePlacementCommandV1, { type: 'createChat' }>) & { harness: 'nano' };
+}
+export type NanoWebDialogStartResultV1 = Extract<WorkspaceResult, { type: 'session' }>
+  | Extract<WorkspacePlacementResultV1, { type: 'created' }>;
+/** Read-only main-window lookup for a locally owned chat. No archive or
+ * content crosses this command. The server checks access again on open. */
+export const NANO_WEB_DIALOG_ORIGIN_COMMAND = 'nano_web_dialog_origin_v1';
+
+export interface NanoWebDialogOriginRequestV1 {
+  readonly sessionId: string;
+}
+
+export interface NanoWebDialogOriginV1 {
+  readonly workspaceId: string;
+  readonly transferId: string;
+}
 
 export interface NanoWebDialogOfferV2 extends NanoWebDialogOfferV1 {
   readonly messageCount?: number;
@@ -83,6 +110,12 @@ export interface NanoWebDialogAcceptedV1 extends NanoWebDialogV1 {
    * yet. Choosing the same offer again repeats only the confirmation.
    */
   readonly acknowledged: boolean;
+}
+
+export interface NanoWebDialogAcceptedV2 extends NanoWebDialogAcceptedV1 {
+  /** Single-use UUID for nano_web_dialog_start_v1. Absent on servers
+   * without a profile. Never enters a remote command, message or URL. */
+  readonly firstRequestId?: string;
 }
 
 export type NanoWebDialogTransferErrorV1 =
