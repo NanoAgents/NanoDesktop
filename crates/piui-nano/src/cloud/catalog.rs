@@ -108,14 +108,27 @@ enum GraphCadence {
     Interval,
 }
 
+/// V3 opts in to one nullable fact. Neither a provider status nor its error
+/// text can cross the IPC boundary, even if a server includes them.
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NanoCloudScheduleV3 {
+    #[serde(flatten)]
+    job: NanoCloudScheduleV1,
+    last_run_failed: Option<bool>,
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct NanoCloudSchedulesAnswerV2 {
+pub struct NanoCloudSchedulesAnswer<T> {
     protocol: u8,
     fence: NanoCloudHostFenceV1,
-    items: Vec<NanoCloudScheduleV1>,
+    items: Vec<T>,
     graph_schedules: Option<Vec<NanoCloudGraphScheduleV2>>,
 }
+
+pub type NanoCloudSchedulesAnswerV2 = NanoCloudSchedulesAnswer<NanoCloudScheduleV1>;
+pub type NanoCloudSchedulesAnswerV3 = NanoCloudSchedulesAnswer<NanoCloudScheduleV3>;
 
 fn graph_schedules(value: serde_json::Value) -> Option<Vec<NanoCloudGraphScheduleV2>> {
     let rows: Vec<NanoCloudGraphScheduleV2> = serde_json::from_value(value).ok()?;
@@ -142,6 +155,16 @@ fn graph_schedules(value: serde_json::Value) -> Option<Vec<NanoCloudGraphSchedul
 }
 
 impl NanoCloud {
+    pub(super) fn admit_work_catalog(
+        &self,
+        fence: &NanoCloudHostFenceV1,
+        family: &str,
+        version: u64,
+    ) -> Answer<Admitted> {
+        let catalog = self.admit_family(fence, "workcatalog", 1)?;
+        self.deliver(&catalog, self.admit_family(fence, family, version))
+    }
+
     async fn catalog_rows<T: DeserializeOwned>(
         &self,
         fence: &NanoCloudHostFenceV1,
@@ -263,21 +286,52 @@ impl NanoCloud {
         request: NanoCloudFencedRequestV1,
     ) -> Answer<NanoCloudSchedulesAnswerV2> {
         let admitted = self.admit_family(&request.fence, "automation", 2)?;
-        let url = self.url(&admitted.custody.workspace, &["catalog", "schedules"]);
-        let mut body = self.get_json(Operation::Catalog, &admitted, url).await?;
+        self.schedule_rows(&admitted, 2, true).await
+    }
+
+    /// Read visible schedule facts, including the known outcome of the last
+    /// runtime job. A graph grant is never inferred from the catalog grant.
+    ///
+    /// # Errors
+    /// Stale owner, missing work catalog or unavailable schedule list.
+    pub async fn schedules_v3(
+        &self,
+        request: NanoCloudFencedRequestV1,
+    ) -> Answer<NanoCloudSchedulesAnswerV3> {
+        let admitted = self.admit_work_catalog(&request.fence, "automation", 1)?;
+        let graphs = self
+            .admit_family(&request.fence, "automation", 2)
+            .is_ok_and(|grant| grant.epoch == admitted.epoch);
+        self.schedule_rows(&admitted, 3, graphs).await
+    }
+
+    async fn schedule_rows<T: DeserializeOwned>(
+        &self,
+        admitted: &Admitted,
+        protocol: u8,
+        graphs: bool,
+    ) -> Answer<NanoCloudSchedulesAnswer<T>> {
+        let mut url = self.url(&admitted.custody.workspace, &["catalog", "schedules"]);
+        if protocol == 3 {
+            url.set_query(Some("catalog=3"));
+        }
+        let mut body = self.get_json(Operation::Catalog, admitted, url).await?;
         let result = body
             .get_mut("schedules")
             .and_then(|rows| serde_json::from_value(rows.take()).ok())
             .ok_or_else(|| NanoCloudErrorV1::from(Code::UnsupportedServer))
-            .map(|items| NanoCloudSchedulesAnswerV2 {
-                protocol: 2,
+            .map(|items| NanoCloudSchedulesAnswer {
+                protocol,
                 fence: admitted.fence.clone(),
                 items,
-                graph_schedules: body
-                    .get_mut("graphSchedules")
-                    .and_then(|rows| graph_schedules(rows.take())),
+                graph_schedules: if graphs {
+                    body.get_mut("graphSchedules")
+                        .and_then(|rows| graph_schedules(rows.take()))
+                } else {
+                    None
+                },
             });
-        self.deliver(&admitted, result)
+        self.deliver(admitted, result)
     }
 
     // The existing chat route is authoritative for id 0 and every continuation.

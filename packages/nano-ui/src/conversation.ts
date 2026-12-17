@@ -12,6 +12,8 @@ import '../../../apps/desktop/src/shared/composer/composer.css';
 export { attachComposer, resizeComposer } from '../../../apps/desktop/src/shared/composer/composer';
 export { mountWorkStatus } from './workStatus.svelte';
 export { mountCaseFact } from './caseFact';
+export { mountWorkLine } from './workLine';
+export type { WorkLineV1 } from '../../../contracts/work-line-v1';
 export { mountWorkCatalog } from '../../../apps/desktop/src/shared/catalog/workCatalog';
 export { workChoices, currentWorkChoice } from '../../../apps/desktop/src/shared/catalog/workChoice';
 export type { WorkChoiceV1, WorkChoiceRowV1 } from '../../../contracts/work-choice-v1';

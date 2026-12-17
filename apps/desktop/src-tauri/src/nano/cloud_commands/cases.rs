@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use piui_nano::cloud::business::{
     NanoCloudAssistantRequestV1, NanoCloudCaseAnswerV1, NanoCloudCaseRequestV1,
-    NanoCloudCasesAnswerV1, NanoCloudTargetRequestV1,
+    NanoCloudCasesAnswerV1, NanoCloudCatalogRequestV1, NanoCloudTargetRequestV1,
 };
 use piui_nano::cloud::{
     NanoCloudErrorCodeV1 as Code, NanoCloudErrorV1, NanoCloudFencedRequestV1, NanoCloudHostFenceV1,
@@ -60,9 +60,19 @@ pub async fn nano_cloud_open_assistant_v1<R: Runtime>(
     open_checked(app, host, Destination::Assistant(decode(request)?)).await
 }
 
+#[tauri::command]
+pub async fn nano_cloud_open_catalog_v1<R: Runtime>(
+    app: AppHandle<R>,
+    host: State<'_, Arc<NanoHost>>,
+    request: Option<Value>,
+) -> Result<NanoCloudTargetAnswerV1, NanoCloudErrorV1> {
+    open_checked(app, host, Destination::Catalog(decode(request)?)).await
+}
+
 enum Destination {
     Record(NanoCloudTargetRequestV1),
     Assistant(NanoCloudAssistantRequestV1),
+    Catalog(NanoCloudCatalogRequestV1),
 }
 
 async fn open_checked<R: Runtime>(
@@ -82,6 +92,11 @@ async fn open_checked<R: Runtime>(
             request.fence.clone(),
             cloud.cloud.assistant_ticket(request).await?,
             // A local window failure leaves the grant intact. Allow manual retry.
+            Code::UpstreamUnavailable,
+        ),
+        Destination::Catalog(request) => (
+            request.fence.clone(),
+            cloud.cloud.catalog_ticket(request).await?,
             Code::UpstreamUnavailable,
         ),
     };

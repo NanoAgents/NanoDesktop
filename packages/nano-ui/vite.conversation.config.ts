@@ -41,12 +41,12 @@ function conversationBoundary(): Plugin {
         item.source = css.toString();
       }
       const prefix = normalizePath(repository) + '/';
-      const paths = [...new Set([...ids.filter(id => id.startsWith(prefix) && !id.includes('/node_modules/')).map(id => relative(repository, id).replaceAll('\\', '/')), 'packages/nano-ui/vite.conversation.config.ts', 'packages/nano-ui/package.json', 'contracts/case-fact-v1.ts', 'contracts/work-catalog-v1.ts', 'contracts/composer-presentation-v1.ts', 'contracts/conversation-presentation-v1.ts', 'contracts/workspace-v15.ts', 'apps/desktop/src/host-api/types.ts', 'pnpm-lock.yaml'])].sort();
+      const paths = [...new Set([...ids.filter(id => id.startsWith(prefix) && !id.includes('/node_modules/')).map(id => relative(repository, id).replaceAll('\\', '/')), 'packages/nano-ui/vite.conversation.config.ts', 'packages/nano-ui/package.json', 'contracts/case-fact-v1.ts', 'contracts/work-catalog-v1.ts', 'contracts/work-choice-v1.ts', 'contracts/work-line-v1.ts', 'contracts/composer-presentation-v1.ts', 'contracts/conversation-presentation-v1.ts', 'contracts/workspace-v15.ts', 'apps/desktop/src/host-api/types.ts', 'pnpm-lock.yaml'])].sort();
       const sourceFiles = paths.map(path => ({ path, sha256: hash(source(path)) }));
       const artifacts = Object.values(bundle).map(item => ({ path: item.fileName, sha256: hash(item.type === 'chunk' ? item.code : item.source) }));
       this.emitFile({ type: 'asset', fileName: 'conversation-manifest.json', source: JSON.stringify({
         manifestVersion: 1, package: '@piui/nano-ui', contractVersion: 1,
-        transport: 'owner-callbacks', exports: ['mountConversation', 'attachComposer', 'resizeComposer', 'mountWorkStatus', 'mountCaseFact', 'mountWorkCatalog'],
+        transport: 'owner-callbacks', exports: ['mountConversation', 'attachComposer', 'resizeComposer', 'mountWorkStatus', 'mountCaseFact', 'mountWorkCatalog', 'mountWorkLine', 'workChoices', 'currentWorkChoice'],
         entry: 'nano-conversation.js', stylesheet: 'nano-conversation.css', sourceEncoding: 'utf8-lf',
         sourceTreeSha256: hash(JSON.stringify(sourceFiles)), sourceFiles, artifacts,
       }, null, 2) + '\n' });

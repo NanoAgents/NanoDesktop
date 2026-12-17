@@ -85,10 +85,11 @@ import { workLocationKeyV1 } from '../../../../../contracts/work-location-v1';
 import type { CloudLocationContextV2 } from '../../../../../contracts/work-location-v2';
 import type { NanoCloudAgentV1 } from '../../../../../contracts/nano-cloud-catalog-v1';
 import type { CloudCatalogClient } from '../../host-api/nanoCloudCatalog';
+import { CATALOG_PAGE_GRANTS } from '../../../../../contracts/nano-cloud-schedules-v3';
 import { isNanoCloudBlank, isNanoCloudSessionId, type NanoCloudHistoryPageV1 } from '../../../../../contracts/nano-cloud-v1';
 import { NANO_CLOUD_RICH_FAMILY, type NanoCloudFileRefV1 } from '../../../../../contracts/nano-cloud-rich-v1';
 import type { NanoEntitlementsV1, NanoModeIdV1 } from '../../../../../contracts/nano-server-v1';
-import { NANO_CLOUD_ERROR_COPY, nanoCloudError, type NanoCloudClientErrorCode } from '../../host-api/nanoCloudErrors';
+import { NANO_CLOUD_ERROR_COPY, NanoCloudOperationError, nanoCloudError, type NanoCloudClientErrorCode } from '../../host-api/nanoCloudErrors';
 import { nanoCloudRichErrorCopy, type NanoCloudRichClientErrorCode } from '../../host-api/nanoCloudRichErrors';
 import { collectFullHistory, downloadHistoryFile, HistoryFileIndex, withServerFiles } from '../../shared/cloud-conversations/historyFiles';
 import type { ControlOptions } from '../../shared/cloud-conversations/messageControls';
@@ -411,6 +412,8 @@ export interface CloudCatalog {
   readonly tasks?: CloudCatalogClient['tasks'];
   readonly schedules?: CloudCatalogClient['schedules'];
   readonly schedulesV2?: CloudCatalogClient['schedulesV2'];
+  readonly schedulesV3?: CloudCatalogClient['schedulesV3'];
+  readonly open?: CloudCatalogClient['open'];
 }
 
 /** Slash is forbidden in server session ids, so agent drafts cannot alias a session. */
@@ -513,7 +516,18 @@ export class CloudConversations {
       const automation = hasCloudFamily(context, { id: 'automation', version: 1 });
       if (this.options.catalog && (agent || skills || automation)) {
         const port = this.options.catalog(() => this.current(owner) ? owner.fence : undefined);
+        const pages = hasCloudFamily(context, { id: 'workcatalog', version: 1 });
+        const launch = port.open;
+        const open: CloudCatalogClient['open'] = async (destination) => {
+          if (!this.current(owner)) throw new NanoCloudOperationError('stale-fence');
+          if (!launch || !pages || typeof destination !== 'string' || !Object.hasOwn(CATALOG_PAGE_GRANTS, destination)
+            || !hasCloudFamily(context, CATALOG_PAGE_GRANTS[destination])
+            || (destination === 'graphs' && !automation)) throw new NanoCloudOperationError('feature-unavailable');
+          await launch(destination);
+        };
         owner.catalog = {
+          ...(pages && launch && (skills || automation) && { open }),
+          ...(pages && automation && port.schedulesV3 && { schedulesV3: port.schedulesV3 }),
           ...(agent && port.agents && { agents: port.agents }),
           ...(skills && port.skills && { skills: port.skills }),
           ...(automation && port.tasks && port.schedules && { tasks: port.tasks, schedules: port.schedules }),

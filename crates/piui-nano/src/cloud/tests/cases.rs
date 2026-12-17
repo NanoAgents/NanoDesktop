@@ -255,6 +255,103 @@ async fn assistant_launch_requires_its_own_grant_and_exact_confirmation() {
 }
 
 #[tokio::test]
+async fn work_catalog_pages_require_current_grants_and_an_exact_destination() {
+    use super::business::{
+        NanoCloudCatalogDestinationV1 as Page, NanoCloudCatalogRequestV1 as Request,
+    };
+    let (server, _account, cloud) = cloud_server().await;
+    catalog_lists::catalogs(&server);
+    let old = open_location(&cloud).await;
+    let before = cloud_calls(&server).len();
+    for destination in [Page::Tasks, Page::Skills, Page::Schedule, Page::Graphs] {
+        assert_eq!(
+            cloud
+                .catalog_ticket(Request {
+                    fence: old.clone(),
+                    destination
+                })
+                .await
+                .err()
+                .unwrap()
+                .code,
+            Code::FeatureUnavailable
+        );
+    }
+    assert_eq!(cloud_calls(&server).len(), before);
+    server.state().cloud.as_mut().unwrap().context["families"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"workcatalog","version":1}));
+    let base = open_location(&cloud).await;
+    assert_eq!(
+        cloud
+            .catalog_ticket(Request {
+                fence: base.clone(),
+                destination: Page::Graphs
+            })
+            .await
+            .err()
+            .unwrap()
+            .code,
+        Code::FeatureUnavailable
+    );
+    let malformed = json!({"fence":to_value(&base),"destination":"tasks/1?run=true"});
+    assert!(serde_json::from_value::<Request>(malformed).is_err());
+    server.state().cloud.as_mut().unwrap().context["families"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"automation","version":2}));
+    let fence = open_location(&cloud).await;
+    let owner = cloud.admit(&fence).unwrap();
+    for (destination, target) in [
+        (Page::Skills, "skills"),
+        (Page::Tasks, "tasks"),
+        (Page::Schedule, "schedule"),
+        (Page::Graphs, "graphs"),
+    ] {
+        answer(
+            &server,
+            "launch",
+            200,
+            json!({
+                "url": format!("{}/api/hermes/sso/desktop?code=synthetic",server.origin),
+                "expiresAt":"later","target":target,"workspaceId":owner.custody.workspace,"profileId":owner.profile
+            }),
+        );
+        let ticket = cloud
+            .catalog_ticket(Request {
+                fence: fence.clone(),
+                destination,
+            })
+            .await
+            .unwrap();
+        assert!(ticket.url().is_some());
+        assert_eq!(cloud_calls(&server).last().unwrap().target, target);
+    }
+    answer(
+        &server,
+        "launch",
+        200,
+        json!({
+            "url":format!("{}/api/hermes/sso/desktop?code=synthetic",server.origin),
+            "expiresAt":"later","target":"graphs","workspaceId":owner.custody.workspace,"profileId":owner.profile
+        }),
+    );
+    assert_eq!(
+        cloud
+            .catalog_ticket(Request {
+                fence,
+                destination: Page::Tasks
+            })
+            .await
+            .err()
+            .unwrap()
+            .code,
+        Code::UnsupportedServer
+    );
+}
+
+#[tokio::test]
 async fn old_context_cannot_reopen_a_revoked_workspace() {
     let (server, _account, cloud) = cloud_server().await;
     business(&server);

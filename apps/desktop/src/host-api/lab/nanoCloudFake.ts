@@ -27,6 +27,7 @@ import { NANO_ACCOUNT_EVENT_V1 } from '../../../../../contracts/nano-account-v1'
 import { ASSISTANT_GRANTS_V1, NANO_CLOUD_OPEN_ASSISTANT_V1, type NanoCloudAssistantRequestV1 } from '../../../../../contracts/nano-cloud-assistants-v1';
 import { NANO_CLOUD_CATALOG_COMMANDS_V1 as catalog, type NanoCloudScheduleV1 } from '../../../../../contracts/nano-cloud-catalog-v1';
 import { NANO_CLOUD_SCHEDULES_V2, type NanoCloudSchedulesAnswerV2 } from '../../../../../contracts/nano-cloud-schedules-v2';
+import { NANO_CLOUD_SCHEDULES_V3, NANO_CLOUD_OPEN_CATALOG_V1, type NanoCloudSchedulesAnswerV3 } from '../../../../../contracts/nano-cloud-schedules-v3';
 import { NANO_MODE_IDS, type NanoModeIdV1 } from '../../../../../contracts/nano-server-v1';
 import { workLocationKeyV1, type CloudLocationContextV1, type HostFenceV1 } from '../../../../../contracts/work-location-v1';
 import { NANO_CLOUD_CONTEXT_COMMAND_V2, type CloudLocationContextV2 } from '../../../../../contracts/work-location-v2';
@@ -178,7 +179,7 @@ export interface LabNanoCloudOptions {
   /** Explicit fixture only. Ordinary Lab data does not declare a business grant. */
   readonly cases?: CaseScenario | 'ready' | 'missing' | 'conflict' | 'revoked';
   /** Explicit legacy and revision-bound schedule fixtures. */
-  readonly schedules?: 'runtime' | 'graphs';
+  readonly schedules?: 'runtime' | 'graphs' | 'catalog';
   /** Revocation after discovery affects only creation, never the department library. */
   readonly assistants?: 'new' | 'department' | 'both' | 'revoked';
 }
@@ -193,6 +194,8 @@ const sameFence = (left: HostFenceV1, right: HostFenceV1): boolean => left.locat
 const FENCE = object({ location: string, accountGeneration: option(u64) });
 const SCHEMAS = {
   catalog: object({ fence: FENCE }),
+  catalogPage: object({ fence: FENCE, destination: enumOf(['skills', 'tasks', 'schedule', 'graphs']) }),
+  catalogSkill: object({ fence: FENCE, agentId: u32 }),
   assistant: object({ fence: FENCE, destination: enumOf(['new', 'department']) }),
   cases: object({ fence: FENCE }),
   detail: object({ fence: FENCE, id: string }),
@@ -320,6 +323,7 @@ export function createLabNanoCloud(
     };
   }
 
+  const pages = cloudOptions.schedules === 'catalog';
   const { assistants } = cloudOptions;
   const creation = !!assistants && assistants !== 'department';
   const department = !!assistants && assistants !== 'new';
@@ -335,7 +339,8 @@ export function createLabNanoCloud(
       ...(department ? [ASSISTANT_GRANTS_V1.department] : []),
       ...(caseScenario(cloudOptions.cases) ? [{ id: 'business', version: 2 } as const] : []),
       ...(cloudOptions.schedules ? [{ id: 'automation', version: 1 } as const] : []),
-      ...(cloudOptions.schedules === 'graphs' ? [{ id: 'automation', version: 2 } as const] : []),
+      ...(cloudOptions.schedules === 'graphs' || pages ? [{ id: 'automation', version: 2 } as const] : []),
+      ...(pages ? [{ id: 'workcatalog', version: 1 } as const, { id: 'skills', version: 1 } as const] : []),
     ] };
   }
 
@@ -683,13 +688,33 @@ export function createLabNanoCloud(
     id: 'runtime', name: 'Synthetic digest', enabled: false, state: 'paused', scheduleKind: 'cron',
     intervalMinutes: null, cronExpression: '0 9 * * *', runAt: null, nextRunAt: null, lastRunAt: null,
   }];
+  const graphSchedules = [{
+    source: 'graph', id: 'bf0bb3ce-c528-4c40-8674-b295e62e9fba', draftId: 'cc5296d2-0cc0-4d95-a392-4c097253a5fa',
+    draftRevision: 7, name: 'Synthetic digest', enabled: true, state: 'scheduled', scheduleKind: 'interval',
+    intervalMinutes: 30, runAt: null, nextRunAt: '2026-12-17T16:30:00Z', lastRunAt: '2026-12-17T16:00:00Z', timeZone: 'UTC',
+  }] as const;
   const handlers: LabHandlers = {
     ...(caseScenario(cloudOptions.cases) ? caseLab(cloudOptions.cases, card, gate, admitFence) : {}),
+    [NANO_CLOUD_OPEN_CATALOG_V1]: async (args) => {
+      await gate(NANO_CLOUD_OPEN_CATALOG_V1);
+      const { fence } = admit(args, 'catalogPage');
+      if (!pages) throw refusal('feature-unavailable');
+      return answer(fence, {});
+    },
+    [catalog.skills]: async (args) => {
+      await gate(catalog.skills);
+      const { fence, request } = admit<{ fence: HostFenceV1; agentId: number }>(args, 'catalogSkill');
+      if (!pages || request.agentId !== 0) throw refusal('feature-unavailable');
+      return answer(fence, { items: [{ name: 'Table summary', description: 'Compare totals', category: 'Tables' }] });
+    },
     [catalog.tasks]: async (args) => {
       await gate(catalog.tasks);
       const { fence } = admit(args, 'catalog');
       if (!cloudOptions.schedules) throw refusal('feature-unavailable');
-      return answer(fence, { items: [] });
+      return answer(fence, { items: pages ? [{
+        id: 1, title: 'Synthetic report', state: 'Running', assignedAgentName: 'Editor',
+        createdAtUtc: '2026-12-17T08:00:00Z', completedAtUtc: null,
+      }] : [] });
     },
     [catalog.schedules]: async (args) => {
       await gate(catalog.schedules);
@@ -700,14 +725,19 @@ export function createLabNanoCloud(
     [NANO_CLOUD_SCHEDULES_V2]: async (args) => {
       await gate(NANO_CLOUD_SCHEDULES_V2);
       const { fence } = admit(args, 'catalog');
-      if (cloudOptions.schedules !== 'graphs') throw refusal('feature-unavailable');
+      if (cloudOptions.schedules !== 'graphs' && !pages) throw refusal('feature-unavailable');
       return {
-        protocol: 2, fence, items: jobs, graphSchedules: [{
-          source: 'graph', id: 'bf0bb3ce-c528-4c40-8674-b295e62e9fba', draftId: 'cc5296d2-0cc0-4d95-a392-4c097253a5fa',
-          draftRevision: 7, name: 'Synthetic digest', enabled: true, state: 'scheduled', scheduleKind: 'interval',
-          intervalMinutes: 30, runAt: null, nextRunAt: '2026-12-17T16:30:00Z', lastRunAt: '2026-12-17T16:00:00Z', timeZone: 'UTC',
-        }],
+        protocol: 2, fence, items: jobs, graphSchedules,
       } satisfies NanoCloudSchedulesAnswerV2;
+    },
+    [NANO_CLOUD_SCHEDULES_V3]: async (args) => {
+      await gate(NANO_CLOUD_SCHEDULES_V3);
+      const { fence } = admit(args, 'catalog');
+      if (!pages) throw refusal('feature-unavailable');
+      return {
+        protocol: 3, fence, graphSchedules,
+        items: jobs.map((job) => ({ ...job, lastRunAt: '2026-12-17T14:00:00Z', lastRunFailed: true })),
+      } satisfies NanoCloudSchedulesAnswerV3;
     },
     [B.cases]: async (args) => {
       await gate(B.cases);

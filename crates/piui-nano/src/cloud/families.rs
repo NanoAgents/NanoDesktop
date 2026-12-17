@@ -24,6 +24,7 @@ pub(super) const IMPLEMENTED_FAMILIES: &[(&str, u64)] = &[
     ("personas", 1),
     ("assistantcreate", 1),
     ("departmentassistants", 1),
+    ("workcatalog", 1),
     ("skills", 1),
     ("automation", 1),
     ("automation", 2),
