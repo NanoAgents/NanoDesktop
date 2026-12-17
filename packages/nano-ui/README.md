@@ -18,8 +18,8 @@ Only the remote uses a network transport. Its manifest lists protocol support,
 while a specific session is still limited to what the paired device advertises.
 
 The graph editor owns the version 1 draft interface and portable schema v5.
-It never speaks to the execution kernel. The server keeps its existing protocol 1
-kernel and admission checks. A release of this editor does not enable protocol 2.
+It never speaks to the execution kernel. The server chooses the kernel version
+and enforces admission. A release of this editor does not enable protocol 2.
 
 ## Execution status
 
@@ -96,6 +96,33 @@ first revision is known. Render IDs never reserve portable agent identifiers.
 module bytes through a static server, without Vite transforms or a Node global
 shim. The persistent browser verifies concurrent locales, keyboard editing,
 conflicts, uncertain saves, invalid import and host/CSS/portal isolation.
+
+## Optional cloud execution panel
+
+The same graph module exports `mountGraphExecution` independently of the editor.
+Check for that function when loading a cached module. Use a separate empty target
+and the models in `contracts/graph-execution-v1.ts`.
+
+```js
+const execution = graph.mountGraphExecution?.(element, {
+  contractVersion: 1, language: 'ru', appearance: 'system',
+  state: null, onAction: handleVerifiedGraphAction,
+});
+execution?.update(currentExecutionState);
+execution?.setAppearance('dark');
+execution?.update(null);
+await execution?.dispose();
+```
+
+The owner scopes the panel to the signed-in workspace and profile. Publish
+`draftRevision: null` and clear `preflight` on edits. Only send an answer
+for the saved draft and revision still selected. Publish the top-level run,
+accessible descendants and explicitly requested results. Keep the root's own
+step results, approvals and pending command receipts in the owner. Treat a
+callback as a request to check the active identity and revisions again.
+On revocation or a scope switch discard responses, clear and dispose the mount.
+Protocol 1 preserves draft editing and the existing controls without cloud
+preflight or an inferred upgrade. See ADR-089 for how the host handles stop.
 
 ## Remote shell
 

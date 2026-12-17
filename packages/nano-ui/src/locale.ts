@@ -4,6 +4,73 @@ import { lookupRussian } from '../../../apps/desktop/src/features/locale/ruCatal
 /** Embedded locale adapter: no localStorage, document.lang or host preferences. */
 export type Language = 'en' | 'ru';
 
+const executionRussian: Readonly<Record<string, string>> = {
+  'Cloud execution': 'Выполнение в облаке',
+  'Connection lost. Refresh the run after reconnecting.': 'Связь прервалась. Обновите запуск после восстановления соединения.',
+  'Check in cloud': 'Проверить в облаке',
+  'Checks saved version {0} without starting it.': 'Проверка сохранённой версии {0} без запуска.',
+  'Save the draft before checking it.': 'Сохраните черновик перед проверкой.',
+  'Available for new runs': 'Доступно для новых запусков',
+  'Step types': 'Типы шагов',
+  'Team actions': 'Действия с командой',
+  'Agent': 'Агент',
+  'Model without tools': 'Модель без инструментов',
+  'Script': 'Скрипт',
+  'Nested pipeline': 'Вложенный пайплайн',
+  'View the team': 'Просмотр состава',
+  'Observe': 'Наблюдение',
+  'Start a helper': 'Запуск помощника',
+  'Other': 'Другое',
+  'None': 'Нет',
+  'Check passed. The pipeline has not started.': 'Проверка пройдена. Пайплайн не запущен.',
+  'Run of version {0}': 'Запуск версии {0}',
+  'Level {0} · Version {1}': 'Уровень {0} · Версия {1}',
+  'Stop run': 'Остановить запуск',
+  'Confirm stop': 'Подтвердить остановку',
+  'Keep running': 'Продолжить выполнение',
+  'Stop this run and its nested runs? Completed steps will remain in history.': 'Остановить этот запуск вместе со всеми вложенными? Выполненные шаги останутся в истории.',
+  'Stop requested. Waiting for confirmation.': 'Остановка запрошена. Ждём подтверждения.',
+  'Refresh nested run': 'Обновить вложенный запуск',
+  'View nested run': 'Открыть вложенный запуск',
+  'View result': 'Открыть результат',
+  'Step result': 'Результат шага',
+  'Result source': 'Источник результата',
+  'Pipeline': 'Пайплайн',
+  'Run ID': 'Код запуска',
+  'Version {0}': 'Версия {0}',
+  'Step': 'Шаг',
+  'Failed': 'Ошибка',
+  'Stopped': 'Остановлен',
+  'Completed': 'Готово',
+  'Outcome unknown': 'Исход неизвестен',
+  'Running': 'Выполняется',
+  'Ready': 'Готов к запуску',
+  'Skipped': 'Пропущен',
+  'Paused': 'На паузе',
+  'Waiting for approval': 'Ожидает согласования',
+  'The cloud did not confirm the action. Refresh the run before trying again.': 'Облако не подтвердило действие. Обновите запуск перед повтором.',
+  'Your organization does not allow this model or provider. Choose an approved route.': 'Организация запрещает эту модель или поставщика. Выберите разрешённый маршрут.',
+  'Your organization requires a route that records usage. Choose a metered route.': 'Организация требует учитывать расход. Выберите маршрут с учётом расхода.',
+  'A nested pipeline calls itself, directly or indirectly. Remove the circular link.': 'Вложенный пайплайн вызывает сам себя напрямую или через другие пайплайны. Удалите циклическую связь.',
+  'The nesting exceeds the cloud limit. Reduce the number of levels.': 'Глубина вложенности превышает ограничение облака. Сократите число уровней.',
+  'A linked pipeline is missing or unavailable to this account.': 'Связанный пайплайн удалён или недоступен этому аккаунту.',
+  'A step uses a profile that cannot run in the cloud.': 'Профиль шага недоступен для запуска в облаке.',
+  'The selected model is unavailable to this account.': 'Выбранная модель недоступна этому аккаунту.',
+  'The cloud cannot run this type of step.': 'Облако не поддерживает этот тип шага.',
+  'A required capability is missing.': 'Отсутствует необходимая возможность.',
+  'The cloud cannot provide a required capability.': 'В облаке недоступна необходимая возможность.',
+  'This delegation is not permitted.': 'Передача задачи этому агенту запрещена.',
+  'The saved version changed. Reload it and check again.': 'Сохранённая версия изменилась. Загрузите её и повторите проверку.',
+  'The step changed. Refresh the nested run.': 'Шаг изменился. Обновите вложенный запуск.',
+  'The cloud worker is unavailable.': 'Исполнитель в облаке недоступен.',
+  'The cloud runtime is unavailable.': 'Среда выполнения в облаке недоступна.',
+  'The required execution version is unavailable.': 'Нужная версия среды выполнения недоступна.',
+  'This server does not support the cloud check.': 'Этот сервер не поддерживает проверку в облаке.',
+  'The result is no longer available.': 'Результат больше недоступен.',
+  'Resolve the issues before starting.': 'Устраните ошибки перед запуском.',
+  'The cloud could not confirm this operation.': 'Облако не подтвердило операцию.',
+};
+
 const russian: Readonly<Record<string, string>> = {
   'Execution target': 'Место выполнения',
   'Configured harness: {0}': 'Настроенный агент: {0}',
@@ -66,9 +133,11 @@ const russian: Readonly<Record<string, string>> = {
 export function translate(value: string, locale: Language): string {
   return locale === 'ru' ? russian[value] ?? lookupRussian(value) ?? value : value;
 }
-export function createTranslation(locale: Language) {
-  return readable((value: string, parameters: readonly unknown[] = []) =>
-    translate(value, locale).replace(/\{(\d+)\}/g, (token, index: string) => Number(index) < parameters.length ? String(parameters[Number(index)]) : token));
+export function createTranslation(locale: Language, scope: 'draft' | 'execution' = 'draft') {
+  return readable((value: string, parameters: readonly unknown[] = []) => {
+    const execution = locale === 'ru' && scope === 'execution' ? executionRussian[value] : undefined;
+    return (execution ?? translate(value, locale)).replace(/\{(\d+)\}/g, (token, index: string) => Number(index) < parameters.length ? String(parameters[Number(index)]) : token);
+  });
 }
 /** A fallback only; each mounted graph receives its own immutable locale context. */
 export const t = createTranslation('en');

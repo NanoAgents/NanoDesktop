@@ -69,6 +69,9 @@ pub(crate) struct FakeState {
     pub(crate) device_names: Vec<String>,
     pub(crate) revoked: Vec<String>,
     pub(crate) gateway_calls: Vec<GatewayCall>,
+    pub(crate) work_text_offer: Option<Value>,
+    pub(crate) work_text_posts: Vec<Value>,
+    pub(crate) refuse_work_text: bool,
     /// `POST /connect/token` waits for this before answering.
     pub(crate) token_gate: Option<Arc<Notify>>,
     /// Token requests received (counted before the gate).
@@ -282,6 +285,9 @@ impl FakeNano {
             device_names: Vec::new(),
             revoked: Vec::new(),
             gateway_calls: Vec::new(),
+            work_text_offer: None,
+            work_text_posts: Vec::new(),
+            refuse_work_text: false,
             token_gate: None,
             token_requests: 0,
             clients: Vec::new(),
@@ -595,6 +601,25 @@ async fn route(
     }
 
     match (method, path.as_str()) {
+        (Method::GET, "/api/desktop/v1/workspaces/ws_synthetic01/work-text") if authorized() => {
+            let offer = lock().work_text_offer.clone();
+            offer.map_or_else(
+                || error(404, "workspace_not_found"),
+                |value| json_response(200, &value),
+            )
+        }
+        (Method::POST, "/api/desktop/v1/workspaces/ws_synthetic01/work-text/answer")
+            if authorized() && session.is_empty() =>
+        {
+            let mut state = lock();
+            state
+                .work_text_posts
+                .push(serde_json::from_slice(&body).expect("JSON work text"));
+            if state.refuse_work_text {
+                return error(401, "token_expired");
+            }
+            json_response(200, &json!({"answer": "synthetic result"}))
+        }
         (Method::GET, "/api/desktop/v1/meta") if cloud() => {
             let mut meta = server_fixture("meta");
             for key in ["billing", "devices", "signup", "cloud"] {

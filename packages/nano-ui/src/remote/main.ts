@@ -108,8 +108,9 @@ async function main(target: HTMLElement): Promise<void> {
   gateModel.memoryKey = !identity.persistent;
 
   const connection = new RemoteConnection({
-    url: viewerSocketUrl(location, launch.device),
+    url: viewerSocketUrl(location, launch.device, launch.viewerProfile),
     deviceId: launch.device,
+    viewerProfile: launch.viewerProfile,
     identity,
     label: browserLabel(),
   });

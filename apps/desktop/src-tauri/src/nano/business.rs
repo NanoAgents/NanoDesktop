@@ -4,6 +4,7 @@ use std::sync::Arc;
 use piui_nano::NanoError;
 use piui_nano::account::business::{
     BusinessScope, Consent, CounterState, PracticeOffer, PracticeRequest, PublishCounter,
+    WorkTextOffer, WorkTextRequest,
 };
 use serde::Serialize;
 use tauri::State;
@@ -107,6 +108,26 @@ pub async fn nano_business_answer_v1(
         return Err(NanoError::Invalid.into());
     }
     Ok(host.live_account()?.business_answer(&request).await?)
+}
+
+#[tauri::command]
+pub async fn nano_work_text_offer_v1(
+    host: State<'_, Arc<NanoHost>>,
+    request: BusinessScope,
+) -> Result<WorkTextOffer, NanoCommandError> {
+    Ok(host.live_account()?.work_text_offer(&request).await?)
+}
+
+#[tauri::command]
+pub async fn nano_work_text_answer_v1(
+    host: State<'_, Arc<NanoHost>>,
+    request: WorkTextRequest,
+) -> Result<Option<String>, NanoCommandError> {
+    // The account compares the opaque version to the current offer before the POST.
+    if !Uuid::parse_str(&request.request_id).is_ok_and(|id| !id.is_nil()) {
+        return Err(NanoError::Invalid.into());
+    }
+    Ok(host.live_account()?.work_text_answer(&request).await?)
 }
 
 #[cfg(test)]

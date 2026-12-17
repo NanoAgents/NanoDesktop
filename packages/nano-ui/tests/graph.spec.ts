@@ -85,7 +85,7 @@ test('shared graph keeps the host isolated and preserves a conflicting draft thr
   await expect(page.locator('.svelte-flow__node-agent')).toHaveCount(JSON.parse(fixture).agents.length);
   await expect(page.locator('body')).toHaveCSS('background-color', 'rgb(250, 240, 230)');
   await expect(page.locator('html')).toHaveAttribute('lang', 'fr');
-  expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--piui-bg').trim())).toBe('');
+  expect(await page.evaluate(() => getComputedStyle(window.document.documentElement).getPropertyValue('--piui-bg').trim())).toBe('');
   await expect(page.locator('.nano-graph-root')).toHaveCSS('--piui-bg', '#ebefee');
   await page.screenshot({ path: testInfo.outputPath('shared-graph-light.png'), fullPage: true, animations: 'disabled' });
   await page.evaluate(() => window.nanoGraphFixture.appearance('dark'));

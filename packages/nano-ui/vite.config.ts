@@ -49,13 +49,13 @@ function sharedSurface(): Plugin {
       const schemaPath = 'contracts/system-file-v5.schema.json';
       const schema = sourceBytes(schemaPath);
       this.emitFile({ type: 'asset', fileName: 'system-file-v5.schema.json', source: schema });
-      const sourcePaths = [...new Set([...sources.map(id => relative(repository, id).replaceAll('\\', '/')), 'pnpm-lock.yaml', 'packages/nano-ui/package.json', 'packages/nano-ui/vite.config.ts', 'contracts/graph-drafts-v1.ts', schemaPath])].sort();
+      const sourcePaths = [...new Set([...sources.map(id => relative(repository, id).replaceAll('\\', '/')), 'pnpm-lock.yaml', 'packages/nano-ui/package.json', 'packages/nano-ui/vite.config.ts', 'contracts/graph-drafts-v1.ts', 'contracts/graph-execution-v1.ts', schemaPath])].sort();
       const sourceFiles = sourcePaths.map(path => ({ path, sha256: sha256(sourceBytes(path)) }));
       const artifacts = Object.values(bundle).map(item => ({ path: item.fileName, sha256: sha256(item.type === 'chunk' ? item.code : typeof item.source === 'string' ? item.source : item.source) }));
       if (!artifacts.some(item => item.path === 'system-file-v5.schema.json')) artifacts.push({ path: 'system-file-v5.schema.json', sha256: sha256(schema) });
       this.emitFile({ type: 'asset', fileName: 'manifest.json', source: JSON.stringify({
         manifestVersion: 1, package: '@piui/nano-ui', packageVersion: '0.1.0', contractVersion: 1,
-        transport: 'owner-callbacks', exports: ['mountGraphEditor'], portableSchemaVersion: 5,
+        transport: 'owner-callbacks', exports: ['mountGraphEditor', 'mountGraphExecution'], portableSchemaVersion: 5,
         entry: 'nano-graph.js', stylesheet: 'nano-graph.css', sourceEncoding: 'utf8-lf', sourceTreeSha256: sha256(JSON.stringify(sourceFiles)),
         sourceFiles, artifacts: artifacts.sort((a, b) => a.path.localeCompare(b.path)),
       }, null, 2) + '\n' });

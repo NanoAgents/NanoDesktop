@@ -14,6 +14,17 @@ absent and actual capabilities still come from the negotiated welcome.
 The independent execution registration may be online even with no browser
 link. Its presence allows neither a transfer nor a run from the browser.
 
+When the viewer manifest advertises `viewerProfileVersion: 1`, the owner
+can pin the selected live profile in the viewer's fragment as one
+`viewerProfile=desktop-v1` or `viewerProfile=headless-status-v1`. The viewer
+passes only this selector in the socket query. The relay checks it against
+the live link when attaching, and the viewer independently verifies the
+approval and welcome. A remembered desktop approval can skip the code only
+for the desktop. Missing selectors keep legacy negotiation. Empty, unknown,
+duplicate and mismatched selectors fail closed. A selector grants no access.
+Replace the frame on a new selection. A fragment change cannot retarget a
+running socket.
+
 ## Local admission
 
 In an existing `nano-harness host serve --interactive` console, enter
