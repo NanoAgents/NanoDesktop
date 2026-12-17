@@ -51,6 +51,7 @@ use crate::wire::{
 };
 
 pub mod avatar;
+pub mod business;
 
 /// Opens the authorization URL in the system browser. Runs on a blocking
 /// thread; `Err(())` reports `browser-failed`.
