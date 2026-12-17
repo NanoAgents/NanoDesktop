@@ -31,6 +31,8 @@
   import { nanoAccount } from '../nano/nanoAccount.svelte';
   import { remoteMode, hostSupports, pipelineSectionAvailable } from '../nano/remoteMode';
   import { openNanoCloud } from '../nano/openCloud';
+  import { workLocationKeyV1 } from '../../../../../contracts/work-location-v1';
+  import { useLocation } from '../location/context';
   import { useWorkspace } from './context';
 
   interface Props {
@@ -38,6 +40,7 @@
   }
   let { open = $bindable(false) }: Props = $props();
   const store = useWorkspace();
+  const location = useLocation();
   let input = $state<HTMLInputElement | null>(null);
 
   // The palette mounts lazily on first use, after the dialog's own open
@@ -94,6 +97,18 @@
   function run(action: () => void): void {
     open = false;
     action();
+  }
+
+  function showCloud(): void {
+    const offered = location.current?.cloudLocation;
+    if (offered === undefined) {
+      if (!remoteMode && nanoAccount.canUseCloud) void openNanoCloud();
+      return;
+    }
+    const key = workLocationKeyV1(offered);
+    // A location switch obeys the same unsaved-work guard as the picker.
+    // select rechecks availability after the person answers that guard.
+    store.guard(() => location.current?.select(key));
   }
 </script>
 
@@ -205,8 +220,8 @@
                 <Command.Item class="palette__item" value="action:nano-account" keywords={[$t('Nano account'), 'nano', 'account', 'sign in', 'credits', 'аккаунт']} onSelect={() => run(() => store.navigate({ name: 'settings', section: 'nano' }))}>
                   <UserRound size={15} /><span>{$t('Nano account')}</span>
                 </Command.Item>
-                {#if nanoAccount.canUseCloud}
-                  <Command.Item class="palette__item" value="action:nano-cloud" keywords={[$t('Open Nano Cloud'), 'nano', 'cloud', 'облако']} onSelect={() => run(() => void openNanoCloud())}>
+                {#if !remoteMode && nanoAccount.canUseCloud}
+                  <Command.Item class="palette__item" value="action:nano-cloud" keywords={[$t('Open Nano Cloud'), 'nano', 'cloud', 'облако']} onSelect={() => run(showCloud)}>
                     <Cloud size={15} /><span>{$t('Open Nano Cloud')}</span>
                   </Command.Item>
                 {/if}

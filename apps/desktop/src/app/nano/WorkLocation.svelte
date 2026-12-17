@@ -4,13 +4,47 @@
   import { t } from '../../features/locale/language';
   import { nanoAccount } from './nanoAccount.svelte';
   import { openNanoCloud } from './openCloud';
+  import { LOCAL_LOCATION_KEY_V1, workLocationKeyV1 } from '../../../../../contracts/work-location-v1';
+  import { useLocation } from '../location/context';
+  import LocationPicker from '../location/LocationPicker.svelte';
+  import { useWorkspace } from '../shell/context';
+
+  let { onNavigate = () => {} }: { onNavigate?: () => void } = $props();
+  const location = useLocation();
+  const store = useWorkspace();
+  const options = $derived((location.current?.available ?? []).map((item) => ({
+    key: workLocationKeyV1(item), kind: item.kind,
+    label: item.kind === 'cloud' ? $t('Nano Cloud') : $t('This computer'),
+  })));
+  const shown = $derived(location.current?.cloudShown ? location.current.selected : LOCAL_LOCATION_KEY_V1);
+
+  function choose(key: string): void {
+    if (key === shown) return;
+    if (key === LOCAL_LOCATION_KEY_V1) {
+      location.current?.showLocal();
+      onNavigate();
+      return;
+    }
+    store.guard(() => {
+      if (location.current?.select(key)) onNavigate();
+    });
+  }
 </script>
 
 {#if nanoAccount.canUseCloud}
   <div class="locations" role="group" aria-label={$t('Work location')}>
-    <span class="location current" role="img" aria-current="location" aria-label={$t('This computer')} title={$t('This computer')}>
-      <Monitor size={18} aria-hidden="true" />
-    </span>
+    {#if location.current?.view === 'cloud-pending'}
+      <button class="location" type="button" aria-label={$t('Show this computer')} title={$t('Show this computer')}
+        onclick={() => { location.current?.showLocal(); onNavigate(); }}>
+        <Monitor size={18} aria-hidden="true" />
+      </button>
+    {:else if options.length > 1}
+      <LocationPicker {options} selected={shown} label={$t('Work location')} onSelect={choose} />
+    {:else}
+      <span class="location current" role="img" aria-current="location" aria-label={$t('This computer')} title={$t('This computer')}>
+        <Monitor size={18} aria-hidden="true" />
+      </span>
+    {/if}
     <button class="location" type="button" aria-label={$t('Open Nano Cloud')} title={$t('Open Nano Cloud')}
       disabled={nanoAccount.action === 'cloud'} onclick={() => void openNanoCloud()}>
       <Cloud size={18} aria-hidden="true" />

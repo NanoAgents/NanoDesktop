@@ -28,12 +28,13 @@
     phonePanel?: 'sessions' | 'projects' | 'more';
     onPanel?: (panel: 'sessions' | 'projects' | 'more') => void;
     paletteOpen: boolean;
+    cloudShown?: boolean;
     onNavigate?: () => void;
     /** The sidebar is hidden: the first control brings it back. */
     sidebarHidden?: boolean;
     onShowSidebar?: () => void;
   }
-  let { onSearch, phonePanel, onPanel = () => {}, paletteOpen, onNavigate = () => {}, sidebarHidden = false, onShowSidebar = undefined }: Props = $props();
+  let { onSearch, cloudShown = false, phonePanel, onPanel = () => {}, paletteOpen, onNavigate = () => {}, sidebarHidden = false, onShowSidebar = undefined }: Props = $props();
   const store = useWorkspace();
   const siteBrowserAvailable = !hostRemote && typeof navigator !== 'undefined'
     && (!desktopAvailable || /^(Win|Linux)/.test(navigator.platform));
@@ -44,7 +45,7 @@
   /** Bumped to retry the lazy work-location chunk after a failed load. */
   let accessOpen = $state(false);
   let locationAttempt = $state(0);
-  const current = $derived(railCurrent(store.route));
+  const current = $derived(cloudShown ? undefined : railCurrent(store.route));
   const inboxCount = $derived(store.inboxApprovals.length);
   let lastChatId = $state('');
   $effect(() => {
@@ -213,7 +214,7 @@
       <!-- Never needed at first paint; its own chunk keeps the first-paint budget. -->
       {#key locationAttempt}
         {#await import('../nano/WorkLocation.svelte') then location}
-          <location.default />
+          <location.default {onNavigate} />
         {:catch}
           <IconButton size="lg" label={$t('Try again')} onclick={() => (locationAttempt += 1)}><History /></IconButton>
         {/await}

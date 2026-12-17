@@ -55,6 +55,34 @@ The one-use code binds the launch to the owner. Expiry, confirmation and the
 return path are server responsibilities. The host never persists a link or
 falls back to another destination.
 
+## Main window
+
+The rail and command palette can show the current cloud location in the
+desktop shell. The isolated web view remains available. A local editor with
+unsaved pipeline changes prevents automatic restoration of a cloud view.
+Manual switches use the ordinary navigation guard. The local shell retains
+its existing storage keys and never migrates those drafts to cloud storage.
+
+The cloud view stores drafts and the last route by account, workspace and
+profile. A matching fresh context is required to display them. Explicit
+sign-out cancels pending writes before clearing this account's cloud values
+only when the host has verified the issuer and device in this run. If no
+account was verified, an email, previous selection or cached identifier is
+insufficient to decide whose stored values can be erased.
+
+Hiding a live cloud chat leaves the same reader following its turn. Only a
+lost connection calls for a manual reconnect. Stop targets the displayed
+turn and its owner, including a first reply without a conversation ID. A
+successful request alone gives no terminal outcome. Neither a cloud chat nor
+a read-only case card certifies that the computer may shut down.
+
+The remote browser shell keeps its negotiated command allowlist. Its cloud
+clients also refuse local account commands before invoking the transport.
+The UI Lab can exercise a synthetic signed-in cloud with
+`?lab=demo&nano=signed-in`. Use `&cloudCases=ready`, `missing`, `conflict` or
+`revoked` to exercise the optional company grant. The regular fixture has no
+such grant and cannot launch an external page.
+
 ## Verification
 
 The fixtures under `contracts/fixtures/unified-shell` cover the server

@@ -19,6 +19,8 @@ import { marksRu } from './marks';
 import { modelsRu } from './models';
 import { nanoRu } from './nano';
 import { nanoBusinessRu } from './nanoBusiness';
+import { cloudRichRu } from './cloudRich';
+import { cloudCasesRu } from './cloudCases';
 import { pluginsRu } from './plugins';
 import { reasoningRu } from './reasoning';
 import { releaseRu } from './release';
@@ -54,6 +56,8 @@ export const featureRu: Readonly<Record<string, string>> = {
   ...modelsRu,
   ...nanoRu,
   ...nanoBusinessRu,
+  ...cloudRichRu,
+  ...cloudCasesRu,
   ...pluginsRu,
   ...reasoningRu,
   ...releaseRu,

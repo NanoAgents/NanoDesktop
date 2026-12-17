@@ -24,8 +24,118 @@
   import { remoteMode } from '../nano/remoteMode';
   import { remoteShell } from '../nano/remoteShell.svelte';
   import { scheduleBackgroundReceiveNotice } from '../nano/backgroundReceiveNotice';
+  import { nanoAccount } from '../nano/nanoAccount.svelte';
+  import type { NanoAccountStatusV1 } from '../../../../../contracts/nano-account-v1';
+  import type { WorkLocationStore } from '../location/locationStore.svelte';
+  import { provideLocation } from '../location/context';
 
   const store = provideWorkspace(new WorkspaceStore());
+  // The work location (ADR-084). Its store and its typed host client are their own chunks: the store
+  // loads after first paint once a status has an account (or in safe mode, for its local sign-out);
+  // until then, and while signed out, the shell shows this computer only and reads nothing.
+  let location = $state.raw<WorkLocationStore | undefined>();
+  provideLocation({
+    get current() {
+      return location;
+    },
+  });
+  const cloudShown = $derived(location?.cloudShown ?? false);
+  let locationLoad: Promise<void> | undefined;
+  /** The newest status with an account the shell saw before the store loaded: a sign-out is recognized against it. */
+  let accountBeforeLoad: NanoAccountStatusV1 | undefined;
+  let navigatedLocally = false;
+  let shellDisposed = false;
+  async function loadLocation(): Promise<void> {
+    try {
+      const { WorkLocationStore } = await import('../location/locationStore.svelte');
+      if (shellDisposed) return;
+      const next = new WorkLocationStore({
+        loadClient: () => import('../../host-api/nanoCloudContextClient').then((module) => module.nanoCloudContextHost),
+        canRestore: () => !store.pipelineDirty,
+      });
+      next.start();
+      // The person navigated before it loaded: the cloud of the last run is not shown again.
+      if (navigatedLocally) next.settle();
+      if (accountBeforeLoad !== undefined) next.seen(accountBeforeLoad);
+      next.observe(nanoAccount.status, !store.catalogKnown || store.safeMode);
+      location = next;
+    } catch {
+      // A later status loads it again.
+      locationLoad = undefined;
+    }
+  }
+  // A local destination the person opens shows this computer, with exactly its own route.
+  store.navigationHook = () => {
+    navigatedLocally = true;
+    location?.settle();
+    if (location?.cloudShown) location.showLocal();
+    return false;
+  };
+  // The account status the shell already has; nothing is requested while signed out or in safe mode,
+  // and safe mode counts as on until the host's catalog said otherwise.
+  $effect(() => {
+    if (remoteMode) return;
+    const status = nanoAccount.status;
+    const safeMode = !store.catalogKnown || store.safeMode;
+    const knownSafeMode = store.catalogKnown && store.safeMode;
+    untrack(() => {
+      if (location !== undefined) {
+        location.observe(status, safeMode);
+        return;
+      }
+      if (status === undefined) return;
+      if (status.user !== null) accountBeforeLoad = status;
+      if (status.user !== null || knownSafeMode) locationLoad ??= loadLocation();
+    });
+  });
+
+  // The cloud conversations owner and its view load with the first offered context (their own chunks).
+  let cloudLoad: Promise<void> | undefined;
+  let cloudOwnerFailed = $state(false);
+  async function loadCloud(owner: WorkLocationStore): Promise<void> {
+    try {
+      const { desktopCloudConversations } = await import('./desktopCloudConversations');
+      const cloud = desktopCloudConversations(() => owner.refreshContext());
+      // Every stream frame is the answer of a read the store makes (nano-cloud-v2): nothing is listened to.
+      await cloud.start();
+      if (shellDisposed) cloud.dispose();
+      else owner.cloud = cloud;
+    } catch {
+      cloudLoad = undefined;
+      cloudOwnerFailed = true;
+    }
+  }
+  $effect(() => {
+    const owner = location;
+    if (!remoteMode && !cloudOwnerFailed && owner?.offered !== undefined && owner.cloud === undefined && cloudLoad === undefined) cloudLoad = loadCloud(owner);
+  });
+  // Bound to the offered owner; hiding the cloud changes the presentation only: its readers keep being read, nothing is sent, stopped or closed.
+  $effect(() => {
+    const owner = location;
+    const cloud = owner?.cloud;
+    if (owner === undefined || cloud === undefined) return;
+    const offered = owner.offered;
+    const shown = owner.view === 'cloud';
+    const entitlements = nanoAccount.status?.entitlements ?? null;
+    untrack(() => {
+      cloud.bind(offered);
+      cloud.setEntitlements(entitlements);
+      cloud.setShown(shown);
+    });
+  });
+  let CloudView = $state<typeof import('../cloud/CloudView.svelte').default>();
+  let cloudViewFailed = $state(false);
+  $effect(() => {
+    if (remoteMode || (location?.offered === undefined && !cloudShown) || CloudView || cloudViewFailed) return;
+    void import('../cloud/CloudView.svelte').then(
+      (module) => (CloudView = module.default),
+      () => (cloudViewFailed = true),
+    );
+  });
+  const cloudWorkspaceName = $derived.by(() => {
+    const status = nanoAccount.status;
+    return status?.workspaces.find((workspace) => workspace.id === status.selectedWorkspaceId)?.name;
+  });
   // The tray menu (background mode) speaks the interface language.
   $effect(() => {
     // Only the desktop has a tray; a remote browser never touches it.
@@ -33,6 +143,7 @@
   });
 
   const mobileTitle = $derived.by(() => {
+    if (cloudShown) return $t('Nano Cloud');
     const route = store.route;
     if (route.name === 'chat') return store.selectedSession?.title || $t('Chat');
     if (route.name === 'pipelines') return $t(({ systems: 'Pipelines', runs: 'Runs', schedules: 'Automations', agents: 'Agents', teams: 'Teams', pipelines: 'Step lists' })[route.section]);
@@ -166,7 +277,7 @@
   });
 
   const routeView = $derived<LazyView | undefined>(
-    store.route.name === 'home' ? undefined : store.route.name === 'chat' ? 'chat' : store.route.name,
+    cloudShown ? undefined : store.route.name === 'home' ? undefined : store.route.name === 'chat' ? 'chat' : store.route.name,
   );
   $effect(() => {
     if (routeView) void lazyViews.load(routeView);
@@ -230,6 +341,10 @@
       stopUpdateNotices();
       stopRemote();
       stopBackgroundReceive();
+      shellDisposed = true;
+      store.navigationHook = undefined;
+      location?.cloud?.dispose();
+      location?.dispose();
       store.dispose();
     };
   });
@@ -249,7 +364,12 @@
     if (matchesShortcut(event, 'Mod+N')) {
       closeNavigation();
       event.preventDefault();
-      store.goHome();
+      // A new conversation where the person works: the cloud location starts one there.
+      if (location?.view === 'cloud' && location.cloud) {
+        location.casesShown = false;
+        location.cloud.open({ name: 'home' });
+      }
+      else store.goHome();
     } else if (matchesShortcut(event, 'Mod+K')) {
       event.preventDefault();
       closeNavigation();
@@ -263,6 +383,10 @@
     } else if (matchesShortcut(event, 'Mod+Shift+I')) {
       event.preventDefault();
       store.navigate({ name: 'inbox' });
+    } else if (matchesShortcut(event, 'Mod+.') && cloudShown) {
+      // Stops only the reply shown in the cloud; a local chat that runs out of view is never touched.
+      const cloud = location?.view === 'cloud' && !location.casesShown ? location.cloud : undefined;
+      if (cloud?.stopShown()) event.preventDefault();
     } else if (matchesShortcut(event, 'Mod+.') && store.selectedSession?.status === 'running') {
       event.preventDefault();
       void store.interrupt();
@@ -334,7 +458,7 @@
       </div>
     {/if}
     <div class="frame" style:--sidebar-width={sidebarWidth === undefined ? undefined : `${sidebarWidth}px`}>
-      <NavRail onSearch={() => (paletteOpen = true)} onNavigate={closeNavigation} {paletteOpen} {phonePanel} onPanel={remoteMode ? togglePhonePanel : undefined} sidebarHidden={!narrow && sidebarCollapsed} onShowSidebar={toggleSidebar} />
+      <NavRail {cloudShown} onSearch={() => (paletteOpen = true)} onNavigate={closeNavigation} {paletteOpen} {phonePanel} onPanel={remoteMode ? togglePhonePanel : undefined} sidebarHidden={!narrow && sidebarCollapsed} onShowSidebar={toggleSidebar} />
       {#if remotePhone?.current && phonePanel === 'sessions'}
         <div id="remote-session-drawer" class="remote-sessions">
           <RemoteSessionList onNavigate={closeNavigation} />
@@ -345,6 +469,26 @@
       {/if}
       {#if remotePhone?.current ? phonePanel === 'projects' : narrow ? drawerOpen : !sidebarCollapsed}
         <div id="workspace-sidebar" class="sidebar-slot" class:sidebar-slot--drawer={narrow}>
+          {#if !remoteMode && cloudShown && location}
+            <nav class="cloud-sidebar" aria-label={$t('Workspace navigation')}>
+              {#await import('../cloud/CloudSidebar.svelte') then sidebar}
+                <sidebar.default cloud={location.view === 'cloud' ? location.cloud : undefined} active={!location.casesShown}
+                  onSettings={() => { store.navigate({ name: 'settings', section: 'general' }); closeNavigation(); }}
+                  onNavigate={() => { if (location) location.casesShown = false; closeNavigation(); }}>
+                  {#snippet destinations()}
+                    {#if location?.canReadCases}
+                      <Button variant={location.casesShown ? 'secondary' : 'ghost'} onclick={() => {
+                        if (location?.canReadCases) location.casesShown = true;
+                        closeNavigation();
+                      }}>{$t('Company cases')}</Button>
+                    {/if}
+                  {/snippet}
+                </sidebar.default>
+              {:catch}
+                <Button size="sm" onclick={() => location?.showLocal()}>{$t('Show this computer')}</Button>
+              {/await}
+            </nav>
+          {:else}
           <Sidebar
             onTrust={openTrust}
             onNavigate={closeNavigation}
@@ -356,6 +500,7 @@
             {linkParentOf}
             {linkLoad}
           />
+          {/if}
         </div>
         {#if narrow && !remotePhone?.current}
           <button type="button" class="scrim" aria-label={$t('Close navigation')} onclick={() => (drawerOpen = false)}></button>
@@ -372,7 +517,7 @@
         {#if narrow && !remotePhone?.current}
           <div class="narrow-bar">
             <IconButton label={$t('Open navigation')} onclick={() => (drawerOpen = true)}><Menu /></IconButton>
-            <strong>{remoteMode ? mobileTitle : 'Nano Desktop'}</strong>
+            <strong>{remoteMode || cloudShown ? mobileTitle : 'Nano Desktop'}</strong>
             {#if remoteShell.Indicator}
               <remoteShell.Indicator placement="bar" onOpen={() => store.navigate({ name: 'settings', section: 'nano' })} />
             {/if}
@@ -384,12 +529,37 @@
             <Button size="sm" variant="ghost" onclick={() => void store.retryCatalog()}>{$t('Retry')}</Button>
           </div>
         {/if}
-        {#if !remotePhone?.current && (store.route.name === 'home' || store.route.name === 'chat') && lazyViews.loaded.tabs}
+        {#if !cloudShown && !remotePhone?.current && (store.route.name === 'home' || store.route.name === 'chat') && lazyViews.loaded.tabs}
           {@const TabStrip = lazyViews.loaded.tabs}
           <TabStrip />
         {/if}
         <div class="view">
-          {#if store.route.name === 'home'}
+          {#if cloudShown}
+            {#if !remoteMode && location?.canReadCases && location.casesShown}
+              {#key location.cloudOwnerGeneration}
+                {#await import('../cloud/CloudCases.svelte') then cases}
+                  <cases.default owner={location} workspaceName={cloudWorkspaceName} />
+                {:catch}
+                  <EmptyState title={$t('This view could not be loaded')}>
+                    {#snippet actions()}
+                      <Button size="sm" onclick={() => { if (location) location.casesShown = false; }}>{$t('Conversations')}</Button>
+                    {/snippet}
+                  </EmptyState>
+                {/await}
+              {/key}
+            {:else if cloudViewFailed || cloudOwnerFailed}
+              <EmptyState title={$t('This view could not be loaded')}>
+                {#snippet actions()}
+                  <Button size="sm" onclick={() => { cloudOwnerFailed = false; cloudViewFailed = false; }}>{$t('Retry')}</Button>
+                  <Button size="sm" onclick={() => location?.showLocal()}>{$t('Show this computer')}</Button>
+                {/snippet}
+              </EmptyState>
+            {:else if CloudView}
+              <CloudView cloud={location?.view === 'cloud' ? location.cloud : undefined} workspaceName={cloudWorkspaceName} />
+            {:else}
+              <div class="view-loading"><Skeleton lines={5} /></div>
+            {/if}
+          {:else if store.route.name === 'home'}
             <HomeView onTrust={openTrust} />
           {:else if routeView && lazyViews.failed[routeView]}
             <EmptyState title={$t('This view could not be loaded')} description={lazyViews.failed[routeView]}>
@@ -476,6 +646,15 @@
 </TooltipPrimitive.Provider>
 
 <style>
+  .cloud-sidebar {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    height: 100%;
+    padding: var(--piui-space-2);
+    background: var(--piui-surface-1);
+  }
+
   .app {
     display: flex;
     flex-direction: column;
