@@ -217,6 +217,27 @@
   const shown = $derived<TimelineViewItem[]>(
     searching ? (matches[currentMatch] ? [{ type: 'block', block: matches[currentMatch] }] : []) : visible,
   );
+  // A prior answer stops being current as soon as a new question appears.
+  const latestAnswer = $derived.by(() => {
+    if (searching) return undefined;
+    for (let index = visible.length - 1; index >= 0; index -= 1) {
+      const item = visible[index];
+      if (item?.type !== 'block') continue;
+      if (item.block.kind === 'assistant') return item.block.id;
+      if (item.block.kind === 'user') break;
+    }
+    return undefined;
+  });
+  // Offer quick actions on the newest reply until the reader reaches a
+  // message. From then on show actions only where they hover or focus.
+  let explored = $state.raw<{ session: string; answer: string }>();
+  const offerLatest = $derived(latestAnswer !== undefined && (explored?.session !== sessionKey || explored.answer !== latestAnswer));
+  function inspectMessage(event: Event): void {
+    if (offerLatest && latestAnswer && running !== true && controlsByBlock.has(latestAnswer)
+      && event.target instanceof Element && event.target.closest('.item--controls')) {
+      explored = { session: sessionKey, answer: latestAnswer };
+    }
+  }
   // The agent works and has shown nothing yet for the last message: say so instead of leaving a gap.
   const awaiting = $derived.by(() => {
     if (running !== true || printMode || searching) return false;
@@ -466,6 +487,7 @@
     };
     // Focus that lands on a control scrolls it into view: the reader went there with the keyboard.
     const onFocus = (event: FocusEvent) => {
+      inspectMessage(event);
       if (event.target !== node) gesture();
     };
     const onScroll = () => {
@@ -498,6 +520,7 @@
     document.addEventListener('selectionchange', onSelection);
     node.addEventListener('keydown', onKey);
     node.addEventListener('focusin', onFocus);
+    node.addEventListener('pointerover', inspectMessage);
     load();
     void apply(params.ready);
     return {
@@ -524,6 +547,7 @@
         document.removeEventListener('selectionchange', onSelection);
         node.removeEventListener('keydown', onKey);
         node.removeEventListener('focusin', onFocus);
+        node.removeEventListener('pointerover', inspectMessage);
       },
     };
   }
@@ -608,7 +632,7 @@
 {#snippet messageFooter(block: TimelineBlock)}
   {@const controls = controlsByBlock.get(block.id)}
   {#if controls && !printMode}
-    <div class="message-footer" class:message-footer--user={block.kind === 'user'}>
+    <div class="message-footer" class:message-footer--user={block.kind === 'user'} class:message-footer--latest={offerLatest && block.id === latestAnswer}>
       {#key controls.id}
       <MessageControls {controls} {language} {today} createdAt={block.createdAt} available={!!onMessageAction}
         busyActions={busyMessageActions} error={messageActionErrors[JSON.stringify(controls.id)] ?? ''} onAction={onMessageAction} />
@@ -810,7 +834,13 @@
   .message-footer :global(.message-controls) { opacity: 0; transition: opacity var(--piui-duration-fast) var(--piui-ease-out); }
   .item:hover .message-footer :global(.message-controls),
   .item:has(:global(:focus-visible)) .message-footer :global(.message-controls),
+  .message-footer:focus-within :global(.message-controls),
+  .message-footer--latest :global(.message-controls),
   .message-footer :global(.message-controls--branching) { opacity: 1; }
+  /* Keep the latest actions visible without permanently showing the hover timestamp. */
+  @media (hover: hover) {
+    .item:not(:hover):not(:focus-within) .message-footer--latest :global(.message-controls time) { opacity: 0; }
+  }
   @media (hover: none) { .message-footer :global(.message-controls) { opacity: 1; } }
   .item--controls > .user, .item--controls > .assistant { margin-bottom: 2px; }
   .attachments { display: flex; flex-wrap: wrap; gap: var(--piui-space-2); padding: 0; margin: 0 0 var(--piui-space-2); list-style: none; }
