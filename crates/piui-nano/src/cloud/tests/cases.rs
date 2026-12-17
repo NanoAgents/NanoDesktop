@@ -1,4 +1,7 @@
-use super::business::{NanoCloudCaseRequestV1, NanoCloudTargetKindV1, NanoCloudTargetRequestV1};
+use super::business::{
+    NanoCloudAssistantDestinationV1 as Assistant, NanoCloudAssistantRequestV1,
+    NanoCloudCaseRequestV1, NanoCloudTargetKindV1, NanoCloudTargetRequestV1,
+};
 use super::*;
 use NanoCloudErrorCodeV1 as Code;
 
@@ -175,6 +178,80 @@ async fn sso_link_is_one_confirmed_destination_on_the_device_origin() {
     );
     assert!(ticket.url().is_none());
     assert!(transfer_ticket.url().is_none());
+}
+
+#[tokio::test]
+async fn assistant_launch_requires_its_own_grant_and_exact_confirmation() {
+    let (server, _account, cloud) = cloud_server().await;
+    for (family, expected, allowed, refused) in [
+        (
+            "assistantcreate",
+            "assistant/new",
+            Assistant::New,
+            Assistant::Department,
+        ),
+        (
+            "departmentassistants",
+            "business/assistants",
+            Assistant::Department,
+            Assistant::New,
+        ),
+    ] {
+        server.state().cloud.as_mut().expect("cloud").context["families"] =
+            json!([{"id":"conversations","version":1},{"id":family,"version":1}]);
+        let fence = open_location(&cloud).await;
+        let request = |destination| NanoCloudAssistantRequestV1 {
+            fence: fence.clone(),
+            destination,
+        };
+        let before = cloud_calls(&server).len();
+        assert_eq!(
+            cloud
+                .assistant_ticket(request(refused))
+                .await
+                .err()
+                .expect("missing grant")
+                .code,
+            Code::FeatureUnavailable
+        );
+        assert_eq!(cloud_calls(&server).len(), before);
+        let owner = cloud.admit(&fence).expect("current owner");
+        answer(
+            &server,
+            "launch",
+            200,
+            json!({
+                "url":format!("{}/api/hermes/sso/desktop?code=synthetic", server.origin),
+                "expiresAt":"later", "target":expected,
+                "workspaceId":owner.custody.workspace, "profileId":owner.profile
+            }),
+        );
+        let ticket = cloud
+            .assistant_ticket(request(allowed))
+            .await
+            .expect("allowed destination");
+        assert_eq!(
+            cloud_calls(&server).last().expect("launch").target,
+            expected
+        );
+        assert!(ticket.url().is_some());
+        business(&server);
+        open_location(&cloud).await;
+        assert!(ticket.url().is_none());
+    }
+    let fence = open_location(&cloud).await;
+    assert_eq!(
+        cloud
+            .assistant_ticket(NanoCloudAssistantRequestV1 {
+                fence,
+                destination: Assistant::New
+            })
+            .await
+            .err()
+            .expect("business alone cannot grant creation")
+            .code,
+        Code::FeatureUnavailable
+    );
 }
 
 #[tokio::test]

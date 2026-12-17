@@ -4,7 +4,6 @@ Capture only its client area. The browser dock proof queries only the same
 owned window through UI Automation. Never fall back to a desktop screenshot.
 """
 import argparse
-import base64
 import ctypes as c
 from ctypes import wintypes as w
 import json
@@ -16,44 +15,14 @@ import sys
 import zlib
 
 
-def browser_dock(hwnd: int, action: str) -> dict:
-    # Query the toolbar child of the controller-owned PiUI E2E window.
-    command = f"""
-$ErrorActionPreference = 'Stop'
-$ProgressPreference = 'SilentlyContinue'
-[Console]::OutputEncoding = [Text.Encoding]::UTF8
-trap {{
-    [Console]::Error.WriteLine($_.ToString())
-    exit 1
-}}
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
-$element = [System.Windows.Automation.AutomationElement]
-$root = $element::FromHandle([IntPtr]{hwnd})
-$scope = [System.Windows.Automation.TreeScope]::Descendants
-function Find($label) {{
-    $condition = [System.Windows.Automation.PropertyCondition]::new($element::NameProperty, $label)
-    $root.FindFirst($scope, $condition)
-}}
-$button = Find 'Close browser panel'
-$address = Find 'Website address'
-$visible = $null -ne $button -and -not $button.Current.IsOffscreen
-$state = @{{
-    closeButtonFound=($null -ne $button)
-    closeButtonVisible=$visible
-    addressFound=($null -ne $address)
-    addressFocused=(($null -ne $address) -and $address.Current.HasKeyboardFocus)
-}}
-if ('{action}' -eq 'close') {{
-    if (-not $visible) {{ throw 'The owned browser panel is not visible.' }}
-    $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-}}
-$state | ConvertTo-Json -Compress
-"""
-    executable = Path(os.environ["SystemRoot"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
-    encoded = base64.b64encode(command.encode("utf-16-le")).decode("ascii")
-    # The owning Windows E2E Job enforces its command bound for this process tree.
+def browser_dock(hwnd: int, pid: int, action: str) -> dict:
+    # The controller compiles the scoped client once, before starting the app.
+    # The owning Windows E2E Job bounds this entire process tree.
+    client = os.environ.get("PIUI_E2E_TOOLBAR")
+    if not client:
+        raise RuntimeError("Missing E2E toolbar client.")
     result = subprocess.run(
-        [executable, "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded],
+        [client, str(hwnd), str(pid), action],
         check=True,
         capture_output=True,
         encoding="utf-8",
@@ -104,7 +73,7 @@ def browser_layout(user, hwnd: int, pid: int, action: str) -> dict:
     user.EnumChildWindows(hwnd, visit, 0)
     state = {"client": [client.right, client.bottom], "views": sorted(views)}
     if toolbar is not None:
-        state["toolbar"] = browser_dock(toolbar, action)
+        state["toolbar"] = browser_dock(toolbar, pid, action)
     elif action == "close":
         raise RuntimeError("Could not locate the owned browser toolbar.")
     return state

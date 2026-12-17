@@ -4,7 +4,8 @@ pub(crate) mod v2;
 use std::sync::Arc;
 
 use piui_nano::cloud::business::{
-    NanoCloudCaseAnswerV1, NanoCloudCaseRequestV1, NanoCloudCasesAnswerV1, NanoCloudTargetRequestV1,
+    NanoCloudAssistantRequestV1, NanoCloudCaseAnswerV1, NanoCloudCaseRequestV1,
+    NanoCloudCasesAnswerV1, NanoCloudTargetRequestV1,
 };
 use piui_nano::cloud::{
     NanoCloudErrorCodeV1 as Code, NanoCloudErrorV1, NanoCloudFencedRequestV1, NanoCloudHostFenceV1,
@@ -47,11 +48,43 @@ pub async fn nano_cloud_open_target_v1<R: Runtime>(
     host: State<'_, Arc<NanoHost>>,
     request: Option<Value>,
 ) -> Result<NanoCloudTargetAnswerV1, NanoCloudErrorV1> {
-    let request: NanoCloudTargetRequestV1 = decode(request)?;
-    let fence = request.fence.clone();
+    open_checked(app, host, Destination::Record(decode(request)?)).await
+}
+
+#[tauri::command]
+pub async fn nano_cloud_open_assistant_v1<R: Runtime>(
+    app: AppHandle<R>,
+    host: State<'_, Arc<NanoHost>>,
+    request: Option<Value>,
+) -> Result<NanoCloudTargetAnswerV1, NanoCloudErrorV1> {
+    open_checked(app, host, Destination::Assistant(decode(request)?)).await
+}
+
+enum Destination {
+    Record(NanoCloudTargetRequestV1),
+    Assistant(NanoCloudAssistantRequestV1),
+}
+
+async fn open_checked<R: Runtime>(
+    app: AppHandle<R>,
+    host: State<'_, Arc<NanoHost>>,
+    destination: Destination,
+) -> Result<NanoCloudTargetAnswerV1, NanoCloudErrorV1> {
     let cloud = host.cloud_host()?;
     let generation = cloud.account.generation();
-    let ticket = cloud.cloud.target_ticket(request).await?;
+    let (fence, ticket, window_failure) = match destination {
+        Destination::Record(request) => (
+            request.fence.clone(),
+            cloud.cloud.target_ticket(request).await?,
+            Code::FeatureUnavailable,
+        ),
+        Destination::Assistant(request) => (
+            request.fence.clone(),
+            cloud.cloud.assistant_ticket(request).await?,
+            // A local window failure leaves the grant intact. Allow manual retry.
+            Code::UpstreamUnavailable,
+        ),
+    };
     let config = cloud.account.config();
     let policy = CloudPolicy {
         development_origin: config.development.then(|| config.origin()),
@@ -77,7 +110,7 @@ pub async fn nano_cloud_open_target_v1<R: Runtime>(
         // Fail closed and offer retry, never focus its old window.
         piui_nano::NanoError::Busy => Code::UpstreamUnavailable,
         piui_nano::NanoError::SignInRequired => Code::StaleFence,
-        _ => Code::FeatureUnavailable,
+        _ => window_failure,
     })?;
     Ok(NanoCloudTargetAnswerV1 {
         protocol: NanoCloudProtocolV1,
@@ -89,6 +122,30 @@ pub async fn nano_cloud_open_target_v1<R: Runtime>(
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn assistant_ipc_only_accepts_a_fence_and_known_destination() {
+        let mut valid = json!({
+            "fence": { "location":"cloud", "accountGeneration": 1 },
+            "destination":"new"
+        });
+        assert!(decode::<NanoCloudAssistantRequestV1>(Some(valid.clone())).is_ok());
+        valid["destination"] = json!("department");
+        assert!(decode::<NanoCloudAssistantRequestV1>(Some(valid.clone())).is_ok());
+        for key in [
+            "target",
+            "url",
+            "profileId",
+            "workspaceId",
+            "id",
+            "destination",
+        ] {
+            let mut invalid = valid.clone();
+            invalid[key] = json!("assistant/new");
+            assert!(decode::<NanoCloudAssistantRequestV1>(Some(invalid)).is_err());
+        }
+        assert!(decode::<NanoCloudTargetRequestV1>(Some(valid)).is_err());
+    }
 
     #[test]
     fn target_ipc_rejects_browser_supplied_addresses_or_owner_overrides() {

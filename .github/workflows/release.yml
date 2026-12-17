@@ -18,6 +18,12 @@ name: Release
 # only on request, from a tag: `gh workflow run release.yml --ref vX.Y.Z`.
 on:
   workflow_dispatch:
+    inputs:
+      macos_intel:
+        description: Build the universal macOS package on an Intel runner
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -225,8 +231,8 @@ jobs:
   macos:
     name: macOS universal (experimental)
     needs: verify
-    runs-on: macos-latest
-    # Best effort: a failed macOS build never blocks the Windows and Linux release.
+    runs-on: ${{ inputs.macos_intel && 'macos-26-intel' || 'macos-latest' }}
+    # Best effort. Publication still requires every platform already served by the updater.
     continue-on-error: true
     steps:
       - uses: actions/checkout@v4
@@ -313,6 +319,13 @@ jobs:
           WINDOWS_SIGNING: ${{ needs.windows.outputs.authenticode }}
         run: node scripts/release-feed.mjs release-notes --dir release --tag "$GITHUB_REF_NAME" --windows-signing "$WINDOWS_SIGNING" --out "$RUNNER_TEMP/release-notes.md"
 
+      - name: Check existing update platforms before publishing
+        run: |
+          set -euo pipefail
+          if [ -f release/latest.json ]; then
+            node scripts/check-update-channel.mjs
+          fi
+
       - name: Publish the pre-release
         run: |
           set -euo pipefail
@@ -333,12 +346,17 @@ jobs:
             echo "::notice::No update signatures in this release; the update channel is unchanged."
             exit 0
           fi
-          if gh release view "$UPDATER_CHANNEL" >/dev/null 2>&1; then
-            gh release upload "$UPDATER_CHANNEL" release/latest.json --clobber
-          else
-            gh release create "$UPDATER_CHANNEL" release/latest.json \
-              --prerelease \
-              --target "$GITHUB_SHA" \
-              --title "Nano Desktop update feed" \
-              --notes "latest.json for installed Nano Desktop builds. Download Nano Desktop from the versioned releases, not from here."
-          fi
+          # The channel may have changed during the versioned uploads.
+          action="$(node scripts/check-update-channel.mjs)"
+          case "$action" in
+            replace) gh release upload "$UPDATER_CHANNEL" release/latest.json --clobber ;;
+            upload) gh release upload "$UPDATER_CHANNEL" release/latest.json ;;
+            create)
+              gh release create "$UPDATER_CHANNEL" release/latest.json \
+                --prerelease \
+                --target "$GITHUB_SHA" \
+                --title "Nano Desktop update feed" \
+                --notes "latest.json for installed Nano Desktop builds. Download Nano Desktop from the versioned releases, not from here."
+              ;;
+            *) echo "::error::Update channel could not be verified." >&2; exit 1 ;;
+          esac

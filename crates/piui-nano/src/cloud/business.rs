@@ -1,6 +1,6 @@
 //! Read-only company cases and confirmed deep links for the isolated browser.
 //! Only the account owner's device can request a launch. The main WebView
-//! sends a typed id and never receives a token, launch code or URL.
+//! sends a typed id or a fixed choice and never receives a token, launch code or URL.
 
 use reqwest::header::ACCEPT;
 use serde::de::DeserializeOwned;
@@ -140,6 +140,21 @@ pub struct NanoCloudTargetRequestV1 {
     pub fence: NanoCloudHostFenceV1,
     pub kind: NanoCloudTargetKindV1,
     pub id: String,
+}
+
+/// Each choice has its own capability. No free-form target, URL or agent id.
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NanoCloudAssistantDestinationV1 {
+    New,
+    Department,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NanoCloudAssistantRequestV1 {
+    pub fence: NanoCloudHostFenceV1,
+    pub destination: NanoCloudAssistantDestinationV1,
 }
 
 #[derive(Deserialize)]
@@ -290,12 +305,39 @@ impl NanoCloud {
         };
         let admitted = self.admit_family(&request.fence, family, 1)?;
         let target = format!("{prefix}/{}", request.id);
+        self.issue_target(admitted, &target).await
+    }
+
+    /// Open the workspace's creation form or department library. The web app
+    /// owns the form, permissions and all subsequent actions.
+    ///
+    /// # Errors
+    /// A stale owner, missing capability or unconfirmed SSO target.
+    pub async fn assistant_ticket(
+        &self,
+        request: NanoCloudAssistantRequestV1,
+    ) -> Answer<NanoCloudTargetTicket> {
+        let (family, target) = match request.destination {
+            NanoCloudAssistantDestinationV1::New => ("assistantcreate", "assistant/new"),
+            NanoCloudAssistantDestinationV1::Department => {
+                ("departmentassistants", "business/assistants")
+            }
+        };
+        let admitted = self.admit_family(&request.fence, family, 1)?;
+        self.issue_target(admitted, target).await
+    }
+
+    async fn issue_target(
+        &self,
+        admitted: Admitted,
+        target: &str,
+    ) -> Answer<NanoCloudTargetTicket> {
         let url = self.url(&admitted.custody.workspace, &["launch"]);
         let reply = self
             .fenced(Operation::Launch, &admitted, |http, token| {
                 http.post(url.clone())
                     .bearer_auth(token)
-                    .header(TARGET_HEADER, &target)
+                    .header(TARGET_HEADER, target)
                     .header(ACCEPT, "application/json")
                     .timeout(API_TIMEOUT)
             })

@@ -245,6 +245,7 @@ export function createLabHost(options: LabHostOptions = {}): LabHost {
   const cloudRich = options.cloudRich ?? (typeof window === 'undefined' || new URLSearchParams(window.location.search).get('cloudRich') !== 'off');
   const cloudCases = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('cloudCases');
   const schedules = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('cloudSchedules');
+  const assistants = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('cloudAssistants');
   const nanoCloud = createLabNanoCloud(
     options.cloud ?? (typeof window === 'undefined' ? 'ready' : cloudScenarioFromSearch(window.location.search)),
     nanoAccount,
@@ -254,6 +255,7 @@ export function createLabHost(options: LabHostOptions = {}): LabHost {
     {
       rich: cloudRich,
       ...(schedules === 'runtime' || schedules === 'graphs' ? { schedules } : {}),
+      ...(assistants === 'new' || assistants === 'department' || assistants === 'both' || assistants === 'revoked' ? { assistants } : {}),
       ...(caseScenario(cloudCases) || cloudCases === 'ready' || cloudCases === 'missing' || cloudCases === 'conflict' || cloudCases === 'revoked'
         ? { cases: cloudCases } : {}),
     },

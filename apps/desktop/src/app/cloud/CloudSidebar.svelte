@@ -1,6 +1,9 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import Settings from '@lucide/svelte/icons/settings';
+  import UserRoundPlus from '@lucide/svelte/icons/user-round-plus';
+  import UsersRound from '@lucide/svelte/icons/users-round';
+  import ExternalLink from '@lucide/svelte/icons/external-link';
   import SquarePen from '@lucide/svelte/icons/square-pen';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import { t, language } from '../../features/locale/language';
@@ -21,7 +24,7 @@
      * then neither New conversation nor a conversation is the current page.
      */
     active?: boolean;
-    /** The workbench's destinations, rendered right after New conversation. */
+    /** The workbench's destinations, rendered after the primary actions. */
     destinations?: Snippet;
   }
   let { cloud, onNavigate, onSettings, active = true, destinations }: Props = $props();
@@ -33,6 +36,7 @@
   });
 
   const route = $derived(cloud?.route);
+  const assistants = $derived(cloud?.assistants);
   const items = $derived(cloud?.conversations ?? []);
   // Search needs the owner's live policy; an owner without the rich family has none.
   const search = $derived(cloud?.rich?.search);
@@ -52,6 +56,25 @@
       <span class="nav-item__label">{$t('New conversation')}</span>
       <Kbd keys="Mod+N" />
     </button>
+    {#if assistants}
+      {#if assistants.available('new')}
+        <button type="button" class="nav-item" disabled={!!assistants.opening} aria-busy={assistants.opening === 'new'}
+          title={$t('Opens in a separate cloud window')} onclick={() => void assistants?.open('new')}>
+          <UserRoundPlus size={16} />
+          <span class="nav-item__label">{$t('Create assistant')}</span>
+          <ExternalLink size={13} />
+        </button>
+      {/if}
+      {#if assistants.available('department')}
+        <button type="button" class="nav-item" disabled={!!assistants.opening} aria-busy={assistants.opening === 'department'}
+          title={$t('Opens in a separate cloud window')} onclick={() => void assistants?.open('department')}>
+          <UsersRound size={16} />
+          <span class="nav-item__label">{$t('Department assistants')}</span>
+          <ExternalLink size={13} />
+        </button>
+      {/if}
+      {#if assistants.issue}<p class="hint" role="alert">{$t(assistants.issue)}</p>{/if}
+    {/if}
   </div>
 
   {@render destinations?.()}
@@ -138,6 +161,9 @@
   .nav-item:hover:not(:disabled) {
     background: var(--piui-hover);
     color: var(--piui-text);
+  }
+  .nav-item[aria-busy='true'] {
+    cursor: progress;
   }
   .nav-item[aria-current='page'] {
     background: var(--piui-selected);

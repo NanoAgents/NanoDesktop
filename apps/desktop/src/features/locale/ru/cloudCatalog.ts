@@ -1,6 +1,12 @@
 /** Cloud catalogs and read-only schedule details. */
 export const cloudCatalogRu: Readonly<Record<string, string>> = {
   'Choose a cloud agent': 'Кто отвечает',
+  'Create assistant': 'Создать помощника',
+  'Department assistants': 'Помощники отдела',
+  'Opens in a separate cloud window': 'Откроется в отдельном окне облака',
+  'Assistant creation is unavailable in this workspace.': 'В этом пространстве нельзя создать помощника.',
+  'Department assistants are unavailable in this workspace.': 'В этом пространстве помощники отдела недоступны.',
+  'Could not confirm the assistant page.': 'Не удалось подтвердить адрес страницы помощника.',
   'Cloud skills': 'Навыки в облаке',
   'Cloud tasks': 'Задачи в облаке',
   'Cloud schedules': 'Расписание в облаке',
