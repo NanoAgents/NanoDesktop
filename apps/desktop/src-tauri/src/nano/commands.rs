@@ -186,6 +186,7 @@ impl NanoHost {
 
     pub(crate) async fn sign_out(&self) -> Result<NanoAccountStatusV1, NanoError> {
         let result = self.account()?.sign_out(!self.safe_mode).await;
+        self.web_origins.clear();
         if let Some(relay) = self.relay.get() {
             relay.close_all_sessions();
         }

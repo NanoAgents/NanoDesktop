@@ -261,7 +261,7 @@
   {#if error}<p class="error" role="alert">{$t(error)}</p>{/if}
   {#snippet footer()}
     {#if !busy}<Button variant="ghost" onclick={onClose}>{$t('Close')}</Button>{/if}
-    {#if !native && !busy && outcome !== 'moved' && outcome !== 'waiting-for-activation'}
+    {#if !native && !busy && outcome !== 'moved' && outcome !== 'waiting-for-activation' && nanoAccount.status?.capabilities?.contextTransfer !== false}
       <Button variant="ghost" onclick={() => (webOpen = true)}>{$t('Continue in Nano Web')}</Button>
     {/if}
     {#if !busy && outcome === 'waiting-for-activation'}

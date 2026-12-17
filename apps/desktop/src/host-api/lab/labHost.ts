@@ -170,6 +170,7 @@ export function createLabHost(options: LabHostOptions = {}): LabHost {
   const seed = signedOut ? withSignedOutClaude(buildSeed(scenario)) : buildSeed(scenario);
   const executionFixture = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('execution');
   const executionHosts = executionFixture === 'on';
+  const copyFixture = typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('context-transfer');
   if (executionHosts || executionFixture === 'disabled') {
     const sample = seed.sessions.find((record) => record.id === demoSessionId('transport'));
     if (sample) {
@@ -230,6 +231,7 @@ export function createLabHost(options: LabHostOptions = {}): LabHost {
     clock,
     state.safeMode,
     executionHosts,
+    copyFixture === 'on' ? true : copyFixture === 'off' ? false : undefined,
   );
   state.nanoAccount = nanoAccount;
   // Remote access (ADR-062) follows the account and safe mode, as the host's supervisor does.
@@ -303,6 +305,7 @@ export function createLabHost(options: LabHostOptions = {}): LabHost {
       nanoAccount,
       options.webDialog ?? (typeof window === 'undefined' ? 'ready' : webDialogScenarioFromSearch(window.location.search)),
       options.webContext ?? (typeof window === 'undefined' ? 'ready' : webContextScenarioFromSearch(window.location.search)),
+      (name, args) => handlers[name]?.(args),
     ),
     ...createLabNanoWebSend(
       state,

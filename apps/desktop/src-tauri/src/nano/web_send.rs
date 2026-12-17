@@ -347,8 +347,12 @@ fn permitted(nano: &NanoHost, host: &HostState) -> Result<(), NanoWebSendError> 
     if host.safe_mode || nano.safe_mode {
         return Err(NanoWebSendError::SafeMode);
     }
-    if nano.status().state != NanoAccountStateV1::SignedIn {
+    let status = nano.status();
+    if status.state != NanoAccountStateV1::SignedIn {
         return Err(NanoWebSendError::SignInRequired);
+    }
+    if status.capabilities.and_then(|c| c.context_transfer) == Some(false) {
+        return Err(NanoWebSendError::FeatureUnavailable);
     }
     Ok(())
 }

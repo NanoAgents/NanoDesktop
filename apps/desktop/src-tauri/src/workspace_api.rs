@@ -5290,6 +5290,9 @@ async fn delete_session_command(
         .map_err(|_| WorkspaceError::io())?;
     state.workspace.inner.settings.discard(&session_id);
     state.workspace.inner.chat_files.forget_session(&session_id);
+    if let Some(nano) = state.workspace.nano_host() {
+        nano.web_origins.forget(&session_id);
+    }
     if let Some(hooks) = fusion {
         hooks.session_deleted(session_id.clone()).await;
     }

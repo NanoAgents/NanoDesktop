@@ -1,10 +1,11 @@
 import { desktopAvailable, hostInvoke, hostListen } from './transport';
+import { NANO_WEB_DIALOG_START_COMMAND } from '../../../../contracts/nano-web-dialog-v1';
 import type { WorkspaceCatalog, WorkspaceCommand, WorkspaceEvent, WorkspaceResult, SessionSnapshot } from '../../../../contracts/workspace-v15';
 export type { WorkspaceCatalog, WorkspaceCommand, WorkspaceEvent, WorkspaceResult, SessionSnapshot } from '../../../../contracts/workspace-v15';
-export type WorkspaceInvoke = (route: string, args: { command: WorkspaceCommand }) => Promise<WorkspaceResult>;
+export type WorkspaceInvoke = (route: string, args: { command: WorkspaceCommand; webDialogRequestId?: string }) => Promise<WorkspaceResult>;
 export type WorkspaceListen = (channel: string, handler: (event: WorkspaceEvent) => void) => Promise<() => void>;
 export interface WorkspaceClient {
-  request(command: WorkspaceCommand): Promise<WorkspaceResult>;
+  request(command: WorkspaceCommand, webDialogRequestId?: string): Promise<WorkspaceResult>;
   catalog(): Promise<WorkspaceCatalog>;
   snapshot(sessionId: string): Promise<SessionSnapshot>;
   listen(handler: (event: WorkspaceEvent) => void): Promise<() => void>;
@@ -60,8 +61,11 @@ export function workspaceError(cause: unknown): WorkspaceOperationError {
   return new WorkspaceOperationError(code, SAFE_ERRORS[code] ?? 'The workspace operation could not be completed.');
 }
 export function createWorkspaceClient(invokeCommand: WorkspaceInvoke, listenEvents: WorkspaceListen): WorkspaceClient {
-  async function request(command: WorkspaceCommand): Promise<WorkspaceResult> {
-    try { return await invokeCommand('workspace_command_v15', { command }); }
+  async function request(command: WorkspaceCommand, webDialogRequestId?: string): Promise<WorkspaceResult> {
+    try {
+      if (command.type === 'createSession' && webDialogRequestId) return await invokeCommand(NANO_WEB_DIALOG_START_COMMAND, { command, webDialogRequestId });
+      return await invokeCommand('workspace_command_v15', { command });
+    }
     catch (error) { throw workspaceError(error); }
   }
   return {

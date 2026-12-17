@@ -8,6 +8,7 @@
   import SmilePlus from '@lucide/svelte/icons/smile-plus';
   import Columns2 from '@lucide/svelte/icons/columns-2';
   import MonitorSmartphone from '@lucide/svelte/icons/monitor-smartphone';
+  import MessageSquareShare from '@lucide/svelte/icons/message-square-share';
   import Trash from '@lucide/svelte/icons/trash-2';
   import { t } from '../../features/locale/language';
   import { ContextMenu, type MenuEntry } from '../../lib/ui';
@@ -28,7 +29,7 @@
     onRename: (session: WorkspaceSession) => void;
     onMark: (target: { kind: 'session'; id: string }) => void;
     onOpenBeside?: (sessionId: string) => void;
-    onMoveWork: (sessionId: string) => void;
+    onMoveWork: (sessionId: string, destination?: 'web') => void;
     onDeleteSession: (sessionId: string) => void;
     onNavigate: () => void;
   }
@@ -46,12 +47,13 @@
     const pinned = store.isChatPinned(session.id);
     const archived = store.isChatArchived(session.id);
     const deletable = !session.runId && !fusionMembership.isCurrentSidekick(session.id) && !remoteMode;
-    const canMove = !remoteMode && !store.safeMode && nanoAccount.signedIn
-      && nanoAccount.status?.capabilities?.executionHosts === true && !session.runId
-      && (isNativeWorkHarness(session.harness) || (session.harness === 'nano'
-        && (session.model?.provider === undefined || session.model.provider === 'nano')))
+    const transferable = !remoteMode && !store.safeMode && nanoAccount.signedIn && !session.runId
       && (fusionMembership.peek(session.id)?.role === null || fusionMembership.isMovableLead(session.id)) && !linkParentOf?.(session.id)
       && project?.trust === 'trusted' && !project.missing;
+    const personal = session.harness === 'nano' && (session.model?.provider === undefined || session.model.provider === 'nano');
+    const capabilities = nanoAccount.status?.capabilities;
+    const canMove = transferable && capabilities?.executionHosts === true && (isNativeWorkHarness(session.harness) || personal);
+    const canCopy = transferable && personal && capabilities?.contextTransfer === true && !nanoWorkRecovery.get(session.id);
     return [
       { label: $t('Rename…'), icon: Pencil, onSelect: () => onRename(session) },
       ...(archived
@@ -72,6 +74,9 @@
           ]),
       { label: $t('Mark…'), icon: SmilePlus, onSelect: () => onMark({ kind: 'session', id: session.id }) },
       ...(onOpenBeside ? [{ label: $t('Open to the side'), icon: Columns2, onSelect: () => onOpenBeside?.(session.id) }] : []),
+      ...(canCopy ? [{ label: $t('Continue in Nano Web'), icon: MessageSquareShare,
+        disabled: session.status !== 'idle' && session.status !== 'running' && session.status !== 'closed',
+        onSelect: () => go(() => onMoveWork(session.id, 'web')) }] : []),
       ...(canMove ? [{ label: $t('Move work to another device…'), icon: MonitorSmartphone,
         disabled: session.status !== 'idle' && session.status !== 'running' &&
           (session.status !== 'closed' || !nanoWorkRecovery.get(session.id)),

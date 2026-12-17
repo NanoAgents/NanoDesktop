@@ -191,6 +191,54 @@ test('open a Nano Web offer and send a chat with a selected attachment by keyboa
   await expect(send.getByRole('status').filter({ hasText: /Sent to .* · 1 message · 1 file/ })).toBeVisible();
 });
 
+test('an accepted Web original follows only its own continued chat', async ({ lab, page }) => {
+  await lab.open('demo', '&nano=signed-in&execution=disabled&context-transfer=on');
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'New chat', exact: true }).click();
+  await page.getByRole('button', { name: 'From Nano Web…' }).click();
+  await page.getByRole('button', { name: /Continue with context: Web dialog from/ }).first().click();
+  await page.getByRole('button', { name: 'Review trust…' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Trust folder' }).click();
+  const message = page.getByRole('textbox', { name: 'Message', exact: true });
+  const text = 'Review the restored notes';
+  await message.fill(text);
+  await message.press('Enter');
+  await expect(lab.main.getByRole('heading', { name: text })).toBeVisible();
+  const original = page.getByRole('button', { name: 'Open original in Nano Web' });
+  await expect(original).toBeVisible();
+  await lab.showMoreChats('piui');
+  const other = lab.chat('Route host calls through one transport');
+  await other.click();
+  await expect(original).toHaveCount(0);
+  await other.click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Move work to another device…' })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Continue in Nano Web' }).click();
+  const send = page.getByRole('dialog', { name: 'Continue in Nano Web', exact: true });
+  await expect(send).toBeVisible();
+  await expect(send.getByRole('button', { name: 'Send to Nano Web', exact: true })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await lab.chat(text).click();
+  await expect(original).toBeVisible();
+  await original.click();
+  await expect(original).toBeEnabled();
+  await expect(lab.main.getByRole('alert').filter({ hasText: /Access to this dialog/ })).toHaveCount(0);
+});
+
+test('a denied Web copy still permits a local archive and a separate device move', async ({ lab, page }) => {
+  await lab.open('demo', '&nano=signed-in&execution=on&context-transfer=off');
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'New chat', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'From archive…' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'From Nano Web…' })).toHaveCount(0);
+  await lab.showMoreChats('piui');
+  const row = lab.chat('Route host calls through one transport');
+  await row.click();
+  await row.click({ button: 'right' });
+  await expect(page.getByRole('menuitem', { name: 'Continue in Nano Web' })).toHaveCount(0);
+  await page.getByRole('menuitem', { name: 'Move work to another device…' }).click();
+  const move = page.getByRole('dialog', { name: 'Move work', exact: true });
+  await expect(move.getByRole('button', { name: 'Close', exact: true }).last()).toBeEnabled();
+  await expect(move.getByRole('button', { name: 'Continue in Nano Web' })).toHaveCount(0);
+});
+
 test('check a lost copy receipt without sending the chat twice', async ({ lab, page }) => {
   await lab.open('demo', '&execution=on&web-send=lost-reply');
   await lab.sidebar.getByRole('button', { name: /Sign in to Nano/ }).click();

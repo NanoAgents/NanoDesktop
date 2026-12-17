@@ -175,6 +175,7 @@
   let deleteTarget = $state<string | undefined>();
   let deleteBusy = $state(false);
   let moveWorkTarget = $state<string | undefined>();
+  let copyToWeb = $state<string | undefined>();
   // Plugin status items and keybindings: their own chunk, after first paint.
   let PluginShell = $state<typeof import('../plugins/PluginShellContributions.svelte').default | undefined>();
   // Sounds and the taskbar badge (ADR-065): their own chunk, after first paint.
@@ -493,7 +494,7 @@
             onTrust={openTrust}
             onNavigate={closeNavigation}
             onDeleteSession={(id) => (deleteTarget = id)}
-            onMoveWork={(id) => (moveWorkTarget = id)}
+            onMoveWork={(id, destination) => { if (destination === 'web') copyToWeb = id; else moveWorkTarget = id; }}
             onCollapse={narrow ? undefined : toggleSidebar}
             onOpenBeside={narrow ? undefined : openBeside}
             {attentionKind}
@@ -619,6 +620,14 @@
   <!-- Remote access: starts its state and asks permission for a waiting browser; its own chunk. -->
   {#if remoteShell.Controller}
     <remoteShell.Controller />
+  {/if}
+
+  {#if copyToWeb}
+    {#await import('./ContinueInNanoWebDialog.svelte') then dialog}
+      {#key copyToWeb}
+        <dialog.default sessionId={copyToWeb} onClose={() => (copyToWeb = undefined)} />
+      {/key}
+    {/await}
   {/if}
 
   {#if moveWorkTarget}

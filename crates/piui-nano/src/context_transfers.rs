@@ -324,6 +324,9 @@ impl ContextTransferClient {
         if status.state != NanoAccountStateV1::SignedIn {
             return Err(NanoError::SignInRequired.into());
         }
+        if status.capabilities.and_then(|c| c.context_transfer) == Some(false) {
+            return Err(NanoError::FeatureUnavailable.into());
+        }
         Ok(Self {
             account: account.clone(),
             generation,

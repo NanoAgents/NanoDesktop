@@ -47,6 +47,7 @@ mod remote_workbench;
 pub(crate) mod terminal_cli;
 pub(crate) mod web_dialog;
 pub(crate) mod web_dialog_transfer;
+pub(crate) mod web_origin;
 pub(crate) mod web_send;
 
 use std::path::{Path, PathBuf};
@@ -101,6 +102,7 @@ pub(crate) struct NanoHost {
     execution_operation: tokio::sync::Mutex<()>,
     /// Opt-in background receiving of work; see `background_receive`.
     background: background_receive::Background,
+    pub(crate) web_origins: web_origin::Origins,
 }
 
 impl NanoHost {
@@ -156,6 +158,7 @@ impl NanoHost {
             checkpoint_wait: connected_work::CheckpointWait::default(),
             execution_operation: tokio::sync::Mutex::new(()),
             background: background_receive::Background::open(app_data_dir),
+            web_origins: web_origin::Origins::new(app_data_dir),
         }
     }
 
@@ -284,6 +287,7 @@ impl NanoHost {
             checkpoint_wait: connected_work::CheckpointWait::default(),
             execution_operation: tokio::sync::Mutex::new(()),
             background: background_receive::Background::open(app_data_dir),
+            web_origins: web_origin::Origins::new(app_data_dir),
         }
     }
 }
@@ -389,6 +393,15 @@ fn spawn_status_forwarder<R: Runtime>(app: AppHandle<R>, host: Arc<NanoHost>) {
             let status = changes.borrow_and_update().clone();
             let current = (account.generation(), status.state);
             if cloud_custody_ended(previous, current) {
+                // Startup first publishes SignedOut while restoring the credential
+                // store. Only a transition out of custody can erase saved links.
+                if matches!(
+                    status.state,
+                    NanoAccountStateV1::SignedOut | NanoAccountStateV1::Expired
+                ) && host.status().state == status.state
+                {
+                    host.web_origins.clear();
+                }
                 host.cloud_window.finish(host.end_cloud_custody());
             } else {
                 host.cloud_window.refresh(host.as_ref());

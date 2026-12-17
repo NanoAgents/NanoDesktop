@@ -8,6 +8,17 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 No changes yet.
 
+## [0.3.28] - 2026-12-17
+
+### Continue a conversation
+
+- When your workspace allows it, choose which messages and files to copy from a conversation. This works without pairing a computer for remote access.
+- New copies from the web can link back to the original conversation. Opening it checks access again. Signing out clears the link.
+
+### Cloud work
+
+- Access department assistants and company cases according to your permissions. Compare delivery charges and open the supporting documents from the case.
+
 ## [0.3.27] - 2026-12-17
 
 ### Cloud assistants
@@ -573,7 +584,8 @@ PiUI is now a desktop workbench for native agent harnesses and multi-agent pipel
 - Added cache-first session discovery, bounded transcript rendering, explicit project trust, personal chats, and typed local Pi RPC streaming.
 - Added safe rebuildable indexing, versioned host contracts, extension manifest validation, fake runtime scenarios, and platform/security foundations.
 
-[Unreleased]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.27...HEAD
+[Unreleased]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.28...HEAD
+[0.3.28]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.27...v0.3.28
 [0.3.27]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.26...v0.3.27
 [0.3.26]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.25...v0.3.26
 [0.3.25]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.24...v0.3.25

@@ -61,6 +61,21 @@ pub struct NanoCapabilitiesV1 {
     /// Opaque execution-host relay (ADR-080). Presence grants no authority.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub execution_hosts: bool,
+    /// A separate, optional offer. Only an absent field keeps legacy discovery.
+    #[serde(
+        default,
+        deserialize_with = "copy_offer",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub context_transfer: Option<bool>,
+}
+
+fn copy_offer<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<bool>, D::Error> {
+    Ok(Some(
+        serde_json::Value::deserialize(input)?
+            .as_bool()
+            .unwrap_or(false),
+    ))
 }
 
 /// Absolute https URLs on the issuer's site.
@@ -621,6 +636,32 @@ pub(crate) mod tests {
             value,
             "{key}"
         );
+    }
+
+    #[test]
+    fn context_transfer_does_not_inherit_execution_or_break_legacy_meta() {
+        let mut value = server_fixture("meta");
+        let caps = |v: &Value| {
+            serde_json::from_value::<NanoDesktopMetaV1>(v.clone())
+                .unwrap()
+                .capabilities
+        };
+        assert_eq!(caps(&value).context_transfer, None);
+        for enabled in [true, false] {
+            value["capabilities"]["executionHosts"] = (!enabled).into();
+            value["capabilities"]["contextTransfer"] = enabled.into();
+            let decoded = caps(&value);
+            assert_eq!(decoded.context_transfer, Some(enabled));
+            assert_ne!(decoded.execution_hosts, enabled);
+            assert_eq!(
+                serde_json::to_value(decoded).unwrap()["contextTransfer"],
+                enabled
+            );
+        }
+        for malformed in [Value::Null, Value::from("true"), Value::from(1)] {
+            value["capabilities"]["contextTransfer"] = malformed;
+            assert_eq!(caps(&value).context_transfer, Some(false));
+        }
     }
 
     #[test]

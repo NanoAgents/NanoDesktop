@@ -51,7 +51,7 @@
   import { CHOICE_KEY, LAST_CHOICE_KEY, choiceFor, executorOf, readChoices, reconcileSelection, rememberedPipelineUsable, restoredSelection, startingExecutor, withChoice, withExecutorIn, type NewChatChoices, type NewChatSelection, type PipelineCandidate, type RememberedExecutor } from './newChatChoice';
   import { teammates } from '../team/teammatesStore.svelte';
   import type { FusionPairV1 } from '../../host-api/fusionClient';
-  import type { NanoWebDialogOfferV1, NanoWebDialogV1 } from '../../../../../contracts/nano-web-dialog-v1';
+  import type { NanoWebDialogAcceptedV2, NanoWebDialogOfferV1, NanoWebDialogV1 } from '../../../../../contracts/nano-web-dialog-v1';
   import { WEB_DIALOG_SELECTION, firstWebDialogRequest, webDialogApplies, webDialogOffered, type WebDialogSource } from './webDialogStart';
   // Only a signed-in Nano chat shows the Web dialog row, so it stays out of the first paint.
   import { useLocation } from '../location/context';
@@ -99,12 +99,13 @@
   let fusionPair = $state.raw<FusionPairV1 | undefined>();
   let fusionReady = $state(false);
   // A saved personal Web dialog this chat continues (see webDialogStart.ts). It belongs to its own project and a direct Nano chat.
-  let webDialog = $state.raw<NanoWebDialogV1 | undefined>();
+  let webDialog = $state.raw<Omit<NanoWebDialogAcceptedV2, 'acknowledged'> | undefined>();
   let webDialogOpening = $state(false);
   let webOrigin = $state.raw<Pick<NanoWebDialogOfferV1, 'workspaceId' | 'transferId'>>();
   let webSequence = $state(0);
+  const canReceiveWeb = $derived(nanoAccount.status?.capabilities?.contextTransfer !== false);
   const webIdentity = $derived(JSON.stringify([nanoAccount.status?.state, nanoAccount.status?.device?.id,
-    nanoAccount.status?.server.origin, nanoAccount.status?.selectedWorkspaceId, webLocation.current?.cloudOwnerGeneration]));
+    nanoAccount.status?.server.origin, nanoAccount.status?.selectedWorkspaceId, webLocation.current?.cloudOwnerGeneration, canReceiveWeb]));
   const webOwner = $derived(JSON.stringify([webIdentity, webSequence]));
   let webDialogSource = $state<WebDialogSource>('archive');
   // The Web dialogs waiting for this computer, asked for only when the person opens the list.
@@ -820,7 +821,7 @@
 
   /** Asks the host which Web dialogs wait for this computer. Nothing is downloaded or changed. */
   async function showWebOffers(): Promise<void> {
-    if (webOffersLoading || webDialogOpening || busy) return;
+    if (!canReceiveWeb || webOffersLoading || webDialogOpening || busy) return;
     webOffersLoading = true;
     try {
       const owner = webOwner;
@@ -840,7 +841,7 @@
 
   /** The person's explicit choice of one offer: the host downloads, verifies and opens exactly that one. */
   async function acceptWebOffer(offer: NanoWebDialogOfferV1): Promise<void> {
-    if (webDialogOpening || busy) return;
+    if (!canReceiveWeb || webDialogOpening || busy) return;
     webDialogOpening = true;
     try {
       const owner = webOwner;
@@ -888,6 +889,7 @@
         thinkingLevel: thinkingLevel || undefined,
         serviceTier: model?.supportsFast ? (fast ? 'fast' : undefined) : undefined,
         text: firstWebDialogRequest(dialog, typed),
+        ...(webDialogSource === 'web' && dialog.firstRequestId ? { webDialogRequestId: dialog.firstRequestId } : {}),
         ...(title ? { title } : {}),
         ...(images.length ? { attachments: images } : {}),
       });
@@ -1616,6 +1618,7 @@
 {#if webDialogEntry}
   {#await loadWebDialogRow() then { default: WebDialogRow }}
   <WebDialogRow
+    {canReceiveWeb}
     dialog={webDialog}
     source={webDialogSource}
     origin={webOrigin}

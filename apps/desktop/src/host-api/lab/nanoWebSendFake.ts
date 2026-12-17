@@ -73,6 +73,7 @@ export function createLabNanoWebSend(
     if (state.safeMode) fail('safe-mode');
     const status = account.status();
     if (status.state !== 'signed-in') fail('sign-in-required');
+    if (status.capabilities?.contextTransfer === false) fail('feature-unavailable');
     const workspace = status.workspaces.find((item) => item.id === request?.workspaceId);
     if (!workspace) fail('workspace-not-allowed');
     if (!request?.sessionId || !isUuid(request.sessionId)) fail('invalid');
@@ -104,6 +105,7 @@ export function createLabNanoWebSend(
     if (state.safeMode) fail('safe-mode');
     const status = account.status();
     if (status.state !== 'signed-in') fail('sign-in-required');
+    if (status.capabilities?.contextTransfer === false) fail('feature-unavailable');
     const workspace = status.workspaces.find((item) => item.id === request.workspaceId);
     if (workspace === undefined) fail('workspace-not-allowed');
 
