@@ -8,6 +8,8 @@ import '../../../apps/desktop/src/styles/tokens.css';
 import './island.css';
 
 export type { GraphEditorOptions, GraphEditorHandle } from '../../../contracts/graph-drafts-v1';
+export { mountGraphExecution } from './graphExecution';
+export type { GraphExecutionOptionsV1, GraphExecutionHandleV1, GraphExecutionActionV1, GraphExecutionStateV1 } from '../../../contracts/graph-execution-v1';
 const mounted = new WeakSet<HTMLElement>();
 const appearances = new Set(['light', 'dark', 'system']);
 
