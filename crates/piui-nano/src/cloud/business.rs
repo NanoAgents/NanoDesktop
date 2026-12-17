@@ -158,6 +158,22 @@ pub struct NanoCloudAssistantRequestV1 {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NanoCloudCatalogDestinationV1 {
+    Skills,
+    Tasks,
+    Schedule,
+    Graphs,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NanoCloudCatalogRequestV1 {
+    pub fence: NanoCloudHostFenceV1,
+    pub destination: NanoCloudCatalogDestinationV1,
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Launch {
     url: String,
@@ -324,6 +340,25 @@ impl NanoCloud {
             }
         };
         let admitted = self.admit_family(&request.fence, family, 1)?;
+        self.issue_target(admitted, target).await
+    }
+
+    /// Open an existing profile page, never a row, a URL or a write operation.
+    ///
+    /// # Errors
+    /// The account changed, the family is missing or the server did not confirm the target.
+    pub async fn catalog_ticket(
+        &self,
+        request: NanoCloudCatalogRequestV1,
+    ) -> Answer<NanoCloudTargetTicket> {
+        use NanoCloudCatalogDestinationV1 as Page;
+        let (family, version, target) = match request.destination {
+            Page::Skills => ("skills", 1, "skills"),
+            Page::Tasks => ("automation", 1, "tasks"),
+            Page::Schedule => ("automation", 1, "schedule"),
+            Page::Graphs => ("automation", 2, "graphs"),
+        };
+        let admitted = self.admit_work_catalog(&request.fence, family, version)?;
         self.issue_target(admitted, target).await
     }
 

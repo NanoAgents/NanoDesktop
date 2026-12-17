@@ -96,16 +96,19 @@ ${correction}`);
     {/key}
   {/if}
   {#if rich !== undefined}
-    <CloudTurnTools
-      modes={cloud.modes}
-      onMode={(id) => cloud.selectMode(id)}
-      {temporary}
-      onTemporary={() => cloud.toggleTemporary()}
-      {steer}
-      {turnId}
-      onMoveCorrection={moveCorrection}
-      onCorrectionDone={focusMessage}
-    />
+    {#key rich}
+      {@const owner = rich}
+      <CloudTurnTools
+        modes={cloud.modes}
+        onMode={(id) => cloud.selectMode(id, owner)}
+        {temporary}
+        onTemporary={() => cloud.toggleTemporary()}
+        {steer}
+        {turnId}
+        onMoveCorrection={moveCorrection}
+        onCorrectionDone={focusMessage}
+      />
+    {/key}
   {/if}
   <div data-nano-composer="surface" bind:this={surface}>
     <ComposerTextarea

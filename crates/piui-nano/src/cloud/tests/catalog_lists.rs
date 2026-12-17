@@ -10,6 +10,68 @@ pub(super) fn catalogs(server: &FakeNano) {
 }
 
 #[tokio::test]
+async fn work_catalog_outcomes_are_optional_and_never_infer_graph_access() {
+    let (server, _account, cloud) = cloud_server().await;
+    catalogs(&server);
+    let old = open_location(&cloud).await;
+    let before = cloud_calls(&server).len();
+    assert_eq!(
+        cloud.schedules_v3(fenced(&old)).await.err().unwrap().code,
+        Code::FeatureUnavailable
+    );
+    assert_eq!(cloud_calls(&server).len(), before);
+    let reply = json!({
+        "schedules":[
+            {"id":"a","name":"Digest","scheduleKind":"once","enabled":false,"state":"paused",
+             "lastRunFailed":true,"lastError":"private","prompt":"private"},
+            {"id":"b","name":"Digest","scheduleKind":"once","enabled":true,"state":"scheduled","lastRunFailed":false},
+            {"id":"c","name":"Digest","scheduleKind":"once","enabled":true,"state":"scheduled","lastStatus":"private"}
+        ],
+        "graphSchedules":[]
+    });
+    answer(&server, "schedules", 200, reply.clone());
+    let legacy = to_value(cloud.schedules(fenced(&old)).await.unwrap());
+    assert!(legacy["items"][0].get("lastRunFailed").is_none());
+    assert!(!legacy.to_string().contains("private"));
+
+    for graphs in [false, true] {
+        let pair = if graphs {
+            json!({"id":"automation","version":2})
+        } else {
+            json!({"id":"workcatalog","version":1})
+        };
+        server.state().cloud.as_mut().unwrap().context["families"]
+            .as_array_mut()
+            .unwrap()
+            .push(pair);
+        let fence = open_location(&cloud).await;
+        answer(&server, "schedules", 200, reply.clone());
+        let result = to_value(cloud.schedules_v3(fenced(&fence)).await.unwrap());
+        assert_eq!(result["protocol"], 3);
+        assert_eq!(result["items"][0]["state"], "paused");
+        assert_eq!(result["items"][0]["lastRunFailed"], true);
+        assert_eq!(result["items"][1]["lastRunFailed"], false);
+        assert_eq!(result["items"][2].get("lastRunFailed"), Some(&Value::Null));
+        assert_eq!(result["graphSchedules"].is_array(), graphs);
+        assert!(!result.to_string().contains("private"));
+        assert!(
+            cloud_calls(&server)
+                .last()
+                .unwrap()
+                .uri
+                .ends_with("/catalog/schedules?catalog=3")
+        );
+        if graphs {
+            answer(&server, "schedules", 200, reply.clone());
+            assert_eq!(
+                to_value(cloud.schedules_v2(fenced(&fence)).await.unwrap())["items"],
+                legacy["items"]
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn catalog_projection_is_opt_in_and_profile_bound() {
     let (server, _account, cloud) = cloud_server().await;
     let fence = open_location(&cloud).await;

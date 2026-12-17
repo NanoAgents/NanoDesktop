@@ -2,7 +2,7 @@
 
 use piui_nano::cloud::catalog::{
     NanoCloudAgentV1, NanoCloudCatalogAnswerV1, NanoCloudScheduleV1, NanoCloudSchedulesAnswerV2,
-    NanoCloudSkillV1, NanoCloudTaskV1,
+    NanoCloudSchedulesAnswerV3, NanoCloudSkillV1, NanoCloudTaskV1,
 };
 use piui_nano::cloud::{
     NanoCloudErrorV1, NanoCloudRichErrorV1, NanoCloudSendAnswerV2, NanoCloudSendRichAnswerV1,
@@ -56,6 +56,15 @@ pub async fn nano_cloud_schedules_v2(
 ) -> Result<NanoCloudSchedulesAnswerV2, NanoCloudErrorV1> {
     let request = decode(request)?;
     host.cloud_host()?.cloud.schedules_v2(request).await
+}
+
+#[tauri::command]
+pub async fn nano_cloud_schedules_v3(
+    host: State<'_, Arc<NanoHost>>,
+    request: Option<Value>,
+) -> Result<NanoCloudSchedulesAnswerV3, NanoCloudErrorV1> {
+    let request = decode(request)?;
+    host.cloud_host()?.cloud.schedules_v3(request).await
 }
 
 #[tauri::command]

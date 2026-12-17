@@ -40,6 +40,7 @@ export const CLOUD_FAMILY_VERSIONS_V2 = {
   personas: [1],
   assistantcreate: [1],
   departmentassistants: [1],
+  workcatalog: [1],
   files: [1],
   results: [1],
   documents: [1],

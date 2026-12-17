@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NANO_CLOUD_CATALOG_COMMANDS_V1 as commands, type NanoCloudScheduleV1 } from '../../../../../contracts/nano-cloud-catalog-v1';
 import { NANO_CLOUD_SCHEDULES_V2, type NanoCloudGraphScheduleV2 } from '../../../../../contracts/nano-cloud-schedules-v2';
 import { cloudCatalogRu } from '../../features/locale/ru/cloudCatalog';
+import { NANO_CLOUD_OPEN_CATALOG_V1, NANO_CLOUD_SCHEDULES_V3 } from '../../../../../contracts/nano-cloud-schedules-v3';
 import { NANO_CLOUD_RICH_COMMANDS_V1 as richCommands } from '../../../../../contracts/nano-cloud-rich-v1';
 import { labHost } from '../../host-api/lab/labTestKit';
 import { currentLabNanoCloudRich } from '../../host-api/lab/nanoCloudRichFake';
@@ -29,6 +30,8 @@ async function lab(runtimeJob?: NanoCloudScheduleV1) {
   let interrupt = false;
   let agents: unknown = [main, editor];
   let graphs: unknown = [graph];
+  let outcome: unknown = true;
+  const pages: unknown[] = [];
   const invoke = async <T,>(command: string, args?: Record<string, unknown>): Promise<T> => {
     invoked.push(command);
     const request = args?.request as Record<string, unknown>;
@@ -49,6 +52,16 @@ async function lab(runtimeJob?: NanoCloudScheduleV1) {
     if (command === commands.tasks) return { protocol: 1, fence: request.fence, items: [
       { id: 1, title: 'Report', state: 'Running', createdAtUtc: '2026-12-17T08:00:00Z', assignedAgentName: 'Editor', completedAtUtc: null },
     ] } as T;
+    if (command === NANO_CLOUD_OPEN_CATALOG_V1) {
+      pages.push(request.destination);
+      return { protocol: 1, fence: request.fence } as T;
+    }
+    if (command === NANO_CLOUD_SCHEDULES_V3) return {
+      protocol: 3, graphSchedules: graphs, fence: request.fence, items: [
+        { id: 'daily', name: 'Digest', enabled: false, scheduleKind: 'cron', intervalMinutes: null, cronExpression: '0 9 * * *',
+          runAt: null, state: 'scheduled', nextRunAt: null, lastRunAt: '2026-12-17T08:00:00Z', lastRunFailed: outcome },
+      ],
+    } as T;
     if (command === commands.schedules || command === NANO_CLOUD_SCHEDULES_V2) return {
       ...(command === NANO_CLOUD_SCHEDULES_V2 ? { protocol: 2, graphSchedules: graphs } : { protocol: 1 }),
       fence: request.fence, items: [
@@ -64,10 +77,11 @@ async function lab(runtimeJob?: NanoCloudScheduleV1) {
   });
   await store.start();
   const context = (await createNanoCloudContextClient(invoke).context())!;
-  function enable(v2 = false) {
+  function enable(v2 = false, v3 = false) {
     store.bind({ ...context, families: [
       ...context.families, { id: 'personas', version: 1 }, { id: 'skills', version: 1 }, { id: 'automation', version: 1 },
       ...(v2 ? [{ id: 'automation', version: 2 } as const] : []),
+      ...(v3 ? [{ id: 'workcatalog', version: 1 } as const] : []),
     ] });
   }
   store.bind(context);
@@ -76,7 +90,7 @@ async function lab(runtimeJob?: NanoCloudScheduleV1) {
   expect(store.catalog).toBeUndefined();
   enable();
   await flush();
-  return { store, sent, client, invoked, enable, context, loseAnswer: () => { interrupt = true; },
+  return { store, sent, client, invoked, enable, context, pages, setOutcome: (value: unknown) => { outcome = value; }, loseAnswer: () => { interrupt = true; },
     override: (value: unknown) => { agents = value; }, setGraphs: (value: unknown) => { graphs = value; } };
 }
 
@@ -116,6 +130,55 @@ describe('owner-bound cloud catalogs', () => {
     await expect(pending).rejects.toMatchObject({ code: 'stale-fence' });
     expect(store.selectAgent(catalog, editor)).toBe(false);
     expect(sent).toHaveLength(0);
+  });
+
+  it('negotiates outcomes independently from graph access and retires page commands with the owner', async () => {
+    const { store, enable, context, invoked, pages, setOutcome, sent } = await lab();
+    const rows = () => catalogRows(store.catalog!, 'schedules', undefined, 'en', (key) => key);
+    for (const graphs of [false, true]) {
+      enable(graphs);
+      expect(store.catalog?.open).toBeUndefined();
+      expect(store.catalog?.schedulesV3).toBeUndefined();
+      expect((await rows())[0]?.line?.previous).toBeNull();
+      expect(invoked).not.toContain(NANO_CLOUD_SCHEDULES_V3);
+    }
+    enable(false, true);
+    const catalog = store.catalog!;
+    expect(await rows()).toHaveLength(1);
+    const first = (await rows())[0]!;
+    expect(first.line).toMatchObject({ title: 'Digest', state: 'Paused', previous: 'Last run failed' });
+    setOutcome(null);
+    expect((await rows())[0]?.line?.previous).toBeNull();
+    setOutcome('failed');
+    await expect(rows()).rejects.toMatchObject({ code: 'invalid-answer' });
+    setOutcome(false);
+    expect((await rows())[0]?.line?.previous).toBe('Last run succeeded');
+    await expect(catalog.open!('graphs')).rejects.toMatchObject({ code: 'feature-unavailable' });
+    expect(pages).toHaveLength(0);
+    await catalog.open!('schedule');
+    const launch = catalog.open!('skills');
+    store.bind(context);
+    enable(true, true);
+    await expect(launch).rejects.toMatchObject({ code: 'stale-fence' });
+    await expect(catalog.open!('tasks')).rejects.toMatchObject({ code: 'stale-fence' });
+    const current = store.catalog!;
+    await current.open!('tasks');
+    await current.open!('graphs');
+    expect(await rows()).toHaveLength(2);
+    expect(pages).toEqual(['schedule', 'skills', 'tasks', 'graphs']);
+    expect(sent).toHaveLength(0);
+  });
+
+  it('projects only visible labels, never a record, command or private state', async () => {
+    const { store } = await lab();
+    const catalog = store.catalog!;
+    const rows = (kind: 'tasks' | 'skills') => catalogRows(catalog, kind, 9, 'en', (key) => key);
+    expect((await rows('skills'))[0]?.line).toEqual({
+      contractVersion: 1, kind: 'skill', title: 'Table summary', state: null, previous: null, detail: 'Drafts',
+    });
+    expect((await rows('tasks'))[0]?.line).toEqual({
+      contractVersion: 1, kind: 'task', title: 'Report', state: 'Running', previous: null, detail: expect.stringContaining('Editor'),
+    });
   });
 
   it('reads both schedule sources in one call only when v2 is available and retires the old reader', async () => {

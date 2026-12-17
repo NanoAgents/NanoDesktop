@@ -5,6 +5,8 @@
   import ListChecks from '@lucide/svelte/icons/list-checks';
   import Sparkles from '@lucide/svelte/icons/sparkles';
   import { Dialog, Skeleton } from '../../lib/ui';
+  import type { CatalogDestinationV1 } from '../../../../../contracts/nano-cloud-schedules-v3';
+  import WorkLine from '../../shared/catalog/WorkLine.svelte';
   import { language, t } from '../../features/locale/language';
   import { mountWorkCatalog } from '../../shared/catalog/workCatalog';
   import { nanoCloudError } from '../../host-api/nanoCloudErrors';
@@ -24,6 +26,8 @@
   let rows = $state.raw<readonly CatalogRow[]>([]);
   let issue = $state<string>();
   let loading = $state(false);
+  let opening = $state(false);
+  let launchIssue = $state<string>();
   let sequence = 0;
   let selectedForRead = $state<number | undefined>();
   const isNew = $derived(conversation === NEW_CONVERSATION);
@@ -45,6 +49,7 @@
   async function show(kind: CatalogPage): Promise<void> {
     const ticket = ++sequence;
     page = kind;
+    launchIssue = undefined;
     loading = true;
     issue = undefined;
     rows = [];
@@ -63,10 +68,27 @@
     }
   }
 
+  async function open(destination: CatalogDestinationV1): Promise<void> {
+    if (opening || !catalog.open || cloud.catalog !== catalog) return;
+    const ticket = sequence;
+    opening = true;
+    launchIssue = undefined;
+    try {
+      await catalog.open(destination);
+    } catch (error) {
+      const code = nanoCloudError(error).code;
+      if (sequence === ticket && catalog === cloud.catalog) launchIssue = cloudErrorCopy(code);
+      cloud.catalogFailed(catalog, code);
+    } finally {
+      opening = false;
+    }
+  }
+
   function pick(row: CatalogRow): void {
-    if (catalog !== cloud.catalog || locked || selectedForRead !== agentId) return;
+    if (catalog !== cloud.catalog || locked || selectedForRead !== agentId || !rows.includes(row)) return;
     if (row.agent && isNew) {
-      if (lockedSelection || !cloud.selectAgent(catalog, row.agent)) return;
+      if (lockedSelection || rows.some(other => other !== row && other.agent?.id === row.agent?.id)
+        || !cloud.selectAgent(catalog, row.agent)) return;
     } else if (row.skill && cloud.canSend(conversation)) {
       cloud.setDraft(conversation, insertSkill(row.skill, cloud.draft(conversation)));
     } else return;
@@ -99,6 +121,21 @@
 
 {#if page}
   <Dialog open title={$t(labels[page])} closeLabel={$t('Close')} onOpenChange={(next) => { if (!next) close(); }}>
+    {#if catalog.open && page !== 'agents'}
+      <div class="catalog-actions">
+        {#if page === 'skills'}
+          <button type="button" title={$t('Opens in a separate cloud window')} disabled={opening} onclick={() => void open('skills')}>{$t('Open skill settings')}</button>
+        {:else if page === 'tasks'}
+          <button type="button" title={$t('Opens in a separate cloud window')} disabled={opening} onclick={() => void open('tasks')}>{$t('Open task board')}</button>
+        {:else}
+          <button type="button" title={$t('Opens in a separate cloud window')} disabled={opening} onclick={() => void open('schedule')}>{$t('Manage schedules')}</button>
+          {#if catalog.schedulesV2}
+            <button type="button" title={$t('Opens in a separate cloud window')} disabled={opening} onclick={() => void open('graphs')}>{$t('Open cloud graphs')}</button>
+          {/if}
+        {/if}
+      </div>
+      {#if launchIssue}<p role="alert">{$t(launchIssue)}</p>{/if}
+    {/if}
     {#if loading}
       <Skeleton lines={4} />
     {:else if issue}
@@ -117,19 +154,27 @@
           <p class="catalog-info">{$t('Each agent has a separate draft. Extra agent drafts stay in this window only.')}</p>
         {/if}
         <ul class="catalog-list">
-          {#each rows as row}
+          {#each rows as row (row)}
             <li data-catalog-row={[row.title, row.detail, row.sourceLabel, row.graph?.draftId, row.graph?.id].filter(Boolean).join(' ')}>
               {#if row.agent || row.skill}
                 <button type="button" data-catalog-action="choose" aria-current={row.agent && row.agent.id === agentId ? 'true' : undefined}
                         disabled={locked || selectedForRead !== agentId || (!!row.agent && !!lockedSelection)} onclick={() => pick(row)}>
-                  <strong>{row.title}</strong>
-                  {#if row.detail}<small>{row.detail}</small>{/if}
+                  {#if row.line}
+                    <WorkLine line={row.line} />
+                  {:else}
+                    <strong><span data-choice-label>{row.title}</span><span data-choice-suffix></span></strong>
+                    {#if row.detail}<small>{row.detail}</small>{/if}
+                  {/if}
                 </button>
               {:else}
                 <div>
                   {#if row.sourceLabel}<small>{row.sourceLabel}</small>{/if}
-                  <strong>{row.title}</strong>
-                  <small>{row.detail}</small>
+                  {#if row.line}
+                    <WorkLine line={row.line} />
+                  {:else}
+                    <strong>{row.title}</strong>
+                    <small>{row.detail}</small>
+                  {/if}
                   {#if row.graph}
                     <details>
                       <summary>{$t('Schedule details')}</summary>

@@ -4,6 +4,7 @@
   import type { NanoModeIdV1 } from '../../../../../../contracts/nano-server-v1';
   import { useTranslation } from '../../../features/locale/context';
   import { modeTabStop, nextMode, type ModeOption, type SteerModel, type SteerView } from '../turnTools';
+  import { bindWorkChoices } from '../../catalog/workChoice';
 
   let { modes, onMode, temporary, onTemporary, steer, turnId, onMoveCorrection, onCorrectionDone }: {
     /** From the account's entitlements only (`modeOptions`). */
@@ -39,7 +40,7 @@
     const from = (event.target as HTMLElement | null)?.dataset.mode as NanoModeIdV1 | undefined;
     const next = nextMode(modes, from, step);
     if (next === undefined) return;
-    onMode(next);
+    group?.querySelector<HTMLButtonElement>(`[data-mode="${next}"]`)?.click();
     queueMicrotask(() => group?.querySelector<HTMLElement>(`[data-mode="${next}"]`)?.focus());
   }
 
@@ -63,18 +64,20 @@
 
 <div class="turn-tools">
   {#if modes.length > 0}
-    <div class="modes" role="radiogroup" aria-label={$t('Mode')} tabindex="-1" bind:this={group} onkeydown={moveMode}>
+    <div class="modes" role="radiogroup" aria-label={$t('Mode')} tabindex="-1" data-nano-catalog="scope"
+         bind:this={group} use:bindWorkChoices onkeydown={moveMode}>
       {#each modes as mode (mode.id)}
         <button
           type="button"
           role="radio"
+          data-catalog-action="choose"
           data-mode={mode.id}
           aria-checked={mode.selected}
           tabindex={mode.id === tabStop ? 0 : -1}
           disabled={!mode.available}
           title={mode.lockedReason === null ? undefined : $t(lockText[mode.lockedReason])}
           onclick={() => onMode(mode.id)}
-        >{mode.name}</button>
+        ><span data-choice-label>{mode.name}</span><span data-choice-suffix></span></button>
       {/each}
     </div>
   {/if}

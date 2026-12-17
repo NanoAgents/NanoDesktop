@@ -256,7 +256,7 @@ export function createLabHost(options: LabHostOptions = {}): LabHost {
     state.safeMode,
     {
       rich: cloudRich,
-      ...(schedules === 'runtime' || schedules === 'graphs' ? { schedules } : {}),
+      ...(schedules === 'runtime' || schedules === 'graphs' || schedules === 'catalog' ? { schedules } : {}),
       ...(assistants === 'new' || assistants === 'department' || assistants === 'both' || assistants === 'revoked' ? { assistants } : {}),
       ...(caseScenario(cloudCases) || cloudCases === 'ready' || cloudCases === 'missing' || cloudCases === 'conflict' || cloudCases === 'revoked'
         ? { cases: cloudCases } : {}),
