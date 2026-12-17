@@ -62,13 +62,14 @@
       <!-- "Continue in another harness": loaded only when one is pending. -->
       {#await loadHandoffBanner() then banner}<banner.default />{/await}
     {/if}
-    {#if !store.safeMode && !store.catalogLoading && !noHarness}
-      <WorkStatus status={workspaceWorkStatus('idle', remoteMode, $pairedDeviceName)} />
-    {/if}
     <!-- A handoff replaces the draft: the composer remounts to read it. -->
     {#key newChatPlacement.epoch}
       <NewChatComposer bind:this={composer} {onTrust} />
     {/key}
+    <!-- Keep chat type and message entry first in the keyboard reading order. -->
+    {#if !store.safeMode && !store.catalogLoading && !noHarness}
+      <WorkStatus status={workspaceWorkStatus('idle', remoteMode, $pairedDeviceName)} />
+    {/if}
   </div>
 </section>
 
