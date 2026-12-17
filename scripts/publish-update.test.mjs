@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { PublishError, buildFeed, checkChecksums, checkFeedPlatforms, publishOptions, publishPlan, releaseFiles } from './publish-update.mjs';
+import { PublishError, buildFeed, checkChecksums, checkFeedPlatforms, checkUpdateChannel, publishOptions, publishPlan, releaseFiles } from './publish-update.mjs';
 
 const BUILT = [
   'NanoDesktop_0.3.6_x64-setup.exe',
@@ -59,6 +59,49 @@ test('a Windows-only feed does not silently take the update channel from other p
   assert.doesNotThrow(() => checkFeedPlatforms(mixed, next, true));
 });
 
+const guarded = { repository: 'o/r', channel: 'updater', tag: 'v0.3.6', next: { platforms: { 'windows-x86_64': {} } } };
+const listing = (assets) => JSON.stringify([{ tag: 'updater', assets }]);
+
+test('a confirmed first publication and an empty channel do not request or overwrite any feed', () => {
+  for (const [response, channelAction] of [['[]', 'create'], [listing([]), 'upload'], [listing(['notes.md']), 'upload']]) {
+    const calls = [];
+    const actual = checkUpdateChannel(guarded, (args) => {
+      calls.push(args);
+      return response;
+    });
+    assert.deepEqual(actual, { releaseExists: false, channelAction });
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].slice(0, 3), ['api', '--paginate', 'repos/o/r/releases']);
+  }
+});
+
+test('a protected channel on another release page keeps all live platforms, including macOS', () => {
+  const releases = JSON.stringify([{ tag: 'v0.3.6', assets: [] }]) + '\n' + listing(['latest.json']) + '\n';
+  const current = { platforms: { ...guarded.next.platforms, 'darwin-aarch64-app': {}, 'darwin-x86_64': {} } };
+  const read = (args) => {
+    if (args[0] === 'api') return releases;
+    assert.deepEqual(args, ['release', 'download', 'updater', '--repo', 'o/r', '--pattern', 'latest.json', '--output', '-']);
+    return JSON.stringify(current);
+  };
+  assert.throws(() => checkUpdateChannel(guarded, read), /darwin-aarch64-app, darwin-x86_64/);
+  const expected = { releaseExists: true, channelAction: 'replace' };
+  assert.deepEqual(checkUpdateChannel({ ...guarded, next: current }, read), expected);
+  assert.deepEqual(checkUpdateChannel({ ...guarded, dropPlatforms: true }, read), expected);
+});
+
+test('a lookup failure or unreadable existing feed never grants permission to replace it', () => {
+  const trouble = () => { throw new Error('denied'); };
+  for (const read of [trouble, () => '', () => '{}', () => '[{}]', () => '[]\nbroken']) {
+    assert.throws(() => checkUpdateChannel(guarded, read), /Could not verify releases/);
+  }
+  for (const download of [trouble, () => '', () => 'bad', () => 'null', () => '{}', () => '{"platforms":[]}', () => '{"platforms":{}}']) {
+    const read = (args) => args[0] === 'api' ? listing(['latest.json']) : download();
+    assert.throws(() => checkUpdateChannel({ ...guarded, dropPlatforms: true }, read), /latest\.json/);
+  }
+  assert.throws(() => checkUpdateChannel({ ...guarded, next: {} }, trouble), /candidate/);
+  assert.throws(() => checkUpdateChannel({ ...guarded, channel: 'v0.3.6' }, trouble), /channel tag/);
+});
+
 test('the plan tags new releases at this commit and always refreshes the update channel last', () => {
   const files = releaseFiles(BUILT, '0.3.6');
   const fresh = publishPlan({ version: '0.3.6', files, repository: 'o/r', channel: 'updater', notesFile: 'notes.md', commit: COMMIT, releaseExists: false, channelExists: false });
@@ -70,8 +113,11 @@ test('the plan tags new releases at this commit and always refreshes the update 
   ]);
   assert.ok(fresh[0].includes('--prerelease'));
   assert.equal(fresh[0][fresh[0].indexOf('--target') + 1], COMMIT);
-  assert.deepEqual(fresh.at(-1).slice(-2), ['--clobber', 'latest.json']);
-  const again = publishPlan({ version: '0.3.6', files, repository: 'o/r', channel: 'updater', notesFile: 'notes.md', commit: COMMIT, releaseExists: true, channelExists: true });
+  assert.ok(!fresh.at(-1).includes('--clobber'));
+  const empty = publishPlan({ version: '0.3.6', files, repository: 'o/r', channel: 'updater', notesFile: 'notes.md', commit: COMMIT, releaseExists: true, channelExists: true });
+  assert.ok(!empty.at(-1).includes('--clobber'));
+  const again = publishPlan({ version: '0.3.6', files, repository: 'o/r', channel: 'updater', notesFile: 'notes.md', commit: COMMIT, releaseExists: true, channelExists: true, replaceFeed: true });
+  assert.deepEqual(again.at(-1).slice(-2), ['--clobber', 'latest.json']);
   assert.deepEqual(again.map((command) => command[1]), ['upload', 'upload']);
 });
 

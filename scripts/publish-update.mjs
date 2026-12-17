@@ -55,9 +55,13 @@ export function publishOptions(argv, env = {}) {
   }
   const repository = parsed.repository ?? DEFAULT_REPOSITORY;
   const channel = parsed.channel ?? (env.PIUI_UPDATER_CHANNEL_TAG?.trim() || 'updater');
-  if (!REPOSITORY.test(repository)) throw new PublishError(`--repository must be owner/name, not "${repository}".`);
-  if (!CHANNEL.test(channel) || /^v\d/.test(channel)) throw new PublishError(`--channel "${channel}" is not a channel tag.`);
+  checkDestination(repository, channel);
   return { dir: parsed.dir ?? 'artifacts', repository, channel, publish: Boolean(parsed.publish), dropPlatforms: Boolean(parsed['drop-platforms']) };
+}
+
+function checkDestination(repository, channel) {
+  if (typeof repository !== 'string' || !REPOSITORY.test(repository)) throw new PublishError(`--repository must be owner/name, not "${repository}".`);
+  if (typeof channel !== 'string' || !CHANNEL.test(channel) || /^v\d/.test(channel)) throw new PublishError(`--channel "${channel}" is not a channel tag.`);
 }
 
 /** The files of version `version` in `files` that a release carries, or why it cannot be published. */
@@ -121,17 +125,68 @@ export function buildFeed({ root, directory, files, version, repository, pubDate
 /** A feed for one build replaces the channel's feed only when it keeps every platform that feed serves. */
 export function checkFeedPlatforms(current, next, dropPlatforms) {
   if (!current || typeof current.platforms !== 'object' || current.platforms === null) return;
-  const lost = Object.keys(current.platforms).filter((key) => !(key in next.platforms)).sort();
+  const lost = Object.keys(current.platforms).filter((key) => !Object.hasOwn(next.platforms, key)).sort();
   if (lost.length && !dropPlatforms) {
     throw new PublishError(
       `The update feed also serves ${lost.join(', ')}, which this build does not have: installed copies there would stop finding updates. ` +
-        'Publish those builds together, or pass --drop-platforms to replace the feed anyway.',
+        'Publish all currently supported builds together.',
     );
   }
 }
 
+function readGithub(args) {
+  return execFileSync(findGh(), args, { env: ghEnvironment(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+function requirePlatforms(feed, source) {
+  const platforms = feed?.platforms;
+  if (!platforms || typeof platforms !== 'object' || Array.isArray(platforms) || !Object.keys(platforms).length) {
+    throw new PublishError(`Invalid ${source} latest.json: expected a non-empty platform map.`);
+  }
+}
+
+/**
+ * A successful paginated listing distinguishes an empty repository, a channel
+ * without a feed and a replacement. A failed lookup is never proof of absence.
+ * gh prints one compact JSON array per page, including [] for a first release.
+ */
+export function checkUpdateChannel({ repository, channel, tag, next, dropPlatforms = false }, read = readGithub) {
+  checkDestination(repository, channel);
+  requirePlatforms(next, 'candidate');
+  const releases = new Map();
+  try {
+    const pages = read(['api', '--paginate', `repos/${repository}/releases`, '--jq', 'map({tag: .tag_name, assets: [.assets[].name]}) | @json']);
+    for (const line of pages.trim().split(/\r?\n/)) {
+      const page = JSON.parse(line);
+      if (!Array.isArray(page)) throw new Error();
+      for (const release of page) {
+        if (typeof release?.tag !== 'string' || !Array.isArray(release.assets) || release.assets.some((name) => typeof name !== 'string')) throw new Error();
+        if (release.tag !== channel && release.tag !== tag) continue;
+        if (releases.has(release.tag)) throw new Error();
+        releases.set(release.tag, release.assets);
+      }
+    }
+  } catch {
+    throw new PublishError(`Could not verify releases for ${repository}. The update channel was not changed.`);
+  }
+  const releaseExists = releases.has(tag);
+  const assets = releases.get(channel);
+  if (!assets) return { releaseExists, channelAction: 'create' };
+  if (!assets.includes('latest.json')) return { releaseExists, channelAction: 'upload' };
+
+  let current;
+  try {
+    current = JSON.parse(read(['release', 'download', channel, '--repo', repository, '--pattern', 'latest.json', '--output', '-']));
+  } catch {
+    throw new PublishError(`Could not read ${channel}/latest.json. The update channel was not changed.`);
+  }
+  requirePlatforms(current, 'current');
+  checkFeedPlatforms(current, next, dropPlatforms);
+  return { releaseExists, channelAction: 'replace' };
+}
+
 /** The `gh` commands that publish the release and refresh the update channel, in order. */
-export function publishPlan({ version, files, repository, channel, notesFile, commit, releaseExists, channelExists }) {
+export function publishPlan({ version, files, repository, channel, notesFile, commit, releaseExists, channelExists, replaceFeed = false }) {
   const tag = `v${version}`;
   const repo = ['--repo', repository];
   const plan = [];
@@ -142,7 +197,8 @@ export function publishPlan({ version, files, repository, channel, notesFile, co
   if (!channelExists) {
     plan.push(['release', 'create', channel, ...repo, '--target', commit, '--prerelease', '--title', 'Update channel', '--notes', 'Update feed for installed Nano Desktop builds. Download releases from their own pages.']);
   }
-  plan.push(['release', 'upload', channel, ...repo, '--clobber', 'latest.json']);
+  // A first upload must not overwrite a feed that appeared after inspection.
+  plan.push(['release', 'upload', channel, ...repo, ...(replaceFeed ? ['--clobber'] : []), 'latest.json']);
   return plan;
 }
 
@@ -194,38 +250,27 @@ function main(argv) {
   const gh = options.publish ? findGh() : 'gh';
   const env = ghEnvironment();
   const run = (args, extra = {}) => execFileSync(gh, args, { cwd: directory, env, ...extra });
-  const exists = (release) => {
-    try {
-      run(['release', 'view', release, '--repo', options.repository], { stdio: 'ignore' });
-      return true;
-    } catch {
-      return false;
-    }
-  };
-
+  const inspect = () => checkUpdateChannel({ ...options, tag, next: feed });
   let releaseExists = false;
-  let channelExists = false;
+  let channelAction = 'create';
   if (options.publish) {
-    releaseExists = exists(tag);
-    channelExists = exists(options.channel);
+    ({ releaseExists, channelAction } = inspect());
     if (releaseExists) {
       // Re-publishing is for the same build only: the tag must point at this checkout's commit.
       const tagged = String(run(['api', `repos/${options.repository}/commits/${tag}`, '--jq', '.sha'], { encoding: 'utf8' })).trim();
       if (tagged !== commit) throw new PublishError(`${tag} is tagged at ${tagged.slice(0, 12)}, not at this checkout (${commit.slice(0, 12)}): nothing was uploaded.`);
     }
-    if (channelExists) {
-      let current;
-      try {
-        current = JSON.parse(String(run(['release', 'download', options.channel, '--repo', options.repository, '--pattern', 'latest.json', '--output', '-'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })));
-      } catch {
-        current = undefined;
-      }
-      checkFeedPlatforms(current, feed, options.dropPlatforms);
-    }
   }
 
-  const plan = publishPlan({ version, files, repository: options.repository, channel: options.channel, notesFile, commit, releaseExists, channelExists });
+  const plan = publishPlan({
+    version, files, repository: options.repository, channel: options.channel, notesFile, commit, releaseExists,
+    channelExists: channelAction !== 'create', replaceFeed: channelAction === 'replace',
+  });
   for (const command of plan) {
+    // Uploading the versioned artifacts may take long enough for the channel to change.
+    if (options.publish && channelAction === 'replace' && command === plan.at(-1) && inspect().channelAction !== 'replace') {
+      throw new PublishError('The update channel changed during publication. Check it again before replacing the feed.');
+    }
     console.log(`gh ${command.join(' ')}`);
     if (options.publish) run(command, { stdio: 'inherit' });
   }

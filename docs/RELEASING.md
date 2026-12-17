@@ -25,7 +25,7 @@ the Windows build is code-signed.
 | `verify` | Ubuntu | Fails unless the tag equals every declared version (`scripts/check-version.mjs --tag`) and `CHANGELOG.md` and `CHANGELOG.ru.md` have a section for it. |
 | `windows` | Windows | All quality gates (repo audit, spec, `pnpm check`, tests, contract tests, rustfmt, clippy, `cargo test --workspace`), then `NanoDesktop_X.Y.Z_x64-setup.exe` (NSIS, per-user install) and `NanoDesktop_X.Y.Z_windows_x86_64.exe` (portable). Authenticode-signed when a certificate is configured; `…-setup.exe.sig` when update signing is configured. |
 | `linux` | Ubuntu 22.04 | `NanoDesktop_X.Y.Z_amd64.deb` and `NanoDesktop_X.Y.Z_amd64.AppImage`, plus `.sig` files when update signing is configured. |
-| `macos` | macOS | Experimental `NanoDesktop_X.Y.Z_universal.dmg` (Apple Silicon and Intel), plus `NanoDesktop_X.Y.Z_universal.app.tar.gz` and its `.sig` when update signing is configured. A failure here never blocks the release. |
+| `macos` | macOS | Experimental `NanoDesktop_X.Y.Z_universal.dmg` (Apple Silicon and Intel), plus `NanoDesktop_X.Y.Z_universal.app.tar.gz` and its `.sig` when update signing is configured. If the update channel serves macOS, a signed update must retain its macOS builds. |
 | `publish` | Ubuntu | Verifies each job's checksums, writes one `SHA256SUMS.txt` for all files, writes `latest.json` when update signatures exist, and creates the pre-release with generated notes (`scripts/release-feed.mjs`). With `latest.json` it also refreshes the rolling update-channel release (tag `updater` by default). |
 
 Names (ADR-046): `productName` is "Nano Desktop" and `mainBinaryName` is
@@ -107,8 +107,13 @@ node scripts/publish-update.mjs --publish  # uploads vX.Y.Z and refreshes the up
 Push the commit first: a new release is tagged at this checkout's commit, and
 re-publishing an existing version is refused unless its tag points at the same
 commit. The feed lists only the files that run uploads, after they are checked
-against `SHA256SUMS.txt`. A feed on the channel that also serves Linux or macOS
-is not replaced by a Windows-only one unless you pass `--drop-platforms`.
+against `SHA256SUMS.txt`. CI and the local publisher check the current update
+channel before publishing a signed update and again before replacing its feed.
+An unreadable channel or an invalid existing feed stops the update. A first
+upload needs a successful release listing and never overwrites a file. A release
+without an update feed leaves the channel alone. CI requires every platform
+already served. Only the local publisher accepts an explicit `--drop-platforms`
+when intentionally withdrawing support.
 
 The first build with the key is still installed by hand once; every build after
 it is offered in Settings → About.
