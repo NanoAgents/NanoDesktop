@@ -25,6 +25,7 @@ use crate::status::NanoAccountStateV1;
 use crate::testing::{CloudCall, CloudStream, FakeCloud, FakeNano, wait_for};
 use crate::wire::tests::{server_fixture, ts_union};
 
+mod case_actions;
 mod cases;
 mod catalog_lists;
 mod custody;

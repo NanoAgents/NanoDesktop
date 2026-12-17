@@ -973,6 +973,22 @@ pub(crate) fn cloud_key(method: &Method, route: &str) -> &'static str {
         {
             "send"
         }
+        (&Method::GET, "business/desk") => "desk",
+        (&Method::POST, "business/cases") => "create",
+        (&Method::POST, r) if r.starts_with("business/cases/") && r.ends_with("/actions") => {
+            "action"
+        }
+        (&Method::GET, r) if r.starts_with("business/receipts/") => "receipt",
+        (&Method::GET, r) if r.starts_with("business/cases/") && r.ends_with("/view") => "view",
+        (&Method::GET, r) if r.starts_with("business/cases/") && r.ends_with("/changes") => {
+            "changes"
+        }
+        (&Method::GET, r) if r.starts_with("business/cases/") && r.contains("/sources/") => {
+            "sources"
+        }
+        (&Method::GET, r) if r.starts_with("business/cases/") && r.contains("/files/") => {
+            "case_file"
+        }
         (&Method::GET, "business/cases") => "cases",
         (&Method::GET, route) if route.starts_with("business/cases/") => "case",
         (&Method::POST, "launch") => "launch",
@@ -1091,7 +1107,24 @@ fn cloud_route(state: &Mutex<FakeState>, path: &str, call: CloudCall) -> Respons
         _ if matches!(key, "agents" | "skills" | "tasks" | "schedules") => {
             fixed(cloud, key).unwrap_or_else(|| error(404, "not_found"))
         }
-        _ if matches!(key, "cases" | "case" | "launch") => {
+        _ if key == "case_file" => cloud
+            .streams
+            .pop_front()
+            .map_or_else(|| error(404, "case_not_found"), stream),
+        _ if matches!(
+            key,
+            "cases"
+                | "case"
+                | "launch"
+                | "desk"
+                | "create"
+                | "view"
+                | "action"
+                | "changes"
+                | "sources"
+                | "receipt"
+        ) =>
+        {
             fixed(cloud, key).unwrap_or_else(|| error(404, "case_not_found"))
         }
         (&Method::GET, "context") => fixed(cloud, "context").unwrap_or_else(|| {

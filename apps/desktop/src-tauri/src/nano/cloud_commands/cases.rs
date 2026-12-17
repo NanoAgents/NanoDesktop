@@ -1,5 +1,6 @@
 //! Main app window only. The trusted native host opens an isolated SSO window
 //! for an authorized target, without serializing the launch URL back to IPC.
+pub(crate) mod v2;
 use std::sync::Arc;
 
 use piui_nano::cloud::business::{
