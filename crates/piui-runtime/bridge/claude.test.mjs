@@ -793,6 +793,7 @@ test("follow-ups wait for the running turn and complete in admission order", asy
     assert.equal(records().find((record) => record.kind === "user" && record.text === "follow: one").priority, "later");
     const idle = log.events.filter((event) => event.type === "status" && event.status === "idle");
     assert.equal(idle.length, 2, "initial idle and the final idle only");
+    assert.equal(log.of("status").filter((event) => event.status === "running").length, 2, "each turn publishes a distinct target");
     await runTurn(adapter, log, "follow: idle", "follow-up");
     assert.equal(records().find((record) => record.kind === "user" && record.text === "follow: idle").priority, undefined);
   } finally { await adapter.dispose(); }
@@ -1445,7 +1446,9 @@ test("the embedded bridge source drives Claude Code through the common runner", 
     send({ id: "model", method: "setModel", params: { model: { id: "sonnet", provider: "anthropic", name: "Sonnet" }, thinkingLevel: null, serviceTier: null } });
     assert.equal((await reply("model")).ok, true);
     send({ id: "snapshot", method: "snapshot", params: {} });
-    const snapshot = (await reply("snapshot")).result;
+    const { turnV1, ...snapshot } = (await reply("snapshot")).result;
+    assert.deepEqual(turnV1, { id: frames.find((frame) => frame.event?.status === "running").event.turnV1.id, phase: "completed" });
+    assert.match(turnV1.id, /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
     assert.deepEqual(snapshotProblems(snapshot), []);
     assert.deepEqual(snapshot.blocks.map((block) => block.text), ["hello", "ack hello"]);
     assert.equal(snapshot.model.id, "sonnet");

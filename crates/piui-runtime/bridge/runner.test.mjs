@@ -188,6 +188,77 @@ test("dispatches parallel requests without blocking interrupt", async () => {
   bridge.input.end();
 });
 
+test("turn control v1 fences two viewers, a late stop and a late acknowledgement", async () => {
+  let emit, release, stops = 0;
+  const held = new Promise(resolve => { release = resolve; });
+  let status = "idle";
+  const bridge = harness(async (_config, publish) => {
+    emit = publish;
+    return { snapshot: () => ({ status }), interrupt() { stops++; return held; }, dispose() {} };
+  });
+  await exchange(bridge, "init", "initialize", config.params);
+  const report = value => emit({ type: "status", status: status = value });
+  report("running");
+  const a = (await exchange(bridge, "readA", "snapshot", {})).result.turnV1;
+  assert.equal(a.phase, "active");
+  assert.equal(a.id, bridge.frames.find(frame => frame.event?.status === "running").event.turnV1.id);
+  assert.equal((await exchange(bridge, "missing", "interruptTurnV1", {})).result, false);
+  bridge.send({ id: "stopA", method: "interruptTurnV1", params: { turnId: a.id } });
+  await settled(() => stops === 1);
+  assert.equal((await exchange(bridge, "second", "interruptTurnV1", { turnId: a.id })).result, false);
+  assert.equal((await exchange(bridge, "pending", "snapshot", {})).result.turnV1.phase, "stopping");
+  emit({ type: "turnCompleted", outcome: "interrupted" });
+  // Another terminal event for a queued message must not overwrite A.
+  emit({ type: "turnCompleted", outcome: "failed" });
+  report("idle");
+  assert.deepEqual((await exchange(bridge, "stopped", "snapshot", {})).result.turnV1, { id: a.id, phase: "stopped" });
+  report("running");
+  const b = (await exchange(bridge, "readB", "snapshot", {})).result.turnV1;
+  assert.notEqual(a.id, b.id);
+  assert.equal((await exchange(bridge, "late", "interruptTurnV1", { turnId: a.id })).result, false);
+  release();
+  await settled(() => bridge.frames.some(frame => frame.id === "stopA"));
+  assert.equal(bridge.frames.find(frame => frame.id === "stopA").result, true);
+  assert.deepEqual((await exchange(bridge, "stillB", "snapshot", {})).result.turnV1, b);
+  assert.equal(stops, 1);
+  assert.equal((await exchange(bridge, "stopB", "interruptTurnV1", { turnId: b.id })).result, true);
+  assert.equal(stops, 2);
+  bridge.input.end();
+});
+
+test("a snapshot crossing turns cannot acquire the target of the new turn", async () => {
+  let emit, release;
+  const bridge = harness(async (_config, publish) => {
+    emit = publish;
+    return {
+      snapshot: () => new Promise(resolve => { release = resolve; }),
+      interrupt() { throw new Error("transport lost"); },
+      dispose() {},
+    };
+  });
+  await exchange(bridge, "init", "initialize", config.params);
+  emit({ type: "status", status: "running" });
+  bridge.send({ id: "old", method: "snapshot", params: {} });
+  await settled(() => !!release);
+  emit({ type: "turnCompleted", outcome: "succeeded" });
+  emit({ type: "status", status: "idle" });
+  emit({ type: "status", status: "running" });
+  const next = bridge.frames.at(-1).event.turnV1;
+  release({ status: "running" });
+  await settled(() => bridge.frames.some(frame => frame.id === "old"));
+  assert.equal(bridge.frames.find(frame => frame.id === "old").result.turnV1, undefined);
+  assert.equal((await exchange(bridge, "uncertain", "interruptTurnV1", { turnId: next.id })).ok, false);
+  assert.equal(bridge.frames.find(frame => frame.event?.turnV1?.phase === "unknown").event.turnV1.id, next.id);
+  assert.equal((await exchange(bridge, "repeat", "interruptTurnV1", { turnId: next.id })).result, false);
+  emit({ type: "status", status: "idle" });
+  emit({ type: "status", status: "running" });
+  const restarted = bridge.frames.at(-1).event.turnV1;
+  assert.notEqual(restarted.id, next.id);
+  assert.equal(restarted.phase, "active");
+  assert.equal((await exchange(bridge, "oldTarget", "interruptTurnV1", { turnId: next.id })).result, false);
+  bridge.input.end();
+});
+
 test("uses LF only and accepts a fragmented frame", async () => {
   const bridge = harness(async () => ({ snapshot: () => ({ status: "idle" }), dispose() {} }));
   const frame = `${JSON.stringify(config)}\n`;
@@ -268,20 +339,20 @@ test("coordinator requests are origin-bound, nonblocking, and single-use", async
 
 test("interrupt settles a waiting coordinator tool", async () => {
   let rejected;
-  const bridge = harness(async (_config, _emit, coordinatorRequest) => ({
+  const bridge = harness(async (_config, emit, coordinatorRequest) => ({
     prompt() {
+      emit({ type: "status", status: "running" });
       void coordinatorRequest({ type: "roster" }, { toolCallId: "tool" }).catch((error) => { rejected = error.bridgeCode; });
       return { accepted: true };
     },
-    interrupt() {},
+    interrupt() { emit({ type: "status", status: "idle" }); },
     dispose() {},
   }));
   bridge.send({ ...config, params: { ...config.params, coordination: true } });
   await bridge.wait(1);
   bridge.send({ id: "prompt", method: "prompt", params: { text: "go", mode: "prompt" } });
-  await bridge.wait(3);
-  bridge.send({ id: "interrupt", method: "interrupt", params: {} });
   await bridge.wait(4);
+  await exchange(bridge, "interrupt", "interrupt", {});
   await new Promise((resolve) => setImmediate(resolve));
   assert.equal(rejected, "coordinator-cancelled");
   bridge.input.end();

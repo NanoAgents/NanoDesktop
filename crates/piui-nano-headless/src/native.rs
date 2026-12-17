@@ -655,8 +655,8 @@ async fn run_session(
                 }
             }
             event = events.recv() => match event {
-                None | Some(NativeEvent::Status { status: SessionStatus::Failed | SessionStatus::Closed }) => break,
-                Some(NativeEvent::Status { status }) => gate.status(status),
+                None | Some(NativeEvent::Status { status: SessionStatus::Failed | SessionStatus::Closed, .. }) => break,
+                Some(NativeEvent::Status { status, .. }) => gate.status(status),
                 Some(NativeEvent::Approval { approval }) if authority.native_provider => {
                     // Deny authority requests when no interactive native
                     // approval channel is attached to this headless runner.
@@ -857,6 +857,7 @@ fn confirmed_binding(events: &mut NativeEventReceiver, prepared: &PreparedCheckp
             }
             NativeEvent::Status {
                 status: SessionStatus::Failed | SessionStatus::Closed,
+                ..
             } => {
                 return false;
             }

@@ -1009,6 +1009,7 @@ async fn pi_turn(installed: &Installed, root: &Path, prepared: &PreparedCheckpoi
             }
             NativeEvent::Status {
                 status: SessionStatus::Failed | SessionStatus::Closed,
+                ..
             } => panic!("native startup failed"),
             _ => {}
         }
@@ -1036,6 +1037,7 @@ async fn pi_turn(installed: &Installed, root: &Path, prepared: &PreparedCheckpoi
             }
             NativeEvent::Status {
                 status: SessionStatus::Failed | SessionStatus::Closed,
+                ..
             } => panic!("the native turn did not run"),
             _ => {}
         }

@@ -760,6 +760,7 @@ export async function createClaudeAdapter(config, emit, coordinatorRequest, boar
   // result. A steer that the running turn did not pick up runs as the next
   // native turn and stays part of the same admitted turn.
   const completeReadyTurns = () => {
+    const previous = turns[0];
     for (const turn of [...turns]) {
       if (turn.pending.size > 0 || turn.inRun) continue;
       turns.splice(turns.indexOf(turn), 1);
@@ -768,6 +769,11 @@ export async function createClaudeAdapter(config, emit, coordinatorRequest, boar
         deferredUserBlocks.delete(uuid);
       }
       emit({ type: "turnCompleted", outcome: turn.interrupted || !turn.ran ? "interrupted" : turn.failed ? "failed" : "succeeded" });
+    }
+    // A queued follow-up starts without an idle transition. Give the runner
+    // an explicit boundary so a stop for the old turn cannot address it.
+    if (turns[0] && turns[0] !== previous && !turns[0].interrupted && status === "running") {
+      emit({ type: "status", status: "running" });
     }
   };
   const consumeMessage = (uuid) => {

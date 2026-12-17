@@ -5739,7 +5739,7 @@ fn spawn_event_forwarder(forwarding: EventForwarding) -> JoinHandle<()> {
                     next = coalesce_text_deltas(&mut events, &block_id, &mut text);
                     WorkspaceEventPayload::TextDelta { block_id, text }
                 }
-                NativeEvent::Status { status } => {
+                NativeEvent::Status { status, .. } => {
                     if let Ok(mut current) = state.status.lock() {
                         *current = status;
                     }
@@ -9381,6 +9381,7 @@ mod native_host_tests {
             delta("answer", "2"),
             NativeEvent::Status {
                 status: SessionStatus::Idle,
+                turn_v1: None,
             },
             delta("answer", "3"),
             delta("other", "4"),
