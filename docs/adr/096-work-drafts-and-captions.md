@@ -31,3 +31,30 @@ allows manual input. The existing work request and billing contracts are
 unchanged. A late callback cannot send a draft or append across accounts.
 A rejected append leaves the excerpt available for correction while the
 same editor is open. An uncertain request outcome never triggers a retry.
+
+## Review two revisions locally
+
+The same optional Svelte review component handles an existing draft and two
+pasted texts. The reply shortcut is an explicit action. It starts with the
+submitted content, without the exact removable instruction, and the reply.
+The comparison is line-based plain text. It aligns identical paragraphs,
+unique clause bodies and labels, then shows edits, additions, removals and
+relocations with line numbers. A move has one decision for both positions.
+Names, dates, amounts and user marks are hints for human review. The final
+preview is required even when all individual changes were accepted.
+
+The desktop imports the editor on demand. The browser uses the optional
+`mountRevisionReview` export in the same verified conversation artifact.
+Both follow `contracts/revision-review-v1.ts`. After explicit confirmation,
+`apply(reviewed, original)` transfers the reviewed text to the current local
+draft and retains the original only for reference in that form. A prior
+draft can be restored before further edits. Changing a draft invalidates
+consent. Only the final draft may enter the existing separately confirmed
+request. The source, comparison decisions and marks are never added to it.
+
+Each mount belongs to one live form. A change of owner, loss of access or
+disposal invalidates callbacks and clears transient copies. A budget pause
+for the same member does not authorize another request. After a reply the
+browser must explicitly obtain new terms. An unavailable editor falls back
+to manual input. No storage, transport, provider, pricing or IPC change is
+introduced by the comparison.

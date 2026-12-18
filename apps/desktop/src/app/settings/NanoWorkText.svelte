@@ -12,6 +12,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { language, t } from '../../features/locale/language';
+  import { revisionCopy } from '../../features/locale/revisionReview';
   import { workTextGuides } from '../../features/locale/workTextGuides';
   import MeetingNote from '../../shared/catalog/MeetingNote.svelte';
   import { Button } from '../../lib/ui';
@@ -31,6 +32,12 @@
   let approved = $state(false);
   let draft = $state('');
   let answer = $state('');
+  let answerSource = $state('');
+  let backup = $state.raw<{ value: string; prefix: string; original: string }>();
+  let canRestore = $state(false);
+  type Comparison = { base: string; original: string; revision: string; owner: NanoWorkTextOfferV1 };
+  let comparison = $state.raw<Comparison>();
+  const reviewText = $derived(revisionCopy[$language]);
   let meetingOpen = $state(false);
   let guideOpen = $state(false);
   let guideLabel = $state('');
@@ -41,6 +48,11 @@
   let active = true;
   const key = $derived(JSON.stringify([origin, scope.deviceId, scope.workspaceId]));
   const usable = $derived(offer?.status === 'ready' && !!offer.version && !stale && !busy && !notice);
+  // The last paid answer may itself exhaust the budget. Only existing
+  // material stays open locally, never the controls for a new request.
+  const paused = $derived(!busy && !stale && !notice &&
+    (offer?.status === 'limit' || offer?.status === 'expired' || offer?.status === 'review'));
+  const canReview = $derived(usable || (paused && !!(answerSource || comparison || backup)));
   const status: Record<Exclude<NanoWorkTextOfferV1['status'], 'ready'>, string> = {
     limit: 'A spending limit has been reached or is reserved for pending requests.',
     review: 'Charges are being checked. New requests are paused.',
@@ -61,7 +73,42 @@
     return () => { active = false; };
   });
 
+  function openComparison() {
+    if (!active || !canReview || !offer || guideOpen || meetingOpen || comparison) return;
+    approved = tooLong = false;
+    comparison = {
+      base: draft, owner: offer, revision: answer,
+      original: answer ? answerSource : draft.slice(inserted.length),
+    };
+  }
+
+  function takeReview(owner: Comparison, reviewed: string, original: string): boolean {
+    if (!active || !canReview || !offer || comparison !== owner || owner.owner !== offer
+      || owner.base !== draft || owner.revision !== answer || !reviewed.trim() || !original.trim()) return false;
+    const prior = answer ? answerSource : draft;
+    const prefix = answer ? '' : inserted;
+    const next = prefix + reviewed;
+    approved = false;
+    if (offer.version && !fits(next, offer.version)) return false;
+    backup = { value: prior || original, prefix, original };
+    canRestore = backup.value !== next;
+    draft = next;
+    inserted = prefix;
+    answer = answerSource = '';
+    return true;
+  }
+
+  function restore() {
+    if (!backup || !canRestore || !canReview || !offer || comparison || guideOpen || meetingOpen) return;
+    approved = false;
+    if (offer.version && !fits(backup.value, offer.version)) return;
+    draft = backup.value;
+    inserted = backup.prefix;
+    canRestore = false;
+  }
+
   function toggleGuides(open: boolean): void {
+    comparison = undefined;
     meetingOpen = false;
     guideOpen = open;
     guideLabel = '';
@@ -84,6 +131,7 @@
     const next = draft ? draft + '\n\n' + note : note;
     approved = false;
     if (!fits(next, offer.version)) return false;
+    canRestore = false;
     draft = next;
     return true;
   }
@@ -93,6 +141,7 @@
     const prefix = instruction + '\n\n';
     const next = prefix + draft;
     if (!fits(next, offer.version)) return;
+    canRestore = false;
     inserted = prefix;
     draft = next;
     toggleGuides(false);
@@ -100,12 +149,14 @@
 
   function removeGuide(): void {
     if (!usable || !inserted || !draft.startsWith(inserted)) return;
+    canRestore = false;
     draft = draft.slice(inserted.length);
     inserted = '';
     toggleGuides(false);
   }
 
   function edit(value: string): void {
+    canRestore = false;
     if (!value.startsWith(inserted)) inserted = '';
     approved = false;
     tooLong = false;
@@ -124,6 +175,7 @@
       const updated = await workText.offer(scope);
       if (!active) return;
       if (offer && offer.workspaceMemberId !== updated.workspaceMemberId) clear();
+      if (updated.status === 'unavailable') clear();
       offer = updated;
       notice = notices.get(noticeKey(key, updated.workspaceMemberId));
       if (notice) expanded = true;
@@ -152,11 +204,14 @@
         changed = true;
         return;
       }
+      answerSource = draft.slice(inserted.length);
       answer = response;
-      draft = '';
+      draft = inserted = '';
+      backup = undefined;
     } catch {
       notices.set(owner, 'unconfirmed');
       if (active) {
+        backup = undefined;
         unconfirmedVersion = offer?.version ?? undefined;
         notice = 'unconfirmed';
       }
@@ -166,7 +221,8 @@
   function clear(): void {
     inserted = '';
     draft = '';
-    answer = '';
+    answer = answerSource = '';
+    backup = undefined;
     toggleGuides(false);
     notice = undefined;
     unconfirmedVersion = undefined;
@@ -179,10 +235,12 @@
   }
 
   async function send(): Promise<void> {
-    if (!usable || !offer?.version || !approved || guideOpen || meetingOpen || !draft.trim() || sending.has(key)) return;
+    if (!usable || !offer?.version || !approved || comparison || guideOpen || meetingOpen || !draft.trim() || sending.has(key)) return;
     const requestId = crypto.randomUUID();
     if (!fits(draft, offer.version, requestId)) return;
     const owner = key;
+    // Keep the local source if terms changed before any text was sent.
+    // The reply and uncertain paths in receive() both discard that copy.
     changed = false;
     const pending = receive(noticeKey(owner, offer.workspaceMemberId),
       workText.answer({ scope, requestId, version: offer.version, text: draft }));
@@ -203,7 +261,7 @@
   <section aria-label={$t('One work request')}>
     <div class="heading">
       <strong>{$t('One work request')}</strong>
-      <Button variant="ghost" disabled={busy} onclick={() => { expanded = !expanded; toggleGuides(false); }}>
+      <Button variant="ghost" disabled={busy || !!comparison} onclick={() => { expanded = !expanded; toggleGuides(false); }}>
         {expanded ? $t('Collapse') : $t('Open')}
       </Button>
     </div>
@@ -227,6 +285,38 @@
         <p>{$t('Model provider')} · {offer.recipients.providerOperator} · {offer.recipients.providerRegion}</p>
         <p>{$t('Fast mode sends only this text. Files, chat history and personal notes stay out.')}</p>
       </div>
+      {#if canReview && !guideOpen && !meetingOpen && (!answer || answerSource)}
+        <div class="actions">
+          <Button variant="ghost" aria-expanded={!!comparison}
+            onclick={() => { if (comparison) toggleGuides(false); else openComparison(); }}>
+            {comparison ? reviewText.close : answer ? reviewText.reply : reviewText.title}
+          </Button>
+          {#if !comparison && backup && canRestore}
+            <Button variant="ghost" onclick={restore}>
+              {backup.value === backup.prefix + backup.original ? reviewText.undo : reviewText.previous}
+            </Button>
+          {/if}
+        </div>
+        {#if backup && !comparison}
+          <details>
+            <summary>{reviewText.source}</summary>
+            <textarea aria-label={reviewText.source} rows="4" readonly value={backup.original} autocomplete="off" spellcheck={false}></textarea>
+          </details>
+        {/if}
+        {#if comparison}
+          {@const owner = comparison}
+          {#if inserted && !answer}<p>{reviewText.prefix}</p>{/if}
+          {#await import('../../shared/catalog/RevisionReview.svelte')}
+            <p role="status">{reviewText.busy}</p>
+          {:then module}
+            {@const Review = module.default}
+            <Review language={$language} original={owner.original} revision={owner.revision}
+              apply={(text, original) => takeReview(owner, text, original)} />
+          {:catch}
+            <p role="alert">{reviewText.missing}</p>
+          {/await}
+        {/if}
+      {/if}
       {#if answer}
         <div class="details">
           <strong>{$t('Answer')}</strong>
@@ -242,8 +332,14 @@
             <textarea rows="4" readonly value={draft} spellcheck={false} autocomplete="off"></textarea>
           </label>
         {/if}
+      {:else if paused && draft}
+        <label>
+          {$t('Work text')}
+          <textarea rows="4" readonly value={draft} spellcheck={false} autocomplete="off"></textarea>
+        </label>
+        <p>{$t('The draft and answer are cleared when you leave these settings.')}</p>
       {:else if offer.status === 'ready' && !stale}
-        {#if usable && !guideOpen}
+        {#if usable && !comparison && !guideOpen}
           <div class="actions">
             <Button variant="ghost" aria-expanded={meetingOpen}
               onclick={() => { meetingOpen = !meetingOpen; approved = false; tooLong = false; }}>
@@ -254,11 +350,11 @@
             <MeetingNote language={$language} append={appendMeetingNote} />
           {/if}
         {/if}
-        {#if usable && !meetingOpen && inserted}
+        {#if usable && !comparison && !meetingOpen && inserted}
           <div class="actions">
             <Button variant="ghost" onclick={removeGuide}>{$t('Remove inserted task')}</Button>
           </div>
-        {:else if usable && !meetingOpen}
+        {:else if usable && !comparison && !meetingOpen}
           <div class="actions">
             <Button variant="ghost" aria-expanded={guideOpen} onclick={() => toggleGuides(!guideOpen)}>
               {guideOpen ? $t('Hide tasks') : $t('Document tasks')}
@@ -292,24 +388,24 @@
         {/if}
         <label>
           {$t('Work text')}
-          <textarea rows="4" bind:value={draft} readonly={meetingOpen} spellcheck={false} autocomplete="off" disabled={busy}
+          <textarea rows="4" bind:value={draft} readonly={meetingOpen || !!comparison} spellcheck={false} autocomplete="off" disabled={busy}
             oninput={(event) => edit(event.currentTarget.value)}></textarea>
         </label>
         <label class="approval">
-          <input type="checkbox" bind:checked={approved} disabled={!draft.trim() || busy || guideOpen || meetingOpen || tooLong} />
+          <input type="checkbox" bind:checked={approved} disabled={!draft.trim() || busy || !!comparison || guideOpen || meetingOpen || tooLong} />
           <span>{$t('I agree to send this text to the listed recipients at the expense of {0}.', [offer.payer])}</span>
         </label>
         <p>{$t('The draft and answer are cleared when you leave these settings.')}</p>
       {/if}
       <div class="actions">
         {#if answer || notice}
-          <Button disabled={busy} onclick={startNew}>{$t('Start a new request')}</Button>
+          <Button disabled={busy || !!comparison} onclick={startNew}>{$t('Start a new request')}</Button>
         {:else if offer.status === 'ready' && !stale}
-          <Button variant="primary" loading={busy} disabled={!usable || !approved || guideOpen || meetingOpen || !draft.trim()} onclick={() => void send()}>
+          <Button variant="primary" loading={busy} disabled={!usable || !approved || !!comparison || guideOpen || meetingOpen || !draft.trim()} onclick={() => void send()}>
             {$t('Send work text')}
           </Button>
         {/if}
-        <Button variant="ghost" disabled={busy} onclick={() => void refresh()}>{$t('Refresh terms')}</Button>
+        <Button variant="ghost" disabled={busy || !!comparison} onclick={() => void refresh()}>{$t('Refresh terms')}</Button>
       </div>
     {/if}
   </section>
@@ -329,6 +425,8 @@
   textarea { resize: vertical; }
   select { max-width: 100%; }
   textarea:focus-visible, select:focus-visible, input:focus-visible { outline: 2px solid var(--piui-focus); }
+  details > textarea { width: 100%; box-sizing: border-box; }
+  details summary { cursor: pointer; }
   .answer { white-space: pre-wrap; }
   .answer, [role="alert"], .approval { color: var(--piui-text); }
 </style>
