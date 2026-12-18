@@ -3,7 +3,7 @@
 use super::super::super::business::{
     NanoCloudCaseCardV1, NanoCloudCaseFileV1, NanoCloudCaseSummaryV1, money,
 };
-use super::super::super::{NanoCloudErrorCodeV1, NanoCloudErrorV1, NanoCloudHostFenceV1};
+use super::super::super::{NanoCloudErrorCodeV1, NanoCloudErrorV1, NanoCloudHostFenceV1, required};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Serialize)]
@@ -176,6 +176,44 @@ pub struct SourcesRequest {
     pub id: String,
     pub version: u32,
     pub position: u32,
+}
+
+/// The current employee's personal mark of one immutable report (family
+/// `businessbookmark` 1). `position` counts rows of the full report from one.
+/// `stamp` is this device's concurrency tag, never an access credential: it is
+/// kept in memory only and returned unchanged in the next explicit save.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CaseBookmark {
+    pub case_id: String,
+    pub version: u32,
+    pub revision: u32,
+    #[serde(deserialize_with = "required")]
+    pub position: Option<u32>,
+    pub stamp: String,
+}
+
+/// Read the mark of the card on screen. No position, stamp or owner id.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BookmarkRequest {
+    pub fence: NanoCloudHostFenceV1,
+    pub id: String,
+    pub version: u32,
+    pub revision: u32,
+}
+
+/// One explicit save. The HTTP body carries exactly version, revision,
+/// position and stamp; the case id is part of the route.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct MarkRequest {
+    pub fence: NanoCloudHostFenceV1,
+    pub id: String,
+    pub version: u32,
+    pub revision: u32,
+    pub position: u32,
+    pub stamp: String,
 }
 
 #[derive(Deserialize)]

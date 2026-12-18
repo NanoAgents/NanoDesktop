@@ -3,6 +3,22 @@
  * Only the trusted main window may issue a command. The account and target
  * profile live in the native owner. Paths and CSV contents never cross IPC.
  * The HTTP payload contains UTF-8 tables in place of the two opaque handles.
+ *
+ * `bookmark` and `mark` are additive commands of the family `businessbookmark`
+ * version 1 (server migration 367). Without that declared pair the host
+ * refuses them with `feature-unavailable` before any request, and the UI shows
+ * nothing. The existing commands and their shapes are unchanged.
+ *
+ * Refusals of both: `not-found` (server 404 `case_not_found`, which also covers
+ * a business refusal of access and a reader who is not the owner) closes the
+ * mark and re-reads the case once per report revision, again only after a mark was shown;
+ * `unsupported-server` (a 404 without an error body from a node that has no
+ * route yet) and `feature-unavailable` close it quietly; `case-changed` (409)
+ * is followed by one read, never by another save; 404 `workspace_not_found`,
+ * 401 `device_revoked` and the other owner codes end the pane. The host sends
+ * `mark` once. A save without an answer is not repeated: only an explicit
+ * refresh reads the mark again. The server never answers 403 here except
+ * `scope_missing` from authorization.
  */
 import type { NanoCloudErrorCodeV1 } from './nano-cloud-v1';
 import type { HostFenceV1 } from './work-location-v1';
@@ -13,6 +29,8 @@ export const NANO_CLOUD_CASES_COMMANDS_V2 = {
   view: 'nano_cloud_case_view_v2',
   changes: 'nano_cloud_case_changes_v2',
   sources: 'nano_cloud_case_sources_v2',
+  bookmark: 'nano_cloud_case_bookmark_v2',
+  mark: 'nano_cloud_case_mark_v2',
   receipt: 'nano_cloud_case_receipt_v2',
   post: 'nano_cloud_case_post_v2',
   pick: 'nano_cloud_case_pick_v2',
@@ -99,6 +117,25 @@ export interface CaseSources {
   readonly tariffs: readonly CaseSource[];
 }
 
+/**
+ * The current employee's personal mark of one immutable report. It is not in
+ * the case history, version or events, and the server drops it on handover,
+ * temporary replacement, access change, a new report revision or withdrawal.
+ */
+export interface CaseBookmark {
+  readonly caseId: string;
+  readonly version: number;
+  readonly revision: number;
+  /** One-based position in the full report (`rows`), never a filtered index. `null`: no mark. */
+  readonly position: number | null;
+  /**
+   * Opaque concurrency tag of this device for the next explicit save. Not a
+   * credential; each channel has its own. Memory only: never stored, logged
+   * or compared with another device's stamp.
+   */
+  readonly stamp: string;
+}
+
 export interface CaseReceipt {
   readonly caseId: string;
   readonly version: number;
@@ -129,6 +166,8 @@ export interface CaseRequests {
   view: { id: string };
   changes: { id: string; after: number; revision: number; deskVersion: number };
   sources: { id: string; version: number; position: number };
+  bookmark: { id: string; version: number; revision: number };
+  mark: { id: string; version: number; revision: number; position: number; stamp: string };
   receipt: { requestId: string };
   post: { command: CasePost };
   pick: { table: CaseTable };
@@ -141,6 +180,8 @@ export interface CaseAnswers {
   view: CaseView;
   changes: CaseChanges;
   sources: CaseSources;
+  bookmark: CaseBookmark;
+  mark: CaseBookmark;
   receipt: CaseReceipt;
   post: CaseReceipt;
   pick: CaseCsv | null;

@@ -21,6 +21,7 @@ pub(super) const IMPLEMENTED_FAMILIES: &[(&str, u64)] = &[
     ("conversations", 2),
     ("business", 1),
     ("business", 2),
+    ("businessbookmark", 1),
     ("personas", 1),
     ("assistantcreate", 1),
     ("departmentassistants", 1),
@@ -220,6 +221,14 @@ pub(super) fn context(
             families.retain(|pair| pair.id != family || pair.version != 2);
         }
     }
+    // A personal report mark names a row of the business/2 report. Without
+    // that view there is no row to mark, so the declaration alone is ignored.
+    if !families
+        .iter()
+        .any(|pair| pair.id == "business" && pair.version == 2)
+    {
+        families.retain(|pair| pair.id != "businessbookmark");
+    }
     families.sort();
     let current = NanoCloudLocationContextV2 {
         location: base.location.clone(),
@@ -278,6 +287,34 @@ mod tests {
             context(document(json!(families)), "ws_1", 7, support).unwrap()
         );
         assert_eq!(first.unwrap().1.families.len(), support.len());
+    }
+
+    #[test]
+    fn report_mark_needs_the_report_view_and_an_older_server_offers_none() {
+        let offered = |families: Value| {
+            context(document(families), "ws_1", 7, IMPLEMENTED_FAMILIES)
+                .unwrap()
+                .unwrap()
+                .1
+                .families
+                .iter()
+                .any(|pair| pair.id == "businessbookmark" && pair.version == 1)
+        };
+        let base = [
+            json!({"id":"conversations","version":1}),
+            json!({"id":"business","version":1}),
+        ];
+        let mark = json!({"id":"businessbookmark","version":1});
+        let report = json!({"id":"business","version":2});
+        // A server before migration 367 declares no mark: nothing to show or call.
+        assert!(!offered(json!([base[0], base[1], report])));
+        assert!(!offered(json!([base[0], base[1], mark])));
+        assert!(!offered(json!([base[0], report, mark])));
+        assert!(offered(json!([base[0], base[1], report, mark])));
+        // A future version is ignored rather than guessed.
+        assert!(!offered(
+            json!([base[0], base[1], report, {"id":"businessbookmark","version":2}])
+        ));
     }
 
     #[test]

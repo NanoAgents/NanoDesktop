@@ -181,6 +181,8 @@ export interface LabNanoCloudOptions {
   readonly rich?: boolean;
   /** Explicit fixture only. Ordinary Lab data does not declare a business grant. */
   readonly cases?: CaseScenario | 'ready' | 'missing' | 'conflict' | 'revoked';
+  /** With a case scenario the context declares `businessbookmark` 1 (default); `false`: a server before migration 367. */
+  readonly bookmarks?: boolean;
   /** Explicit legacy and revision-bound schedule fixtures. */
   readonly schedules?: 'runtime' | 'graphs' | 'catalog';
   /** Revocation after discovery affects only creation, never the department library. */
@@ -346,6 +348,7 @@ export function createLabNanoCloud(
       ...(creation ? [ASSISTANT_GRANTS_V1.new] : []),
       ...(department ? [ASSISTANT_GRANTS_V1.department] : []),
       ...(caseScenario(cloudOptions.cases) ? [{ id: 'business', version: 2 } as const] : []),
+      ...(caseScenario(cloudOptions.cases) && cloudOptions.bookmarks !== false ? [{ id: 'businessbookmark', version: 1 } as const] : []),
       ...(cloudOptions.schedules ? [{ id: 'automation', version: 1 } as const] : []),
       ...(cloudOptions.schedules === 'graphs' || pages ? [{ id: 'automation', version: 2 } as const] : []),
       ...(pages ? [{ id: 'workcatalog', version: 1 } as const, { id: 'skills', version: 1 } as const] : []),
@@ -702,7 +705,7 @@ export function createLabNanoCloud(
     intervalMinutes: 30, runAt: null, nextRunAt: '2026-12-17T16:30:00Z', lastRunAt: '2026-12-17T16:00:00Z', timeZone: 'UTC',
   }] as const;
   const handlers: LabHandlers = {
-    ...(caseScenario(cloudOptions.cases) ? caseLab(cloudOptions.cases, card, gate, admitFence) : {}),
+    ...(caseScenario(cloudOptions.cases) ? caseLab(cloudOptions.cases, card, gate, admitFence, cloudOptions.bookmarks !== false) : {}),
     [NANO_CLOUD_OPEN_CATALOG_V1]: async (args) => {
       await gate(NANO_CLOUD_OPEN_CATALOG_V1);
       const { fence } = admit(args, 'catalogPage');

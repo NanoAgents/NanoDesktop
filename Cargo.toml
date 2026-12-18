@@ -17,7 +17,7 @@ exclude = ["spikes/webview-baseline/src-tauri"]
 resolver = "2"
 
 [workspace.package]
-version = "0.3.33"
+version = "0.3.34"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT"

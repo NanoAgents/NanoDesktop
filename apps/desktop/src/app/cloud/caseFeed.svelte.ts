@@ -95,6 +95,16 @@ export class CaseFeed {
     return this.detail && 'actions' in this.detail ? this.detail : undefined;
   }
 
+  /** The server declares the personal report mark for this owner. Presentation only: the host checks again. */
+  get bookmarks(): boolean {
+    return !!this.client && hasCloudFamily(this.owner.offered, { id: 'businessbookmark', version: 1 });
+  }
+
+  /** A mark was refused or is stale: read this card again quietly. Filter, search and position stay. */
+  recheck(view: CaseView) {
+    if (this.mounted && this.live === view && !this.writing) void this.refresh(view.card.id, true);
+  }
+
   blocked(action: CasePost['action']): boolean {
     return this.writing || blockedByPending(this.pending, action, this.detail?.card.id);
   }

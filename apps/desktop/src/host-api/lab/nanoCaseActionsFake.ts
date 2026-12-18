@@ -3,7 +3,7 @@ import type { HostFenceV1 } from '../../../../../contracts/work-location-v1';
 import type { NanoCloudCaseCardV1 } from '../../../../../contracts/nano-cloud-cases-v1';
 import {
   NANO_CLOUD_CASES_COMMANDS_V2 as commands,
-  type CaseAction, type CasePost, type CaseReceipt, type CaseRequests, type CaseView,
+  type CaseAction, type CaseBookmark, type CasePost, type CaseReceipt, type CaseRequests, type CaseView,
 } from '../../../../../contracts/nano-cloud-cases-v2';
 import type { LabHandlers } from './labHandlers';
 
@@ -57,7 +57,12 @@ function advance(view: CaseView, action: CasePost['action'], note: string | null
     receiptId: action === 'approve' || action === 'reject' ? crypto.randomUUID() : action === 'comment' ? view.receiptId : null };
 }
 
-type Probe = { offline(): void; revoke(): void; comment(): void; posted: number; changes: number };
+type Probe = {
+  offline(): void; revoke(): void; comment(): void;
+  /** The same person marks a row in the web app: this device's stamp no longer matches. */
+  markElsewhere(position: number): void;
+  posted: number; changes: number; marks: number;
+};
 let last: Probe | undefined;
 export const activeCaseLab = () => last;
 
@@ -66,21 +71,52 @@ export function caseLab(
   card: NanoCloudCaseCardV1,
   gate: (command: string) => Promise<void>,
   admit: (request: { fence: HostFenceV1 }) => { fence: HostFenceV1 },
+  /** The context declares `businessbookmark` 1; `false` stands for a server before migration 367. */
+  bookmarks = true,
 ): LabHandlers {
   const records = new Map<string, CaseView>([[card.id, sample(card)]]);
   const receipts = new Map<string, CaseReceipt>();
   const handles = new Map<string, string>();
   let location: string | undefined;
   let offline = false;
+  // One synthetic mark. As on the server it is bound to the report revision,
+  // and the stamp is this channel's tag of (version, revision, saved token).
+  let saved: { revision: number; position: number; token: string } | undefined;
+  let repeat: { stamp: string; position: number; token: string } | undefined;
+  const stamps = new Map<string, string>();
   const probe = {
-    posted: 0, changes: 0,
+    posted: 0, changes: 0, marks: 0,
     offline() { offline = true; },
     revoke() { records.delete(card.id); },
     comment() {
       const value = records.get(card.id);
       if (value) records.set(card.id, advance(value, 'comment', 'Synthetic web comment'));
     },
+    markElsewhere(position: number) {
+      const value = records.get(card.id);
+      if (value) saved = { revision: value.card.revision, position, token: crypto.randomUUID() };
+    },
   };
+  const visible = (view: CaseView) => saved?.revision === view.card.revision ? saved : undefined;
+  function stampOf(view: CaseView): string {
+    const key = JSON.stringify([view.card.version, view.card.revision, visible(view)?.token ?? null]);
+    let stamp = stamps.get(key);
+    if (!stamp) {
+      stamp = crypto.randomUUID();
+      stamps.set(key, stamp);
+    }
+    return stamp;
+  }
+  const mark = (view: CaseView): CaseBookmark => ({ caseId: view.card.id, version: view.card.version,
+    revision: view.card.revision, position: visible(view)?.position ?? null, stamp: stampOf(view) });
+  function markable(id: string, version: number, revision: number): CaseView {
+    // The host refuses an undeclared family before any request.
+    if (!bookmarks) refuse('feature-unavailable');
+    const view = get(id);
+    if (view.card.version !== version || view.card.revision !== revision) refuse('case-changed');
+    if (!view.rows?.length) refuse('not-found');
+    return view;
+  }
   last = probe;
   const get = (id: string) => records.get(id) ?? refuse('not-found');
   const command = <K extends keyof CaseRequests>(key: K, read: (r: CaseRequests[K], owner: string) => unknown): LabHandlers =>
@@ -92,6 +128,8 @@ export function caseLab(
         records.clear();
         receipts.clear();
         handles.clear();
+        saved = repeat = undefined;
+        stamps.clear();
         location = fence.location;
         records.set(card.id, sample(card));
         if (mode === 'uncertain') restoreFixture(location);
@@ -138,6 +176,18 @@ export function caseLab(
       return { caseId: id, version, revision: view.card.revision,
         invoice: { position, fact: { ...base, quantity: row.quantity, billed: row.billed, reference: row.reference, rate: null, edition: null, clause: null } },
         tariffs: [{ position: 4, fact: { ...base, quantity: null, billed: null, reference: null, rate: row.rate, edition: row.edition, clause: row.clause } }] };
+    }),
+    ...command('bookmark', ({ id, version, revision }) => mark(markable(id, version, revision))),
+    ...command('mark', ({ id, version, revision, position, stamp }) => {
+      probe.marks++;
+      const view = markable(id, version, revision);
+      if (!Number.isInteger(position) || position < 1 || position > (view.rows?.length ?? 0)) refuse('invalid-case');
+      // The same command again returns the same mark, even after the first one was applied.
+      if (repeat && repeat.stamp === stamp && repeat.position === position && visible(view)?.token === repeat.token) return mark(view);
+      if (stamp !== stampOf(view)) refuse('case-changed');
+      saved = { revision: view.card.revision, position, token: crypto.randomUUID() };
+      repeat = { stamp, position, token: saved.token };
+      return mark(view);
     }),
     ...command('pick', ({ table }) => {
       const handle = crypto.randomUUID().replaceAll('-', '').slice(0, 22);
