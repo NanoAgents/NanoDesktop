@@ -80,6 +80,10 @@ impl WorkspaceHost {
         row: &CounterState,
         generation: BusinessStamp,
     ) {
+        // The usage window is a manual percent reading, never a token counter.
+        if row.source == Source::CodexWindow {
+            return;
+        }
         if let Some(since) = &row.since_utc
             && let Ok(mut active) = self.inner.business_counters.0.lock()
         {

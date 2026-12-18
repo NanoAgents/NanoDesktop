@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use piui_nano::NanoError;
 use piui_nano::account::business::{
-    BusinessScope, Consent, CounterState, PracticeOffer, PracticeRequest, PublishCounter,
-    WorkTextOffer, WorkTextRequest,
+    BusinessScope, Consent, CounterState, PracticeOffer, PracticeRequest, PublishCounter, Source,
+    WindowReading, WorkTextOffer, WorkTextRequest,
 };
 use serde::Serialize;
 use tauri::State;
@@ -12,6 +12,18 @@ use uuid::Uuid;
 
 use super::{NanoHost, commands::NanoCommandError};
 use crate::state::HostState;
+use crate::workspace_api::{CodexWindowShare, CodexWindowView, ServerTime};
+
+/// The consented, company-enabled usage-window row of this list, if any.
+fn window_row<'a>(rows: &'a [CounterState], version: Option<&str>) -> Option<&'a CounterState> {
+    rows.iter().find(|row| {
+        row.source == Source::CodexWindow
+            && row.enabled
+            && row.available
+            && row.since_utc.is_some()
+            && version.is_none_or(|version| row.version == version)
+    })
+}
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -32,6 +44,9 @@ pub async fn nano_business_counters_v1(
     state
         .workspace
         .refresh_counter_scope(&request, &states, account.business_custody(&request)?);
+    if window_row(&states, None).is_none() {
+        state.workspace.forget_codex_window();
+    }
     Ok(states
         .into_iter()
         .map(|row| CounterView {
@@ -49,6 +64,10 @@ pub async fn nano_business_consent_v1(
     request: Consent,
 ) -> Result<CounterState, NanoCommandError> {
     let account = host.live_account()?;
+    if request.source == Source::CodexWindow {
+        // Any consent change makes the last reading's version obsolete.
+        state.workspace.forget_codex_window();
+    }
     if !request.enabled {
         // Stop locally before the network request, even when the server is offline.
         state.workspace.stop_counter(&request.scope, request.source);
@@ -69,6 +88,9 @@ pub async fn nano_business_snapshot_v1(
     state: State<'_, HostState>,
     request: PublishCounter,
 ) -> Result<CounterState, NanoCommandError> {
+    if request.source == Source::CodexWindow {
+        return Err(NanoError::FeatureUnavailable.into());
+    }
     let account = host.live_account()?;
     let rows = account.business_counters(&request.scope).await?;
     state.workspace.refresh_counter_scope(
@@ -88,6 +110,83 @@ pub async fn nano_business_snapshot_v1(
     }
     Ok(account
         .business_publish(&request.scope, current, preview)
+        .await?)
+}
+
+/// Reads the account-wide Codex usage window once, from an open personal Codex
+/// chat, after consent. Nothing is sent to Nano by this command.
+#[tauri::command]
+pub async fn nano_business_codex_window_v1(
+    host: State<'_, Arc<NanoHost>>,
+    state: State<'_, HostState>,
+    request: BusinessScope,
+) -> Result<CodexWindowView, NanoCommandError> {
+    let account = host.live_account()?;
+    // A new manual read always replaces the last one, even if it fails.
+    state.workspace.forget_codex_window();
+    let rows = account.business_counters(&request).await?;
+    let generation = account.business_custody(&request)?;
+    state
+        .workspace
+        .refresh_counter_scope(&request, &rows, generation);
+    let row = window_row(&rows, None).ok_or(NanoError::FeatureUnavailable)?;
+    // The server's own time of this consent version: never in its future and
+    // not before `sinceUtc`, whatever the device clock says.
+    let observed = ServerTime::parse(&row.server_utc).ok_or(NanoError::UnsupportedServer)?;
+    let version = row.version.clone();
+    let view = state
+        .workspace
+        .read_codex_window(&request, &version, generation, observed)
+        .await;
+    if account.business_custody(&request)? != generation {
+        state.workspace.forget_codex_window();
+        return Err(NanoError::SignInRequired.into());
+    }
+    Ok(view)
+}
+
+/// Shares exactly the reading on screen, once. Any difference, a newer read,
+/// a closed chat, a Codex or Nano sign-in change, withdrawn consent or a reset
+/// window refuses it; the person reads again.
+#[tauri::command]
+pub async fn nano_business_codex_window_share_v1(
+    host: State<'_, Arc<NanoHost>>,
+    state: State<'_, HostState>,
+    request: CodexWindowShare,
+) -> Result<CounterState, NanoCommandError> {
+    if !Uuid::parse_str(&request.reading_id).is_ok_and(|id| !id.is_nil()) {
+        state.workspace.forget_codex_window();
+        return Err(NanoError::Invalid.into());
+    }
+    let account = host.live_account()?;
+    let reading = state
+        .workspace
+        .take_codex_window(&request)
+        .await
+        .ok_or(NanoError::Busy)?;
+    if account.business_custody(&request.scope)? != reading.generation {
+        return Err(NanoError::Busy.into());
+    }
+    let rows = account.business_counters(&request.scope).await?;
+    state.workspace.refresh_counter_scope(
+        &request.scope,
+        &rows,
+        account.business_custody(&request.scope)?,
+    );
+    let row = window_row(&rows, Some(&reading.version)).ok_or(NanoError::Busy)?;
+    if account.business_custody(&request.scope)? != reading.generation || !reading.current() {
+        return Err(NanoError::Busy.into());
+    }
+    Ok(account
+        .business_publish_window(
+            &request.scope,
+            row,
+            &WindowReading {
+                used_percent: reading.used_percent,
+                resets_at_utc: reading.resets_at_utc.as_deref(),
+                observed_at_utc: &reading.observed_at_utc,
+            },
+        )
         .await?)
 }
 

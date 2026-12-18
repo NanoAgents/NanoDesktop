@@ -296,6 +296,14 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
   const mcpStartupFailures = new Set();
   const controlPlaneWarnings = new Set();
   let serviceTier = config.serviceTier;
+  // Counts native sign-in changes; a usage-window reading is valid only for the
+  // count it was read under.
+  let accountEpoch = 0;
+  // The last usage-window reading handed to the host: the count it was read
+  // under and a keyed digest of its Codex sign-in. The digest key is random
+  // per process. Neither is written, logged or sent anywhere.
+  let issuedWindow;
+  let accountDigestKey;
 
   const setStatus = (next) => {
     if (status === next) return;
@@ -992,6 +1000,63 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
   // back to the exact native names and values when answering. Anything PiUI
   // cannot show or answer exactly is declined at once, so a turn never waits.
   const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+  // The main Codex usage window of `account/rateLimits/read` (0.177.3 schema):
+  // the `codex` bucket of `rateLimitsByLimitId`, or the single-bucket view
+  // only when it names itself `codex`. Other limit groups, the secondary
+  // window, reserves and spend controls are never used. `usedPercent` is a
+  // whole number already. `resetsAt` is optional in the schema: absent and
+  // null both mean unknown. A `codex` view that breaks the schema (a wrong
+  // type) or the meaning of its fields (a percent outside 0..100, a reset
+  // that is not a positive time) is `unsupported-version`, also when the
+  // other view is well-formed: nothing is clamped, rounded or picked. Two
+  // well-formed `codex` views that disagree are `no-window`.
+  const codexUsageWindow = (response) => {
+    if (!isRecord(response) || !isRecord(response.rateLimits)
+      || (response.rateLimitsByLimitId != null && !isRecord(response.rateLimitsByLimitId))) return "unsupported-version";
+    const keyed = isRecord(response.rateLimitsByLimitId) && Object.hasOwn(response.rateLimitsByLimitId, "codex")
+      ? response.rateLimitsByLimitId.codex : undefined;
+    const single = response.rateLimits.limitId === "codex" ? response.rateLimits : undefined;
+    const whole = (value) => Number.isSafeInteger(value);
+    const shape = (bucket) => {
+      if (!isRecord(bucket) || (bucket.limitId != null && bucket.limitId !== "codex")) return "unsupported-version";
+      const primary = bucket.primary;
+      if (primary == null) return "no-window";
+      if (!isRecord(primary) || !whole(primary.usedPercent)
+        || primary.usedPercent < 0 || primary.usedPercent > 100
+        || (primary.resetsAt != null && (!whole(primary.resetsAt) || primary.resetsAt <= 0))
+        || (primary.windowDurationMins != null && !whole(primary.windowDurationMins))) return "unsupported-version";
+      return { usedPercent: primary.usedPercent, resetsAt: primary.resetsAt ?? null };
+    };
+    const views = [keyed, single].filter((view) => view !== undefined).map(shape);
+    if (views.length === 0) return "no-window";
+    if (views.includes("unsupported-version")) return "unsupported-version";
+    const [main, other = main] = views;
+    if (typeof main === "string" || typeof other === "string"
+      || main.usedPercent !== other.usedPercent || main.resetsAt !== other.resetsAt) return "no-window";
+    return main;
+  };
+  // Whose Codex sign-in an `account/read` answer describes (0.177.3 schema),
+  // as a keyed digest for local comparison only. The user id, e-mail, plan
+  // and ChatGPT workspace all take part: older versions and some sign-ins
+  // carry no `userId`, and two people can share a plan. An answer with
+  // neither a user id nor an e-mail cannot tell two people apart, so it never
+  // yields a reading. The raw values are not kept after this call.
+  const accountOwner = async (response) => {
+    const account = isRecord(response) ? response.account : undefined;
+    if (!isRecord(account) || account.type !== "chatgpt") return { reason: "not-subscription" };
+    const optionalText = (value) => value == null || typeof value === "string";
+    if (typeof account.planType !== "string" || !optionalText(response.userId)
+      || !optionalText(account.email) || !optionalText(account.workspaceName)) return { reason: "unsupported-version" };
+    const userId = response.userId || null;
+    const email = account.email || null;
+    if (!userId && !email) return { reason: "not-read" };
+    const { createHmac, randomBytes } = await import("node:crypto");
+    accountDigestKey ??= randomBytes(32);
+    return {
+      digest: createHmac("sha256", accountDigestKey)
+        .update(JSON.stringify([userId, email, account.planType, account.workspaceName ?? null])).digest("hex"),
+    };
+  };
   const MCP_TOOL_APPROVAL = "mcp_tool_call";
   const ELICITATION_FIELD_LIMIT = 24;
   const ELICITATION_CHOICE_LIMIT = 100;
@@ -1502,7 +1567,12 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
     // `remoteControl/status/changed` are sent unsolicited right after
     // `initialize` by 0.165) are control-plane state, not conversation items.
     // Actual turn failures (including usage limits and authentication) still
-    // surface below.
+    // surface below. A sign-in change only invalidates a manual usage-window
+    // reading (`accountWindowV1`); its content is never read here.
+    if (method === "account/updated" || method === "account/login/completed") {
+      accountEpoch += 1;
+      issuedWindow = undefined;
+    }
     if (["account/rateLimits/updated", "account/gatewayOAuth/changed", "account/updated"].includes(method)) return;
     // Codex's own read receipts (0.163 sends one with every visible turn result
     // of a durable thread). PiUI keeps its own unread state; never shown.
@@ -1792,6 +1862,7 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
       // loss, so required startup requests can be reported as a mismatch.
       else waiter.reject(Object.assign(safeNativeError(), {
         nativeRejected: true,
+        nativeErrorCode: Number.isSafeInteger(message.error?.code) ? message.error.code : undefined,
         nativeTurnNotFound: typeof message.error?.message === "string" && message.error.message.startsWith("turn not found"),
       }));
       return;
@@ -2092,7 +2163,7 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
   };
 
   const initialize = await callDuringStartup("initialize", {
-    clientInfo: { name: "piui", title: "PiUI", version: "0.3.32" },
+    clientInfo: { name: "piui", title: "PiUI", version: "0.3.33" },
     capabilities: { experimentalApi: true, requestAttestation: false },
   });
   if (!isRecord(initialize) || typeof initialize.codexHome !== "string" || !path.isAbsolute(initialize.codexHome)) {
@@ -2502,6 +2573,63 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
       await callNative("thread/name/set", { threadId: nativeId, name: nextTitle });
       title = nextTitle;
       return { title };
+    },
+    // One person-initiated read of the account-wide Codex usage window
+    // (ADR-085, https://developers.openai.com/codex/app-server/). No thread,
+    // experiment or reset-credit detail is requested. Only the percent and
+    // reset time of the main `codex` window leave the bridge; user id, e-mail,
+    // plan and workspace are compared here as a digest and dropped. A
+    // coordinated (pooled) run never answers: its shared transport drops
+    // thread-less sign-in notifications, so a sign-in change could not be
+    // detected there.
+    async accountWindowV1() {
+      if (coordinationEnabled) throw fail("unsupported-method", "The native runtime does not support this method.");
+      const unavailable = (reason) => ({ status: "unavailable", reason });
+      // A new read replaces the reading handed out before it.
+      issuedWindow = undefined;
+      if (nanoSource) return unavailable("not-subscription");
+      const read = async (method, params) => {
+        try { return { value: await callNative(method, params) }; }
+        catch (error) {
+          if (error?.nativeRejected !== true) throw error;
+          return { refused: error.nativeErrorCode === -32601 ? "unsupported-version" : "not-read" };
+        }
+      };
+      const before = await read("account/read", { refreshToken: false });
+      if (before.refused) return unavailable(before.refused);
+      const identity = await accountOwner(before.value);
+      if (!identity.digest) return unavailable(identity.reason);
+      const epoch = accountEpoch;
+      const limits = await read("account/rateLimits/read", { excludeResetCreditDetails: true });
+      if (limits.refused) return unavailable(limits.refused);
+      const after = await read("account/read", { refreshToken: false });
+      if (after.refused) return unavailable(after.refused);
+      if ((await accountOwner(after.value)).digest !== identity.digest || accountEpoch !== epoch) return unavailable("changed");
+      const usage = codexUsageWindow(limits.value);
+      if (typeof usage === "string") return unavailable(usage);
+      issuedWindow = { epoch, digest: identity.digest };
+      return { status: "available", ...usage, epoch };
+    },
+    // Lets the host refuse a reading after a native sign-in change. The host
+    // asks only when the person shares a reading. While the reading handed out
+    // last is still current, one `account/read` confirms that the same Codex
+    // sign-in is active: a different, unreadable or signed-out account counts
+    // as a sign-in change, since Codex does not announce every one. Otherwise
+    // there is no native I/O. Only the count leaves the bridge.
+    async accountEpochV1() {
+      if (coordinationEnabled) throw fail("unsupported-method", "The native runtime does not support this method.");
+      const issued = issuedWindow;
+      if (issued && issued.epoch === accountEpoch) {
+        let same = false;
+        try {
+          same = (await accountOwner(await callNative("account/read", { refreshToken: false }))).digest === issued.digest;
+        } catch (error) {
+          if (error?.nativeRejected !== true) throw error;
+        }
+        if (!same && accountEpoch === issued.epoch) accountEpoch += 1;
+      }
+      if (issuedWindow && issuedWindow.epoch !== accountEpoch) issuedWindow = undefined;
+      return { epoch: accountEpoch };
     },
     async dispose() {
       if (disposed) return { disposed: true };

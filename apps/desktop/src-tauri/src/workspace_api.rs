@@ -9,6 +9,9 @@ mod workspace_store;
 
 mod subscription_counters;
 
+mod codex_window;
+pub(crate) use codex_window::{CodexWindowShare, CodexWindowView, ServerTime};
+
 #[path = "workspace_remembered_settings.rs"]
 mod remembered_settings;
 
@@ -953,6 +956,9 @@ struct LiveState {
     network_access: bool,
     orchestrated: bool,
     sessions_admitted: bool,
+    /// Started on the app-owned native profile of a transferred session
+    /// rather than the person's own native home (its sign-in may differ).
+    managed_profile: bool,
     #[cfg(windows)]
     browser_form: Option<Arc<crate::site_browser::form::Handoff>>,
     /// Non-fatal notices (host-decided or reported by the adapter).
@@ -1275,6 +1281,7 @@ struct StartedRuntime {
     /// Host-decided notice about the remembered settings: not re-applied after
     /// a reopen, or not saved for a new session.
     settings_notice: Option<NativeNoticeCode>,
+    managed_profile: bool,
 }
 
 /// A started native runtime that no command can reach yet.
@@ -1286,6 +1293,7 @@ struct SpawnedStart {
     native: NativeSnapshot,
     binding_persisted: bool,
     settings_notice: Option<NativeNoticeCode>,
+    managed_profile: bool,
     coordinator: Option<CoordinatorBinding>,
     board: Option<(BoardBinding, Arc<dyn BoardSessionHooks>, BoardSessionSetup)>,
     network_access: bool,
@@ -1408,6 +1416,8 @@ struct WorkspaceHostInner {
     /// is set up, where a Nano start is refused before spawning.
     nano: Mutex<Option<Arc<crate::nano::NanoHost>>>,
     business_counters: subscription_counters::NativeCounters,
+    /// The last manual Codex usage-window reading, until shared or replaced.
+    codex_window: codex_window::LastReading,
     /// ACP agent descriptors, decisions and discovery (ADR-034).
     acp: AcpAgents,
     /// Chat placement (worktrees, handoff links, adopted sessions) and the
@@ -1463,6 +1473,7 @@ impl WorkspaceHost {
                 interactive_answers: AtomicBool::new(false),
                 nano: Mutex::new(None),
                 business_counters: subscription_counters::NativeCounters::default(),
+                codex_window: codex_window::LastReading::default(),
                 acp: AcpAgents::open(app_data_dir)?,
                 tools: crate::session_placement::SessionTools::open(app_data_dir)?,
                 settings: RememberedSettingsStore::open(app_data_dir)?,
@@ -2613,6 +2624,7 @@ impl WorkspaceHost {
                 native,
                 binding_persisted,
                 settings_notice,
+                managed_profile: managed_profile.is_some(),
             })
         }
         .await;
@@ -2623,6 +2635,7 @@ impl WorkspaceHost {
                 native,
                 binding_persisted,
                 settings_notice,
+                managed_profile,
             }) => Ok(SpawnedStart {
                 reservation,
                 record,
@@ -2631,6 +2644,7 @@ impl WorkspaceHost {
                 native,
                 binding_persisted,
                 settings_notice,
+                managed_profile,
                 coordinator,
                 board,
                 network_access,
@@ -2683,6 +2697,7 @@ impl WorkspaceHost {
             native,
             binding_persisted,
             settings_notice,
+            managed_profile,
             coordinator,
             board,
             network_access,
@@ -2731,6 +2746,7 @@ impl WorkspaceHost {
             network_access,
             orchestrated,
             sessions_admitted,
+            managed_profile,
             #[cfg(windows)]
             browser_form: browser_form.map(|factory| factory()),
             notices: Mutex::new(notices),

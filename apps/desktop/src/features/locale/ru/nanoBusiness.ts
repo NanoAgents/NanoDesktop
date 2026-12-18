@@ -20,6 +20,37 @@ export const nanoBusinessRu: Readonly<Record<string, string>> = {
     'Компания приостановила приём показаний. Согласие можно отозвать.',
   'The change is unconfirmed. Refresh the preview and check the source.':
     'Изменение не подтверждено. Обновите показания и проверьте источник.',
+  'Codex usage limit': 'Лимит Codex',
+  'Allow manual sharing': 'Разрешить передачу вручную',
+  'Withdraw consent and remove value': 'Отозвать согласие и удалить значение',
+  'Shows how much of the current Codex usage limit your whole Codex account has used: every device and app signed in to it, not only this app. Codex is asked only when you press Read, through a Codex chat already open here.':
+    'Показывает, какая часть текущего лимита Codex израсходована на всём вашем аккаунте Codex: на всех устройствах и в приложениях с этим входом, а не только здесь. Codex спрашивается только по кнопке «Прочитать» и только через уже открытый здесь чат Codex.',
+  'If you allow sharing, the company sees your employee number, this source and the connection date. A value is sent only when you press Share: the percent, when the limit renews and when it was read.':
+    'Если разрешить передачу, компания увидит ваш номер, этот источник и дату подключения. Значение уходит только по кнопке «Передать»: процент, время обновления лимита и время чтения.',
+  'Read from Codex': 'Прочитать из Codex',
+  'Share this value': 'Передать это значение',
+  'Used {0}% of the account limit': 'Израсходовано {0}% лимита аккаунта',
+  'Left {0}%': 'Осталось {0}%',
+  'Limit renews {0}': 'Лимит обновится {0}',
+  'Limit renewed {0}, no newer value shared': 'Лимит обновился {0}, новое значение не передано',
+  'This limit period has ended. Read again.': 'Этот период лимита закончился. Прочитайте снова.',
+  'Codex did not report when the limit renews': 'Codex не сообщил, когда обновится лимит',
+  'Read at {0}': 'Прочитано {0}',
+  'Open a Codex chat in this app, then read again.': 'Откройте чат Codex в этом приложении и прочитайте снова.',
+  'Codex chats open here use different Codex sign-ins. Keep chats of one sign-in open, then read again.':
+    'Открытые здесь чаты Codex используют разные входы в Codex. Оставьте открытыми чаты одного входа и прочитайте снова.',
+  'Codex here is not signed in with a ChatGPT plan.': 'Codex здесь вошёл не через подписку ChatGPT.',
+  'Codex did not report a usage limit for this account.': 'Codex не сообщил лимит для этого аккаунта.',
+  'This Codex version does not report the limit in a form this app supports.':
+    'Эта версия Codex сообщает лимит в виде, который приложение не поддерживает.',
+  'Codex could not read the limit right now.': 'Codex сейчас не смог прочитать лимит.',
+  'The Codex sign-in changed while reading. Read again.': 'Во время чтения сменился вход в Codex. Прочитайте снова.',
+  'Codex reported a limit period that has already ended. Read again later.':
+    'Codex сообщил уже закончившийся период лимита. Прочитайте позже.',
+  'Could not read. Check your Nano account and try again.':
+    'Прочитать не удалось. Проверьте вход в Нано и попробуйте снова.',
+  'Sending was not confirmed. Read the value again before sharing.':
+    'Отправка не подтверждена. Прочитайте значение заново перед передачей.',
   'Personal practice': 'Личная практика',
   'One work request': 'Разовый рабочий запрос',
   'Collapse': 'Свернуть',

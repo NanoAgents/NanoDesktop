@@ -170,6 +170,45 @@ test("initializes once and rejects a duplicate", async () => {
   bridge.input.end();
 });
 
+test("account window v1 frames pass through unchanged and other adapters refuse them", async () => {
+  // Exactly the two shapes the host accepts (`NativeAccountWindowV1::from_wire`).
+  const answers = [
+    { status: "available", usedPercent: 0, resetsAt: 4102444800, epoch: 3 },
+    { status: "unavailable", reason: "changed" },
+  ];
+  const bridge = harness(async () => ({
+    accountWindowV1: () => answers.shift(),
+    accountEpochV1: () => ({ epoch: 3 }),
+    dispose() {},
+  }));
+  bridge.send(config);
+  await bridge.wait(1);
+  bridge.send({ id: "window-1", method: "accountWindowV1", params: {} });
+  await bridge.wait(2);
+  bridge.send({ id: "window-2", method: "accountWindowV1", params: {} });
+  await bridge.wait(3);
+  bridge.send({ id: "epoch", method: "accountEpochV1", params: {} });
+  await bridge.wait(4);
+  assert.deepEqual(bridge.frames.slice(1), [
+    { id: "window-1", ok: true, result: { status: "available", usedPercent: 0, resetsAt: 4102444800, epoch: 3 } },
+    { id: "window-2", ok: true, result: { status: "unavailable", reason: "changed" } },
+    { id: "epoch", ok: true, result: { epoch: 3 } },
+  ]);
+  bridge.input.end();
+
+  // An adapter of another harness has neither method: a fixed refusal, no adapter call.
+  const other = harness(async () => ({ dispose() {} }));
+  other.send(config);
+  await other.wait(1);
+  other.send({ id: "window", method: "accountWindowV1", params: {} });
+  other.send({ id: "epoch", method: "accountEpochV1", params: {} });
+  await other.wait(3);
+  for (const id of ["window", "epoch"]) {
+    assert.equal(other.frames.find((frame) => frame.id === id).error.code, "unsupported-method");
+  }
+  other.input.end();
+});
+
 test("dispatches parallel requests without blocking interrupt", async () => {
   let release;
   const promptFinished = new Promise((resolve) => { release = resolve; });

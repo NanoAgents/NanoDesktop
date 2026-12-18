@@ -1833,6 +1833,83 @@ impl Drop for RuntimeContainment {
     }
 }
 
+/// Why a Codex bridge returned no usage-window reading. Fixed codes only.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeAccountWindowReason {
+    /// Not a ChatGPT sign-in (API key, cloud provider or the Nano source).
+    NotSubscription,
+    /// Codex reported no main `codex` window, or two disagreeing ones.
+    NoWindow,
+    /// The method or its answer is not in the supported form.
+    UnsupportedVersion,
+    /// Codex refused this read, or the sign-in has neither a user id nor an
+    /// e-mail to tell its owner apart.
+    NotRead,
+    /// The Codex sign-in changed during the read.
+    Changed,
+}
+
+/// One answer of `accountWindowV1`: whole percent of the account-wide main
+/// Codex window and its reset in Unix seconds (`None` is unknown).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NativeAccountWindowV1 {
+    Available {
+        used_percent: u8,
+        resets_at: Option<i64>,
+        epoch: u64,
+    },
+    Unavailable(NativeAccountWindowReason),
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct AccountWindowWire {
+    status: String,
+    #[serde(default)]
+    used_percent: Option<i64>,
+    #[serde(default)]
+    resets_at: Option<i64>,
+    #[serde(default)]
+    epoch: Option<u64>,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+impl NativeAccountWindowV1 {
+    /// Accepts exactly the two bridge shapes; anything else is a protocol error.
+    fn from_wire(value: Value) -> Result<Self, NativeRuntimeError> {
+        let wire: AccountWindowWire =
+            serde_json::from_value(value).map_err(|_| NativeRuntimeError::Protocol)?;
+        match (
+            wire.status.as_str(),
+            wire.used_percent,
+            wire.epoch,
+            wire.reason,
+        ) {
+            ("available", Some(used), Some(epoch), None)
+                if (0..=100).contains(&used) && wire.resets_at.is_none_or(|at| at > 0) =>
+            {
+                Ok(Self::Available {
+                    used_percent: u8::try_from(used).map_err(|_| NativeRuntimeError::Protocol)?,
+                    resets_at: wire.resets_at,
+                    epoch,
+                })
+            }
+            ("unavailable", None, None, Some(reason)) if wire.resets_at.is_none() => {
+                Ok(Self::Unavailable(match reason.as_str() {
+                    "not-subscription" => NativeAccountWindowReason::NotSubscription,
+                    "no-window" => NativeAccountWindowReason::NoWindow,
+                    "unsupported-version" => NativeAccountWindowReason::UnsupportedVersion,
+                    "not-read" => NativeAccountWindowReason::NotRead,
+                    "changed" => NativeAccountWindowReason::Changed,
+                    _ => return Err(NativeRuntimeError::Protocol),
+                }))
+            }
+            _ => Err(NativeRuntimeError::Protocol),
+        }
+    }
+}
+
 /// One owned native bridge and all descendants it creates.
 pub struct NativeRuntime {
     pooled: Option<(Arc<NativeRuntime>, String)>,
@@ -2529,6 +2606,32 @@ impl NativeRuntime {
             )
             .await?;
         serde_json::from_value(value).map_err(|_| NativeRuntimeError::Protocol)
+    }
+
+    /// One explicit read of the account-wide Codex usage window through this
+    /// running Codex bridge. Nothing is started; other harnesses refuse it.
+    pub async fn account_window_v1(&self) -> Result<NativeAccountWindowV1, NativeRuntimeError> {
+        let value = self
+            .request("accountWindowV1", json!({}), REQUEST_TIMEOUT, false)
+            .await?;
+        NativeAccountWindowV1::from_wire(value)
+    }
+
+    /// The bridge's count of native sign-in changes. While the reading it
+    /// handed out last is current, the bridge first confirms the same sign-in
+    /// with one `account/read`; otherwise it makes no native request.
+    pub async fn account_epoch_v1(&self) -> Result<u64, NativeRuntimeError> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Epoch {
+            epoch: u64,
+        }
+        let value = self
+            .request("accountEpochV1", json!({}), INTERRUPT_TIMEOUT, false)
+            .await?;
+        serde_json::from_value::<Epoch>(value)
+            .map(|answer| answer.epoch)
+            .map_err(|_| NativeRuntimeError::Protocol)
     }
 
     pub async fn catalog_models(&self) -> Result<Vec<NativeCatalogModel>, NativeRuntimeError> {
@@ -6106,6 +6209,116 @@ mod tests {
         let legacy = json!({"nativeId":"private","title":"title","status":"idle","blocks":[],"approvals":[],"capabilities":capabilities(),"models":[]});
         let legacy: NativeSnapshot = serde_json::from_value(legacy).expect("legacy snapshot");
         assert_eq!(legacy.materialized, None);
+    }
+
+    #[test]
+    fn account_window_accepts_exactly_the_two_bridge_shapes() {
+        let read = NativeAccountWindowV1::from_wire;
+        assert_eq!(
+            read(json!({"status":"available","usedPercent":0,"epoch":0})),
+            Ok(NativeAccountWindowV1::Available {
+                used_percent: 0,
+                resets_at: None,
+                epoch: 0,
+            })
+        );
+        assert_eq!(
+            read(json!({"status":"available","usedPercent":37,"resetsAt":null,"epoch":2})),
+            Ok(NativeAccountWindowV1::Available {
+                used_percent: 37,
+                resets_at: None,
+                epoch: 2,
+            })
+        );
+        assert_eq!(
+            read(json!({"status":"available","usedPercent":100,"resetsAt":1,"epoch":u64::MAX})),
+            Ok(NativeAccountWindowV1::Available {
+                used_percent: 100,
+                resets_at: Some(1),
+                epoch: u64::MAX,
+            })
+        );
+        for (code, reason) in [
+            (
+                "not-subscription",
+                NativeAccountWindowReason::NotSubscription,
+            ),
+            ("no-window", NativeAccountWindowReason::NoWindow),
+            (
+                "unsupported-version",
+                NativeAccountWindowReason::UnsupportedVersion,
+            ),
+            ("not-read", NativeAccountWindowReason::NotRead),
+            ("changed", NativeAccountWindowReason::Changed),
+        ] {
+            assert_eq!(
+                read(json!({"status":"unavailable","reason":code})),
+                Ok(NativeAccountWindowV1::Unavailable(reason)),
+                "{code}"
+            );
+            assert_eq!(
+                read(json!({"status":"unavailable","reason":code,"resetsAt":null})),
+                Ok(NativeAccountWindowV1::Unavailable(reason)),
+                "{code} with a null reset"
+            );
+        }
+    }
+
+    #[test]
+    fn account_window_pairs_epoch_with_a_percent_and_refuses_other_mixes() {
+        for value in [
+            // A reading always carries both its percent and its epoch.
+            json!({"status":"available","usedPercent":37}),
+            json!({"status":"available","epoch":1}),
+            json!({"status":"available","usedPercent":null,"epoch":1}),
+            json!({"status":"available","usedPercent":37,"epoch":null}),
+            json!({"status":"available","usedPercent":37,"epoch":1,"reason":"changed"}),
+            // An unavailable answer carries a reason and nothing of a reading.
+            json!({"status":"unavailable","reason":"changed","epoch":1}),
+            json!({"status":"unavailable","reason":"changed","usedPercent":37}),
+            json!({"status":"unavailable","reason":"changed","usedPercent":37,"epoch":1}),
+            json!({"status":"unavailable","reason":"changed","resetsAt":1}),
+            json!({"status":"unavailable"}),
+        ] {
+            assert_eq!(
+                NativeAccountWindowV1::from_wire(value.clone()),
+                Err(NativeRuntimeError::Protocol),
+                "{value}"
+            );
+        }
+    }
+
+    #[test]
+    fn account_window_refuses_invalid_fields_without_echoing_them() {
+        const SECRET: &str = "account-window-leak-7f3a@example.test";
+        for value in [
+            json!({"status":"available","usedPercent":101,"epoch":1}),
+            json!({"status":"available","usedPercent":-1,"epoch":1}),
+            json!({"status":"available","usedPercent":37.5,"epoch":1}),
+            json!({"status":"available","usedPercent":"37","epoch":1}),
+            json!({"status":"available","usedPercent":37,"resetsAt":0,"epoch":1}),
+            json!({"status":"available","usedPercent":37,"resetsAt":-5,"epoch":1}),
+            json!({"status":"available","usedPercent":37,"resetsAt":SECRET,"epoch":1}),
+            json!({"status":"available","usedPercent":37,"epoch":-1}),
+            json!({"status":"available","usedPercent":37,"epoch":1.5}),
+            json!({"status":"available","usedPercent":37,"epoch":1,"email":SECRET}),
+            json!({"status":"available","usedPercent":37,"epoch":1,"userId":SECRET}),
+            json!({"status":"unavailable","reason":"changed","email":SECRET}),
+            json!({"status":"unavailable","reason":SECRET}),
+            json!({"status":"unavailable","reason":"outdated"}),
+            json!({"status":SECRET,"usedPercent":37,"epoch":1}),
+            json!({"status":"Available","usedPercent":37,"epoch":1}),
+            json!({"usedPercent":37,"epoch":1}),
+            json!([SECRET]),
+            json!(SECRET),
+            Value::Null,
+        ] {
+            let error = NativeAccountWindowV1::from_wire(value.clone())
+                .expect_err("an invalid answer must be refused");
+            assert_eq!(error, NativeRuntimeError::Protocol, "{value}");
+            assert!(!error.to_string().contains(SECRET), "{value}");
+            assert!(!format!("{error:?}").contains(SECRET), "{value}");
+        }
     }
 
     #[test]
