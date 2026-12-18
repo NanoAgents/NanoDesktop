@@ -33,6 +33,8 @@ pub(super) const IMPLEMENTED_FAMILIES: &[(&str, u64)] = &[
     ("skills", 1),
     ("automation", 1),
     ("automation", 2),
+    // `crate::graphs` over `graph_gate`; the ten `nano_cloud_graphs_*_v1` commands.
+    ("graphs", 1),
 ];
 
 /// A declared and implemented family/version pair.

@@ -21,6 +21,10 @@ export const revisionCopy = {
     failed: 'Черновик не изменён. Проверьте размер текста и доступ к рабочему запросу.',
     missing: 'Сравнение недоступно. Закройте его и продолжите вручную.',
     busy: 'Открываем сравнение…', undo: 'Вернуть исходник', done: 'Итог перенесён. Закройте сравнение, чтобы работать с черновиком.',
+    readTitle: 'Сравнение опубликованных редакций · только просмотр',
+    readScope: 'Сравниваются только опубликованные фрагменты, а не исходные файлы. Одна строка — один фрагмент. Здесь ничего не меняется и никуда не переносится.',
+    fragment: 'фрагмент', fragments: 'фрагментов:', count: 'Найдено правок:', readSame: 'Опубликованные фрагменты совпадают.',
+    readWarning: 'Подсветка может пропустить важное. Сверьте имена, суммы и сроки по фрагментам, а оригинал запросите у владельца документа.',
   },
   en: {
     title: 'Compare revisions', prefix: 'The task stays at the start of the draft. Only the text below it is compared.', reply: 'Compare with original', close: 'Close comparison',
@@ -43,5 +47,9 @@ export const revisionCopy = {
     failed: 'Draft unchanged. Check the text size and access to work requests.',
     missing: 'Comparison is unavailable. Close it to continue manually.',
     busy: 'Loading comparison…', undo: 'Restore original', done: 'Draft updated. Close the review to continue editing.',
+    readTitle: 'Published revisions compared · view only',
+    readScope: 'Only published fragments are compared, not the source files. Each line is one fragment. Nothing is changed or transferred here.',
+    fragment: 'fragment', fragments: 'fragments:', count: 'Changes found:', readSame: 'The published fragments match.',
+    readWarning: 'Highlights can miss changes. Check names, amounts and deadlines in the fragments and ask the document owner for the original.',
   },
 } as const;

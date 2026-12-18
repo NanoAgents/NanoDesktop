@@ -1,5 +1,5 @@
 import type {
-  GraphCloudCapabilitiesV1, GraphCloudPreflightV1, GraphCloudResultV1, GraphCloudRunV1,
+  GraphCloudCapabilitiesV1, GraphCloudPreflightV1, GraphCloudResultV1, GraphCloudRunUsageV1, GraphCloudRunV1,
   GraphCloudTaskV1, GraphExecutionActionV1, GraphExecutionStateV1, GraphTaskStatusV1,
 } from '../../../../../contracts/graph-execution-v1';
 
@@ -17,6 +17,20 @@ export interface ExecutionRow {
   depth: number;
   steps: ExecutionStep[];
 }
+/**
+ * One member per `kind`, so that every check of `kind` narrows the summary: a member whose `kind` is itself a union
+ * would survive `kind !== 'partial'` and leave the recorded figures unreachable without a cast.
+ */
+export type ExecutionUsage =
+  | { kind: 'partial' }
+  | { kind: 'unmetered' }
+  /** A recorded summary with no attempt yet: nothing counted and no price, never a zero cost. */
+  | { kind: 'none' }
+  | {
+    /** At least one attempt. `confirmedCredits` is a figure exactly when `unpriced` is 0. */
+    kind: 'recorded'; attempts: number; unpriced: number; confirmedCredits: number | null;
+    inputTokens: number | null; outputTokens: number | null; withoutTokens: number;
+  };
 export interface ExecutionProjection {
   draftId: string;
   capabilities: GraphCloudCapabilitiesV1 | null;
@@ -25,6 +39,8 @@ export interface ExecutionProjection {
   checked?: GraphCloudPreflightV1;
   checkFailure?: string;
   stop?: Request<'cancel'>;
+  /** Only of the selected top-level run, only as the server reported it. */
+  usage?: ExecutionUsage;
   rows: ExecutionRow[];
   disabled: boolean;
   pending: boolean;
@@ -62,6 +78,72 @@ function validCheck(check: GraphCloudPreflightV1): boolean {
     && check.refusals.every(item => text(item?.code) && text(item?.subject?.kind)
       && optional(item.subject.id) && optional(item.subject.fromMemberId) && optional(item.subject.toMemberId)
       && (item.pipelineId == null || uuid(item.pipelineId)));
+}
+
+const count = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+
+/** The significant digits `formatCredits` shows; a decimal of at most this many survives a JSON number exactly. */
+const CREDIT_DIGITS = 15;
+const MIN_NORMAL = 2.2250738585072014e-308;
+/**
+ * A server decimal that a JSON number kept exactly: finite, not negative, in binary64's normal range and at most
+ * {@link CREDIT_DIGITS} significant digits in its shortest spelling. A longer one was already rounded on the way
+ * (the server writes a .NET `decimal`, up to 28 digits), so it is not shown as if it were the stated figure; an
+ * embedding host keeps its own exact line instead. Same rule as the Desktop wire decoder (`nanoCloudGraphsWire.ts`).
+ */
+function credits(value: unknown): value is number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || (value !== 0 && value < MIN_NORMAL)) return false;
+  return (value.toExponential().split('e')[0] ?? '').replace('.', '').length <= CREDIT_DIGITS;
+}
+
+/**
+ * The one reading of a run usage summary for every surface that draws it (the shared execution panel and a host's
+ * own line for a run that panel does not draw). A server summary as sent, never derived here: undefined hides the
+ * summary, never its run. Only the combinations the server (`GraphRunUsageAsync`) actually sends are accepted:
+ * - `partial` and `unmetered` carry no figure at all;
+ * - `recorded` with no attempt is exactly `0, 0, null, null, null, 0` and reads as `none`, never as a zero cost;
+ * - a token sum exists only when some attempt reported tokens, and that attempt is not counted in `withoutTokens`;
+ * - `confirmedCredits` is a figure exactly when every attempt is priced, and null otherwise. A sum next to an unpriced
+ *   attempt, a missing sum next to priced ones, or a sum that is not an exact non-negative decimal contradicts the
+ *   counts, so the whole summary is hidden rather than shown with a figure dropped or invented.
+ * Absent nullable fields read as null (an older or hand-built summary), never as zero.
+ */
+export function readRunUsage(usage: GraphCloudRunUsageV1 | null | undefined): ExecutionUsage | undefined {
+  if (!usage || typeof usage !== 'object') return undefined;
+  const { kind, attempts, unpriced, confirmedCredits, inputTokens, outputTokens, withoutTokens } = usage;
+  if (kind === 'partial' || kind === 'unmetered') {
+    return [attempts, unpriced, confirmedCredits, inputTokens, outputTokens, withoutTokens].every(value => value == null)
+      ? { kind } : undefined;
+  }
+  if (kind !== 'recorded' || !count(attempts) || !count(unpriced) || !count(withoutTokens)
+    || unpriced > attempts || withoutTokens > attempts
+    || !(inputTokens == null || count(inputTokens)) || !(outputTokens == null || count(outputTokens))) return undefined;
+  if ((inputTokens != null || outputTokens != null) && withoutTokens >= attempts) return undefined;
+  const priced = attempts > 0 && unpriced === 0;
+  let sum: number | null = null;
+  if (priced) {
+    if (!credits(confirmedCredits)) return undefined;
+    sum = confirmedCredits === 0 ? 0 : confirmedCredits; // never "-0"
+  } else if (confirmedCredits != null) return undefined;
+  // Here no attempt also means no unpriced one, no silent one, no tokens and no sum.
+  if (attempts === 0) return { kind: 'none' };
+  return {
+    kind, attempts, unpriced, withoutTokens, confirmedCredits: sum,
+    inputTokens: inputTokens ?? null, outputTokens: outputTokens ?? null,
+  };
+}
+
+/**
+ * Credits as the server stated them, in the panel language: at most 15 significant digits, which a decimal read as a
+ * JSON number always keeps exactly, so neither rounding to whole credits nor binary noise such as 0.1000000000000000055.
+ * Digit groups and the decimal sign follow the language, as `caseCredits` does for a decimal string.
+ */
+export function formatCredits(value: number, language: string): string {
+  try {
+    return new Intl.NumberFormat(language, { maximumSignificantDigits: CREDIT_DIGITS }).format(value);
+  } catch {
+    return new Intl.NumberFormat('en', { maximumSignificantDigits: CREDIT_DIGITS }).format(value);
+  }
 }
 
 function validResult(result: GraphCloudResultV1): boolean {
@@ -151,6 +233,9 @@ export function projectExecution(input: GraphExecutionStateV1 | null): Execution
     }
     if (root?.kernelProtocol === 2) {
       view.rows = tree(state, root);
+      // Descendants never carry their own summary: their attempts are counted under this root.
+      const usage = readRunUsage(root.usage);
+      if (usage) view.usage = usage;
       // A route or tool policy change for new runs must not hide the stop of an existing run.
       if (!root.cancelRequested && (root.status === 'running' || root.status === 'uncertain')) {
         view.stop = { protocol: 1, type: 'cancel', rootId: root.id, expectedRevision: root.revision };

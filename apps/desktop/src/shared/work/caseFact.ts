@@ -62,3 +62,37 @@ export function caseMoney(value: string, currency: string, language: string): st
   }
   return `${sign}${groups.reverse().join('\u00a0')},${minor} ${currency === 'RUB' ? '₽' : currency}`;
 }
+
+interface CreditSigns { readonly group: string; readonly decimal: string; readonly minus: string; readonly grouped: number }
+
+/** The group, decimal and minus signs of the language, as `Intl.NumberFormat` writes them; English if it is not a tag. */
+function creditSigns(language: string): CreditSigns {
+  let format: Intl.NumberFormat;
+  try {
+    format = new Intl.NumberFormat(language);
+  } catch {
+    format = new Intl.NumberFormat('en');
+  }
+  const parts = format.formatToParts(-12345.5);
+  const sign = (type: Intl.NumberFormatPartTypes, fallback: string) => parts.find(part => part.type === type)?.value ?? fallback;
+  // Some languages leave a four-digit whole part ungrouped (minimum grouping digits 2).
+  const grouped = format.formatToParts(1234).some(part => part.type === 'group') ? 4 : 5;
+  return { group: sign('group', ''), decimal: sign('decimal', '.'), minus: sign('minusSign', '-'), grouped };
+}
+
+/**
+ * Credits of a cost card exactly as the owner stated them. The decimal string is never read as a Number, so no digit
+ * is rounded, dropped or added, even beyond Number.MAX_SAFE_INTEGER, and a stated scale (`1.50`) stays. Only the
+ * digit groups and the decimal sign follow the language, the same signs `formatCredits` uses for a run's credits,
+ * so one figure reads the same on a card and in a pipeline summary. Three-digit groups only.
+ */
+export function caseCredits(value: string, language: string): string {
+  const [whole = '', fraction] = value.split('.');
+  const negative = whole.startsWith('-');
+  const digits = negative ? whole.slice(1) : whole;
+  const signs = creditSigns(language);
+  const groups: string[] = [];
+  if (digits.length < signs.grouped) groups.push(digits);
+  else for (let end = digits.length; end > 0; end -= 3) groups.unshift(digits.slice(Math.max(0, end - 3), end));
+  return `${negative ? signs.minus : ''}${groups.join(signs.group)}${fraction === undefined ? '' : signs.decimal + fraction}`;
+}

@@ -35,6 +35,7 @@
 
 pub(crate) mod cases;
 pub(crate) mod catalog;
+pub(crate) mod graphs;
 pub(crate) mod rich;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};

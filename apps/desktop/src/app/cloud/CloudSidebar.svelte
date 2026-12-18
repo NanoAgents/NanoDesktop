@@ -7,6 +7,7 @@
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import SquarePen from '@lucide/svelte/icons/square-pen';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+  import Workflow from '@lucide/svelte/icons/workflow';
   import { t, language } from '../../features/locale/language';
   import { Kbd, Skeleton, StatusDot } from '../../lib/ui';
   import { NANO_CLOUD_ERROR_COPY } from '../../host-api/nanoCloudErrors';
@@ -47,11 +48,19 @@
   const items = $derived(cloud?.conversations ?? []);
   // Search needs the owner's live policy; an owner without the rich family has none.
   const search = $derived(cloud?.rich?.search);
+  // Only an owner whose context declares the pipelines and whose host serves them.
+  const graphs = $derived(cloud?.graphs);
   const titleOf = (sessionId: string): string | undefined => cloud?.conversations.find((item) => item.id === sessionId)?.title?.trim() || undefined;
 
   function open(sessionId: string | undefined): void {
     if (cloud === undefined) return;
     cloud.open(sessionId === undefined ? { name: 'home' } : { name: 'conversation', sessionId });
+    onNavigate();
+  }
+
+  function openGraphs(): void {
+    if (cloud === undefined || graphs === undefined) return;
+    cloud.open({ name: 'graphs' });
     onNavigate();
   }
 </script>
@@ -63,14 +72,22 @@
       <span class="nav-item__label">{$t('New conversation')}</span>
       <Kbd keys="Mod+N" />
     </button>
+    {#if graphs}
+      <button type="button" class="nav-item" onclick={openGraphs} aria-current={active && route?.name === 'graphs' ? 'page' : undefined}>
+        <Workflow size={16} />
+        <span class="nav-item__label">{$t('Cloud pipelines')}</span>
+      </button>
+    {/if}
     {#if shortcuts}
       {#if shortcuts.available('new')}
         <button type="button" class="nav-item" disabled={!!shortcuts.opening} aria-busy={shortcuts.opening === 'new'}
-          title={$t('Opens in a separate cloud window')} onclick={() => void shortcuts?.open('new')}>
+          title={$t('Opens in a separate cloud window')} aria-describedby="cloud-assistant-scope" onclick={() => void shortcuts?.open('new')}>
           <UserRoundPlus size={16} />
           <span class="nav-item__label">{$t('Create assistant')}</span>
           <ExternalLink size={13} />
         </button>
+        <!-- What sets it apart from New conversation, in the web's words; not an action of its own. -->
+        <small id="cloud-assistant-scope" class="nav-note">{$t('Own role and access')}</small>
       {/if}
       {#if shortcuts.available('department')}
         <button type="button" class="nav-item" disabled={!!shortcuts.opening} aria-busy={shortcuts.opening === 'department'}
@@ -225,6 +242,13 @@
   .nav-item--strong {
     color: var(--piui-text);
     font-weight: var(--piui-weight-medium);
+  }
+  .nav-note {
+    margin-top: -4px;
+    padding: 0 var(--piui-space-2) var(--piui-space-1) calc(var(--piui-space-2) + 26px);
+    color: var(--piui-text-faint);
+    font-size: var(--piui-text-xs);
+    overflow-wrap: anywhere;
   }
   .nav-item__label {
     flex: 1;

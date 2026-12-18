@@ -2,6 +2,9 @@
 export const cloudCatalogRu: Readonly<Record<string, string>> = {
   'Choose a cloud agent': 'Кто отвечает',
   'Create assistant': 'Создать помощника',
+  'Own role and access': 'Своя роль и доступы',
+  'A new conversation talks to the selected assistant. For a different role and access, create an assistant; your conversations are not published.':
+    'Новый диалог — разговор с выбранным помощником. Для другой роли и доступов создайте помощника: ваша переписка при этом не публикуется.',
   'Department assistants': 'Помощники отдела',
   'Company sections': 'Разделы организации',
   'Company employees': 'Сотрудники',

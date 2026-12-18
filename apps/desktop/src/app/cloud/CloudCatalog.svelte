@@ -4,6 +4,7 @@
   import Clock from '@lucide/svelte/icons/clock';
   import ListChecks from '@lucide/svelte/icons/list-checks';
   import Sparkles from '@lucide/svelte/icons/sparkles';
+  import Workflow from '@lucide/svelte/icons/workflow';
   import { Dialog, Skeleton } from '../../lib/ui';
   import type { CatalogDestinationV1 } from '../../../../../contracts/nano-cloud-schedules-v3';
   import WorkLine from '../../shared/catalog/WorkLine.svelte';
@@ -96,6 +97,14 @@
     onPick();
   }
 
+  /** The pipelines of this owner in the main window; a schedule's own pipeline when named. */
+  function openGraphs(draftId: string | undefined = undefined): void {
+    if (catalog !== cloud.catalog || cloud.graphs === undefined) return;
+    close();
+    // The composer leaves the screen: its focus is not asked for (`onPick`).
+    cloud.open({ name: 'graphs' }, draftId);
+  }
+
   function attach(target: HTMLElement, kind: CatalogPage) {
     const mounted = mountWorkCatalog(target, { contractVersion: 1, kind, search: $t('Filter this list'), empty: $t('No matches') });
     return { destroy: () => mounted.dispose() };
@@ -121,6 +130,11 @@
 
 {#if page}
   <Dialog open title={$t(labels[page])} closeLabel={$t('Close')} onOpenChange={(next) => { if (!next) close(); }}>
+    {#if page === 'schedules' && cloud.graphs}
+      <div class="catalog-actions">
+        <button type="button" onclick={() => openGraphs()}><Workflow size={15} />{$t('Open cloud pipelines here')}</button>
+      </div>
+    {/if}
     {#if catalog.open && page !== 'agents'}
       <div class="catalog-actions">
         {#if page === 'skills'}
@@ -186,6 +200,10 @@
                         {/if}
                       </dl>
                     </details>
+                    {#if cloud.graphs}
+                      {@const draftId = row.graph.draftId}
+                      <button type="button" class="catalog-open" onclick={() => openGraphs(draftId)}>{$t('Open this pipeline')}</button>
+                    {/if}
                   {/if}
                 </div>
               {/if}
@@ -213,6 +231,12 @@
     font-size: var(--piui-text-sm);
   }
   .catalog-actions span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .catalog-list .catalog-open {
+    width: fit-content;
+    padding: .3rem .6rem;
+    border: 1px solid var(--piui-border);
+    font-size: var(--piui-text-sm);
+  }
   .catalog-info { margin: var(--piui-space-2) 0; font-size: var(--piui-text-sm); }
   .catalog-list { padding: 0; margin: var(--piui-space-2) 0 0; list-style: none; }
   .catalog-list li + li { border-top: 1px solid var(--piui-border); }

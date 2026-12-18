@@ -35,3 +35,7 @@ credentials or destinations are part of this projection. The UI only reads
 and filters. Scheduling, permission checks and execution remain on the
 server. Closing a calendar or disconnecting a workstation does not cancel a
 server rule.
+
+Since 0.3.35, when the location also declares `graphs@1` (ADR 097), the
+dialog can open cloud pipelines in the main window, and a graph row can open
+its pipeline there. This is navigation only: the schedule stays read-only.

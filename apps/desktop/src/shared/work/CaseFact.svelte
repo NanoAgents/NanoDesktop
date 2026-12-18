@@ -2,7 +2,7 @@
   import FileText from '@lucide/svelte/icons/file-text';
   import type { CaseFactV1 } from '../../../../../contracts/case-fact-v1';
   import { useTranslation } from '../../features/locale/context';
-  import { caseMoney } from './caseFact';
+  import { caseCredits, caseMoney } from './caseFact';
 
   let { fact, language }: { fact: CaseFactV1; language: string } = $props();
   const t = useTranslation();
@@ -32,7 +32,7 @@
     {:else if fact.kind === 'receipt'}
       <span>{$t('Decision receipt')} · <bdi>{fact.receipt}</bdi></span>
     {:else if fact.kind === 'cost'}
-      <span>{fact.credits === null ? $t('Cost not yet confirmed') : $t('Credits used · {0}', [language === 'ru' ? fact.credits.replace('.', ',') : fact.credits])}</span>
+      <span>{fact.credits === null ? $t('Cost not yet confirmed') : $t('Credits used · {0}', [caseCredits(fact.credits, language)])}</span>
     {/if}
   </div>
 {/if}

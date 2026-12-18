@@ -38,6 +38,7 @@ import type { LabEventBus } from './labBus';
 import { DAY, HOUR, MINUTE, seededIso, type LabClock } from './labClock';
 import { LabDecodeFailure } from './labErrors';
 import { caseLab, caseScenario, type CaseScenario } from './nanoCaseActionsFake';
+import { LAB_GRAPHS_FAMILY, createLabCloudGraphs, graphsScenarioFromSearch, type LabGraphsScenario } from './nanoCloudGraphsFake';
 import type { LabArgs, LabHandlers } from './labHandlers';
 import { decodeArgument, enumOf, object, option, string, u32, u64, type Schema } from './labSchema';
 import type { LabNanoAccount } from './nanoAccountFake';
@@ -68,6 +69,11 @@ import type { LabRichSessions } from './nanoCloudRichFake';
  *   account check cannot reach the server either: its readers end
  *   `interrupted`, the account and the server turn keep running, and only an
  *   explicit reconnect follows the turn again.
+ *
+ * Cloud pipelines (family `graphs` 1) are a separate synthetic owner
+ * (`nanoCloudGraphsFake.ts`, `?cloudGraphs=ready|v1|empty|unavailable`) behind
+ * this host's gate and location admission; without the parameter the context
+ * does not declare the family.
  *
  * Host rules mirrored here: no context and `safe-mode` refusals in safe mode;
  * no context while signed out, without the cloud entitlement or a workspace;
@@ -188,6 +194,12 @@ export interface LabNanoCloudOptions {
   /** Revocation after discovery affects only creation, never the department library. */
   readonly sections?: 'member' | 'admin' | 'revoked';
   readonly assistants?: 'new' | 'department' | 'both' | 'revoked';
+  /**
+   * Cloud pipelines (`nanoCloudGraphsFake.ts`): the context declares `graphs` 1
+   * with this synthetic owner. `null`: not declared. Absent: `?cloudGraphs=` in
+   * a browser, otherwise not declared.
+   */
+  readonly graphs?: LabGraphsScenario | null;
 }
 
 /** The latest Lab cloud host, for E2E probes that import this module from the dev server. */
@@ -352,6 +364,8 @@ export function createLabNanoCloud(
       ...(cloudOptions.schedules ? [{ id: 'automation', version: 1 } as const] : []),
       ...(cloudOptions.schedules === 'graphs' || pages ? [{ id: 'automation', version: 2 } as const] : []),
       ...(pages ? [{ id: 'workcatalog', version: 1 } as const, { id: 'skills', version: 1 } as const] : []),
+      // Declared only while the synthetic owner admits this person (`revokeMembership` ends it).
+      ...(graphs?.declared() ? [LAB_GRAPHS_FAMILY] : []),
     ] };
   }
 
@@ -679,6 +693,12 @@ export function createLabNanoCloud(
     return { request, fence: admitFence(request).fence };
   }
 
+  // Cloud pipelines: the same gate, call log and location admission as every command of this host.
+  const graphsScenario = cloudOptions.graphs !== undefined ? cloudOptions.graphs
+    : typeof window === 'undefined' ? null : graphsScenarioFromSearch(window.location.search);
+  const graphs = graphsScenario === null ? undefined
+    : createLabCloudGraphs(graphsScenario, { clock, gate, admit: (request) => admitFence(request).fence });
+
   const C = NANO_CLOUD_COMMANDS_V1;
   const V2 = NANO_CLOUD_COMMANDS_V2;
   const card: NanoCloudCaseCardV1 = {
@@ -706,6 +726,7 @@ export function createLabNanoCloud(
   }] as const;
   const handlers: LabHandlers = {
     ...(caseScenario(cloudOptions.cases) ? caseLab(cloudOptions.cases, card, gate, admitFence, cloudOptions.bookmarks !== false) : {}),
+    ...(graphs?.handlers ?? {}),
     [NANO_CLOUD_OPEN_CATALOG_V1]: async (args) => {
       await gate(NANO_CLOUD_OPEN_CATALOG_V1);
       const { fence } = admit(args, 'catalogPage');

@@ -4,6 +4,7 @@
   import { useTranslation } from '../../features/locale/context';
   import Button from '../../lib/ui/Button.svelte';
   import { executionReason, executionStatus, type ExecutionProjection } from './cloudExecution';
+  import GraphRunUsage from './GraphRunUsage.svelte';
 
   interface Props {
     current: Readable<ExecutionProjection | null>;
@@ -23,6 +24,10 @@
   const readDisabled = $derived(!!reading || stopDisabled || !!confirm);
   let capabilities = $derived($current?.capabilities);
   let root = $derived($current?.rows[0]?.run);
+  let usage = $derived($current?.usage);
+  let section = $state<HTMLElement>();
+  // The embedding root carries the panel language; a host document may use another one.
+  const language = $derived(section?.closest('[lang]')?.getAttribute('lang') || 'en');
   let check = $derived($current?.checked);
   $effect.pre(() => {
     const key = $current ? [$current.draftId, root?.id].join(':') : '';
@@ -76,7 +81,7 @@
 {/snippet}
 
 {#if $current}
-  <section aria-label={$t('Cloud execution')} aria-busy={cancelling}>
+  <section bind:this={section} aria-label={$t('Cloud execution')} aria-busy={cancelling}>
     {#if $current.disconnected}
       <p role="status">{$t('Connection lost. Refresh the run after reconnecting.')}</p>
     {/if}
@@ -142,6 +147,7 @@
         {/if}
       </div>
       {#if root.pauseCode}<p>{@render reason(root.pauseCode)}</p>{/if}
+      {#if usage}<GraphRunUsage {usage} {language} />{/if}
       {#if $current.stop && confirm}
         <div class="confirm" role="group" aria-label={$t('Confirm stop')}>
           <p>{$t('Stop this run and its nested runs? Completed steps will remain in history.')}</p>

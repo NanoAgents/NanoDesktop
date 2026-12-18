@@ -76,6 +76,7 @@ pub use rich::cases as business_v2;
 pub mod catalog;
 mod cursor;
 mod families;
+mod graph_gate;
 mod readers;
 mod rich;
 mod sse;

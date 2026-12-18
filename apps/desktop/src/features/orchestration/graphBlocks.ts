@@ -108,3 +108,23 @@ export function writeBlockPositions(scope: string, graph: AgentGraph): void {
     // The definition itself is already persisted.
   }
 }
+
+/**
+ * Removes every stored block place of one scope, e.g. a retired account
+ * partition. A scope with a dot could be the prefix of another scope's keys,
+ * so such a scope (and an empty one) removes nothing.
+ */
+export function forgetBlockPositions(scope: string): void {
+  if (scope === '' || scope.includes('.')) return;
+  try {
+    const prefix = blockKey(scope, '');
+    const doomed: string[] = [];
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const key = localStorage.key(index);
+      if (key !== null && key.startsWith(prefix)) doomed.push(key);
+    }
+    for (const key of doomed) localStorage.removeItem(key);
+  } catch {
+    // Block places are rebuildable; an unavailable storage holds none of them.
+  }
+}
