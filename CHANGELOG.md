@@ -25,6 +25,10 @@ No changes yet.
 - Create assistant now says what sets it apart: its own role and access. Where it is offered, the start screen also explains that your conversations are not published.
 - Credits used on a case cost card keep every digit and decimal the server sent, with the same digit grouping as pipelines.
 
+### Remote access
+
+- In Nano Web, a chat that can move to another device (Nano, Codex, Claude Code or Antigravity) shows the same transfer state as on this computer. After a move, the message field is hidden. If this computer runs an older version, the chat says it is not known whether the task needs the computer.
+
 ## [0.3.34] - 2026-12-18
 
 ### Company cases

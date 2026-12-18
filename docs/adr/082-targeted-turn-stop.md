@@ -38,6 +38,27 @@ and terminal status establish stopped. For a managed turn the server's matching
 terminal event or completed record is authoritative. Closing a viewer has no
 stop semantics.
 
+## Transfer state for a paired viewer
+
+A chat that can move (Nano and the native harnesses with transfer) shows on the
+desktop whether this computer still owns it. A paired viewer gets the same fact
+through the additive `workspace_transfer_status_v1` capability
+([contract](../../contracts/work-transfer-status-v1.ts)), declared in the
+welcome next to the stop command; the v1 base list stays unchanged. It takes
+one session ID and answers `none`, `waiting-for-activation`, `moved` or
+`unknown` for that session only. It names no device, grant, work or generation,
+reads only this computer's ownership store and fences, resumes or moves
+nothing. The desktop's own `nano_execution_recovery_v1`, with the destination
+and its grant, stays local.
+
+A refusal, a lost reply, a reply for another session or any malformed answer
+leaves the status unknown and the chat as it was. On a host that does not
+declare the read, a chat that can move shows the paired computer with an
+unknown dependency instead of claiming the computer is required. Reading grants
+no right to send, stop or move: the composer and stop keep the execution
+owner's checks on the host. Scopes per pairing (read only, start, edit) are a
+separate decision.
+
 ## Checks
 
 The Rust host and bridge suites use synthetic adapters for simultaneous viewers,

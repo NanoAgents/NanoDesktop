@@ -18,7 +18,8 @@ use super::remote_core::{
     Moment, NanoRemoteStatusV1, RemoteError, UnavailableV1,
 };
 use super::remote_dispatch::{
-    Admitted, REMOTE_CHANNELS, REMOTE_COMMANDS, Refusal, SHELL_CONTRACTS, WORK_STOP_COMMAND, admit,
+    Admitted, REMOTE_CHANNELS, REMOTE_COMMANDS, Refusal, SHELL_CONTRACTS, TransferStateV1,
+    TransferStatusV1, WORK_STOP_COMMAND, WORK_TRANSFER_STATUS_COMMAND, admit, transfer_state,
 };
 use super::tests::test_dir;
 use crate::workspace_api::{
@@ -245,6 +246,99 @@ fn stop_turn_v1_is_explicit_and_the_session_only_stop_always_refuses() {
         admit("workspace_command_v15", &old),
         Ok(Admitted::StopRequiresTurn)
     ));
+}
+
+#[test]
+fn transfer_status_v1_reads_one_session_and_names_no_device() {
+    assert!(!REMOTE_COMMANDS.contains(&WORK_TRANSFER_STATUS_COMMAND));
+    let id = uuid::Uuid::new_v4();
+    let admitted = admit(
+        WORK_TRANSFER_STATUS_COMMAND,
+        &json!({ "request": { "sessionId": id } }),
+    )
+    .expect("one session");
+    assert_eq!(admitted.command(), WORK_TRANSFER_STATUS_COMMAND);
+    assert!(!format!("{admitted:?}").contains(&id.to_string()));
+    for refused in [
+        json!(null),
+        json!({ "sessionId": id }),
+        json!({ "request": {} }),
+        json!({ "request": { "sessionId": [id] } }),
+        json!({ "request": { "sessionId": id, "target": "hst_other" } }),
+        json!({ "request": { "sessionId": id, "grant": "hgr_other" } }),
+        json!({ "request": { "sessionId": id }, "workId": "work" }),
+    ] {
+        assert!(
+            matches!(
+                admit(WORK_TRANSFER_STATUS_COMMAND, &refused),
+                Err(Refusal::Invalid)
+            ),
+            "{refused}"
+        );
+    }
+    // The desktop's own journal read, with the destination and its grant,
+    // stays with the desktop.
+    assert!(matches!(
+        admit("nano_execution_recovery_v1", &json!({ "sessionId": id })),
+        Err(Refusal::NotAllowed)
+    ));
+    let answer = serde_json::to_value(TransferStatusV1 {
+        protocol: 1,
+        session_id: id.to_string(),
+        state: TransferStateV1::WaitingForActivation,
+    })
+    .expect("answer");
+    assert_eq!(
+        answer,
+        json!({ "protocol": 1, "sessionId": id, "state": "waiting-for-activation" })
+    );
+}
+
+#[test]
+fn transfer_status_v1_follows_this_hosts_ownership_store() {
+    use piui_remote_host::identity::IdentityKey;
+    use piui_remote_host::work_transfer::OwnershipStore;
+
+    let scratch = tempfile::tempdir().expect("scratch");
+    let source_path = scratch.path().join("source.sqlite3");
+    let target_path = scratch.path().join("target.sqlite3");
+    let source_key = IdentityKey::generate().expect("source key");
+    let target_key = IdentityKey::generate().expect("target key");
+    let mut source = OwnershipStore::open(&source_path, &source_key).expect("source");
+    let mut target = OwnershipStore::open(&target_path, &target_key).expect("target");
+    let work = source.create_work().expect("work");
+    let read = || -> Result<_, crate::workspace_api::WorkspaceError> {
+        Ok(
+            OwnershipStore::recover_generation_at(&source_path, source_key.spki(), &work, 0)
+                .expect("recovery"),
+        )
+    };
+    assert_eq!(transfer_state(Ok(None)), TransferStateV1::None);
+    let offer = source
+        .offer(&work, target_key.spki(), [7; 32])
+        .expect("offer");
+    assert_eq!(
+        transfer_state(read()),
+        TransferStateV1::WaitingForActivation
+    );
+    let ready = target
+        .prepare(&offer, source_key.spki(), [7; 32], &[])
+        .expect("ready");
+    source.release_after_stop(&offer, &ready).expect("released");
+    // Released but not confirmed: the destination may not run it yet.
+    assert_eq!(
+        transfer_state(read()),
+        TransferStateV1::WaitingForActivation
+    );
+    source
+        .acknowledge_activation(&offer, target_key.spki())
+        .expect("active");
+    assert_eq!(transfer_state(read()), TransferStateV1::Moved);
+    // A store that cannot be read never reads as "still on this computer".
+    assert_eq!(
+        transfer_state(Err(crate::workspace_api::WorkspaceError::not_supported())),
+        TransferStateV1::Unknown
+    );
 }
 
 #[test]
@@ -979,6 +1073,7 @@ fn allowing_once_welcomes_without_remembering() {
     assert_eq!(welcome["shell"], fixture["shellContracts"]);
     let mut expected = names(&fixture, "commands");
     expected.push(WORK_STOP_COMMAND.to_owned());
+    expected.push(WORK_TRANSFER_STATUS_COMMAND.to_owned());
     assert_eq!(welcome["commands"], json!(expected));
     assert_eq!(welcome["channels"], fixture["channels"]);
     assert_eq!(core.welcomed(), 1);

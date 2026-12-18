@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NanoExecutionRecoveryV1 } from '../../../../../contracts/nano-execution-ui-v1';
-import { nanoExecution } from '../../host-api/nanoExecutionClient';
+import { readTransferStatus } from '../../../../../contracts/work-transfer-status-v1';
+import { nanoExecution, viewerRecovery } from '../../host-api/nanoExecutionClient';
 import { nanoWorkRecovery } from './nanoWorkRecovery.svelte';
 import { sessionWorkStatus } from './sessionWorkStatus';
 import type { SessionSnapshot, WorkspaceSession } from '../../../../../contracts/workspace-v15';
@@ -38,6 +39,37 @@ describe('local Nano transfer recovery', () => {
     const closed = { ...session, status: 'closed' as const };
     expect(sessionWorkStatus(closed, { ...snapshot, session: closed }, false, null, false).state).toBe('idle');
     expect(workDependency(sessionWorkStatus(session, snapshot, false, waiting, false))).toContain('Keep the computer on');
+  });
+
+  it('shows a paired viewer only the public transfer state, as on the desktop, and unknown when the host cannot say', () => {
+    const id = '9ee7a116-2f42-44c8-a828-9a4ab12ed5d7';
+    expect(readTransferStatus({ protocol: 1, sessionId: id, state: 'moved' }, id)).toBe('moved');
+    expect(readTransferStatus({ protocol: 1, sessionId: id, state: 'none' }, id)).toBe('none');
+    for (const answer of [
+      null, [], 'moved', {},
+      { protocol: 2, sessionId: id, state: 'moved' },
+      { protocol: 1, sessionId: 'another chat', state: 'moved' },
+      { protocol: 1, sessionId: id, state: 'gone' },
+      { protocol: 1, sessionId: id, state: 'moved', target: 'hst_other' },
+    ]) expect(readTransferStatus(answer, id)).toBe('unknown');
+    expect(viewerRecovery('none')).toBeNull();
+    expect(viewerRecovery('moved')).toEqual({ state: 'moved', target: null, grant: null });
+    expect(viewerRecovery('waiting-for-activation')).toEqual({ state: 'waiting-for-activation', target: null, grant: null });
+    expect(() => viewerRecovery('unknown')).toThrow();
+
+    const session: WorkspaceSession = { id, harness: 'codex', workspaceId: 'w', status: 'running', title: 'test', updatedAt: 'today' };
+    const snapshot = { session, approvals: [] } as unknown as SessionSnapshot;
+    // A paired host that cannot report a transfer: the chat stays readable, the computer's role is unknown.
+    const older = sessionWorkStatus(session, snapshot, false, null, true, 'Desk', true);
+    expect(older).toEqual({ host: 'paired', state: 'running', dependency: 'unknown', deviceName: 'Desk' });
+    expect(workDependency(older)).toBe('It is not known whether this task needs the computer.');
+    expect(sessionWorkStatus(session, snapshot, false, null, true, 'Desk').dependency).toBe('required');
+    // The desktop always reads its own journal.
+    expect(sessionWorkStatus(session, snapshot, false, null, false, undefined, true)).toEqual(examples.examples[0]);
+    // A confirmed or pending move reads as on the desktop.
+    expect(sessionWorkStatus(session, snapshot, false, viewerRecovery('moved'), true, 'Desk')).toEqual(unknownWorkStatus);
+    expect(workDependency(sessionWorkStatus(session, snapshot, false, viewerRecovery('waiting-for-activation'), true, 'Desk')))
+      .toContain('Keep the computer on');
   });
 
   it('shares the selected chat and dialog journal read', async () => {

@@ -8,8 +8,15 @@ import {
   type NanoExecutionRecoveryV1,
   type NanoMoveWorkRequestV1,
 } from '../../../../../contracts/nano-execution-ui-v1';
+import {
+  WORK_TRANSFER_STATUS_COMMAND,
+  type WorkTransferStateV1,
+  type WorkTransferStatusRequestV1,
+  type WorkTransferStatusV1,
+} from '../../../../../contracts/work-transfer-status-v1';
 import type { LabEventBus } from './labBus';
 import type { LabClock } from './labClock';
+import { workspaceFailure } from './labErrors';
 import type { LabHandlers } from './labHandlers';
 import { arrayOf, boolean, decodeArgument, object, option, string, tagged } from './labSchema';
 import { labUuid } from './labRandom';
@@ -81,6 +88,15 @@ export function createLabNanoExecution(state: LabState, account: LabNanoAccount,
       requireAvailable();
       const sessionId = decodeArgument<string>(args, 'sessionId', string);
       return recovery.get(sessionId) ?? null;
+    },
+    // A paired viewer's read: the public state of one session, never the destination or its grant.
+    [WORK_TRANSFER_STATUS_COMMAND]: (args) => {
+      if (state.safeMode) throw workspaceFailure('SAFE_MODE');
+      const request = decodeArgument<WorkTransferStatusRequestV1>(args, 'request', object({ sessionId: string }));
+      const transfer: WorkTransferStateV1 = !state.sessions.has(request.sessionId) ? 'unknown'
+        : recovery.get(request.sessionId)?.state ?? 'none';
+      const answer: WorkTransferStatusV1 = { protocol: 1, sessionId: request.sessionId, state: transfer };
+      return answer;
     },
     nano_execution_pair_v1: async (args) => {
       requireSignedIn();

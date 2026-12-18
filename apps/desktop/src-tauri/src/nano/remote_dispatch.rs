@@ -16,6 +16,7 @@
 
 use std::sync::Arc;
 
+use piui_remote_host::work_transfer::OutgoingRecovery;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -35,6 +36,10 @@ use piui_nano::remote::frames::ShellContracts;
 
 /// Additive capability. Keep the frozen v1 base and its fixtures unchanged.
 pub(crate) const WORK_STOP_COMMAND: &str = "workspace_stop_turn_v1";
+
+/// Additive read-only capability (`contracts/work-transfer-status-v1.ts`):
+/// the public transfer state of one session. Keep the frozen v1 base unchanged.
+pub(crate) const WORK_TRANSFER_STATUS_COMMAND: &str = "workspace_transfer_status_v1";
 
 /// `NANO_REMOTE_COMMANDS`: the host commands a welcomed viewer may call.
 pub(crate) const REMOTE_COMMANDS: [&str; 34] = [
@@ -126,6 +131,8 @@ pub(crate) enum Admitted {
     // Old callers still receive a useful, typed refusal. They cannot
     // accidentally dispatch an unscoped interrupt through the desktop API.
     StopRequiresTurn,
+    /// The public transfer state of one session; never a device or a grant.
+    TransferStatus(TransferStatusRequestV1),
     WorkspaceHistory(WorkspaceHistoryRequestV1),
     WorkspaceSettings(RuntimeSettingsCommand),
     SessionMode(SessionModeRequestV1),
@@ -166,6 +173,7 @@ impl Admitted {
             Self::Bootstrap => "bootstrap_v10",
             Self::WorkspaceCommand(_) | Self::StopRequiresTurn => "workspace_command_v15",
             Self::StopTurn(_) => WORK_STOP_COMMAND,
+            Self::TransferStatus(_) => WORK_TRANSFER_STATUS_COMMAND,
             Self::WorkspaceHistory(_) => "workspace_history_v1",
             Self::WorkspaceSettings(_) => "workspace_settings_v16",
             Self::SessionMode(_) => "workspace_session_mode_v1",
@@ -244,6 +252,77 @@ struct QueryArgument {
     query: String,
 }
 
+/// `WorkTransferStatusRequestV1`: one session, nothing else.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct TransferStatusRequestV1 {
+    session_id: String,
+}
+
+/// `WorkTransferStateV1`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum TransferStateV1 {
+    /// This computer still owns the session's work.
+    None,
+    /// Handed over; the destination has not confirmed it yet.
+    WaitingForActivation,
+    /// The destination confirmed it.
+    Moved,
+    /// The ownership store could not be read.
+    Unknown,
+}
+
+/// `WorkTransferStatusV1`, the whole answer. It names no device, grant, work
+/// or generation.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct TransferStatusV1 {
+    pub(crate) protocol: u8,
+    pub(crate) session_id: String,
+    pub(crate) state: TransferStateV1,
+}
+
+/// What this host's ownership store says about one session, as far as a
+/// viewer may know it. A read that fails is unknown, never "still here".
+pub(crate) fn transfer_state(
+    read: Result<Option<OutgoingRecovery>, workspace_api::WorkspaceError>,
+) -> TransferStateV1 {
+    match read {
+        Ok(None) => TransferStateV1::None,
+        Ok(Some(recovery)) if recovery.activated => TransferStateV1::Moved,
+        Ok(Some(_)) => TransferStateV1::WaitingForActivation,
+        Err(_) => TransferStateV1::Unknown,
+    }
+}
+
+/// Reads only this computer's ownership store for one session, as the
+/// desktop's `nano_execution_recovery_v1` does, without its broker
+/// reconciliation and without the destination: a viewer's read fences,
+/// resumes and moves nothing. Sending and stopping keep their own owner check.
+async fn transfer_status(
+    host: &HostState,
+    request: TransferStatusRequestV1,
+) -> Result<TransferStatusV1, workspace_api::WorkspaceError> {
+    if host.safe_mode {
+        return Err(workspace_api::WorkspaceError::safe_mode());
+    }
+    let workspace = host.workspace.clone();
+    let session = request.session_id.clone();
+    let read =
+        tokio::task::spawn_blocking(move || workspace.local_transfer_recovery(&session)).await;
+    let state = match read {
+        Ok(Err(error)) if error.code == "INVALID_ARGUMENT" => return Err(error),
+        Ok(read) => transfer_state(read),
+        Err(_) => TransferStateV1::Unknown,
+    };
+    Ok(TransferStatusV1 {
+        protocol: 1,
+        session_id: request.session_id,
+        state,
+    })
+}
+
 pub(super) fn read<T: DeserializeOwned>(arguments: &Value) -> Result<T, Refusal> {
     T::deserialize(arguments).map_err(|_| Refusal::Invalid)
 }
@@ -251,7 +330,10 @@ pub(super) fn read<T: DeserializeOwned>(arguments: &Value) -> Result<T, Refusal>
 /// Decides whether `command` with `arguments` (the object `hostInvoke` passes;
 /// `null` counts as no arguments) may run for a remote viewer.
 pub(crate) fn admit(command: &str, arguments: &Value) -> Result<Admitted, Refusal> {
-    if !REMOTE_COMMANDS.contains(&command) && command != WORK_STOP_COMMAND {
+    if !REMOTE_COMMANDS.contains(&command)
+        && command != WORK_STOP_COMMAND
+        && command != WORK_TRANSFER_STATUS_COMMAND
+    {
         return Err(Refusal::NotAllowed);
     }
     let none = Value::Object(serde_json::Map::new());
@@ -270,6 +352,8 @@ pub(crate) fn admit(command: &str, arguments: &Value) -> Result<Admitted, Refusa
         }
         WORK_STOP_COMMAND => read::<RequestArgument<StopTurnRequestV1>>(arguments)
             .map(|found| Admitted::StopTurn(found.request)),
+        WORK_TRANSFER_STATUS_COMMAND => read::<RequestArgument<TransferStatusRequestV1>>(arguments)
+            .map(|found| Admitted::TransferStatus(found.request)),
         "workspace_history_v1" => read::<RequestArgument<WorkspaceHistoryRequestV1>>(arguments)
             .map(|found| Admitted::WorkspaceHistory(found.request)),
         "workspace_settings_v16" => read::<CommandArgument<RuntimeSettingsCommand>>(arguments)
@@ -401,6 +485,10 @@ pub(crate) async fn run(app: &AppHandle, admitted: Admitted) -> Result<Value, Va
             message: "Update the remote viewer to stop a specific turn. No stop was sent.",
             ..workspace_api::WorkspaceError::not_supported()
         })),
+        Admitted::TransferStatus(request) => {
+            let state = state!();
+            to_json(transfer_status(state.inner(), request).await)
+        }
         Admitted::WorkspaceHistory(request) => {
             let state = state!();
             to_json(workspace_api::workspace_history_v1(state, request).await)
