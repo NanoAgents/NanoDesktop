@@ -1237,6 +1237,8 @@ pub fn run() -> Result<(), tauri::Error> {
             nano::cloud_commands::cases::v2::nano_cloud_case_view_v2,
             nano::cloud_commands::cases::v2::nano_cloud_case_changes_v2,
             nano::cloud_commands::cases::v2::nano_cloud_case_sources_v2,
+            nano::cloud_commands::cases::v2::nano_cloud_case_bookmark_v2,
+            nano::cloud_commands::cases::v2::nano_cloud_case_mark_v2,
             nano::cloud_commands::cases::v2::nano_cloud_case_receipt_v2,
             nano::cloud_commands::cases::v2::nano_cloud_case_post_v2,
             nano::cloud_commands::cases::v2::nano_cloud_case_pick_v2,

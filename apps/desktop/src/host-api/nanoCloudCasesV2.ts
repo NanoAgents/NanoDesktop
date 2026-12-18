@@ -1,7 +1,7 @@
 /** Closed, owner-fenced IPC for the company's case journal, not for the remote shell. */
 import {
   CASE_ISSUES, NANO_CLOUD_CASES_COMMANDS_V2 as commands,
-  type CaseIssue, type CasePost, type CaseRequests, type CaseReceipt, type CaseTable, type CaseView,
+  type CaseBookmark, type CaseIssue, type CasePost, type CaseRequests, type CaseReceipt, type CaseTable, type CaseView,
 } from '../../../../contracts/nano-cloud-cases-v2';
 import type { NanoCloudCaseFileV1 } from '../../../../contracts/nano-cloud-cases-v1';
 import type { RequestFenceV1 } from '../../../../contracts/work-location-v1';
@@ -33,6 +33,18 @@ export function validReceipt(command: Pick<CasePost, 'action' | 'requestId'> & {
     && (command.action === 'create' || (command.id === result.caseId && command.version !== undefined && command.version + 1 === result.version))
     && (command.action !== 'approve' || (result.state === 'approved' && !!result.receiptId))
     && (command.action !== 'reject' || (result.state === 'returned' && !!result.receiptId));
+}
+
+/**
+ * A mark is shown only for exactly the card on screen and a row of its full
+ * report. Anything else is an unverifiable answer, never a guessed position.
+ */
+export function validBookmark(detail: CaseView, result: CaseBookmark | undefined, saved: number | undefined = undefined): result is CaseBookmark {
+  const { id, version, revision } = detail.card;
+  const rows = detail.rows?.length ?? 0;
+  return !!result && result.caseId === id && result.version === version && result.revision === revision
+    && (result.position === null || (result.position >= 1 && result.position <= rows))
+    && (saved === undefined || result.position === saved);
 }
 
 export function cloudCaseActions(current: () => RequestFenceV1 | undefined, invoke: HostInvoke = hostInvoke) {
@@ -91,6 +103,20 @@ export function cloudCaseActions(current: () => RequestFenceV1 | undefined, invo
         || result.invoice.position !== position || result.invoice.fact.reference !== row.reference
         || result.invoice.fact.service !== row.service || result.invoice.fact.from !== row.date) invalid();
       return result;
+    },
+    /** The current employee's mark of this exact card, read for display or before a jump. */
+    async bookmark(detail: CaseView) {
+      const { id, version, revision } = detail.card;
+      if (!detail.rows?.length) throw new CaseFailure('invalid');
+      const result = read.bookmark(await call('bookmark', { id, version, revision }));
+      return validBookmark(detail, result) ? result : invalid();
+    },
+    /** One explicit save of a full-report position under the stamp of the last read on this device. */
+    async mark(detail: CaseView, position: number, stamp: string) {
+      const { id, version, revision } = detail.card;
+      if (!Number.isInteger(position) || !detail.rows?.[position - 1] || !caseProjection.guid(stamp)) throw new CaseFailure('invalid');
+      const result = read.bookmark(await call('mark', { id, version, revision, position, stamp }));
+      return validBookmark(detail, result, position) ? result : invalid();
     },
     async post(command: CasePost) {
       const uploading = call('post', { command });

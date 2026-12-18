@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 use super::{NanoHost, decode};
 use piui_nano::cloud::business_v2::{
-    CaseAnswer, CaseChanges, CaseDesk, CaseError, CaseIssue, CaseReceipt, CaseSources, CaseView,
-    ChangesRequest, PickRequest, Picked, PostRequest, ReceiptRequest, ReleaseRequest, SaveRequest,
-    SourcesRequest,
+    BookmarkRequest, CaseAnswer, CaseBookmark, CaseChanges, CaseDesk, CaseError, CaseIssue,
+    CaseReceipt, CaseSources, CaseView, ChangesRequest, MarkRequest, PickRequest, Picked,
+    PostRequest, ReceiptRequest, ReleaseRequest, SaveRequest, SourcesRequest,
 };
 use piui_nano::cloud::{NanoCloudFencedRequestV1, business::NanoCloudCaseRequestV1};
 use serde_json::Value;
@@ -48,6 +48,26 @@ pub async fn nano_cloud_case_sources_v2(
 ) -> Answer<CaseSources> {
     let request: SourcesRequest = decode(request)?;
     host.cloud_host()?.cloud.case_sources(request).await
+}
+
+/// Read the personal report mark of the card on screen (`businessbookmark` 1).
+#[tauri::command]
+pub async fn nano_cloud_case_bookmark_v2(
+    host: State<'_, Arc<NanoHost>>,
+    request: Option<Value>,
+) -> Answer<CaseBookmark> {
+    let request: BookmarkRequest = decode(request)?;
+    host.cloud_host()?.cloud.case_bookmark(request).await
+}
+
+/// Save the mark after an explicit click. Never called by a timer or scroll.
+#[tauri::command]
+pub async fn nano_cloud_case_mark_v2(
+    host: State<'_, Arc<NanoHost>>,
+    request: Option<Value>,
+) -> Answer<CaseBookmark> {
+    let request: MarkRequest = decode(request)?;
+    host.cloud_host()?.cloud.mark_case(request).await
 }
 
 #[tauri::command]
@@ -140,5 +160,30 @@ mod tests {
             .remove("workspaceId");
         post["command"]["action"] = json!("transfer");
         assert!(decode::<PostRequest>(Some(post)).is_err());
+    }
+
+    #[test]
+    fn mark_ipc_is_a_closed_shape_without_owner_or_url() {
+        let fence = json!({"location":"cloud","accountGeneration":1});
+        let read = json!({"fence":fence,"id":"synthetic","version":2,"revision":1});
+        assert!(decode::<BookmarkRequest>(Some(read.clone())).is_ok());
+        let mut stray = read.clone();
+        stray["position"] = json!(3);
+        assert!(decode::<BookmarkRequest>(Some(stray)).is_err());
+        let mut save = read;
+        save["position"] = json!(3);
+        save["stamp"] = json!("synthetic");
+        assert!(decode::<MarkRequest>(Some(save.clone())).is_ok());
+        for (key, value) in [
+            ("ownerId", json!(83)),
+            ("url", json!("https://example.invalid")),
+            ("channel", json!("web/1")),
+        ] {
+            let mut extra = save.clone();
+            extra[key] = value;
+            assert!(decode::<MarkRequest>(Some(extra)).is_err());
+        }
+        save["position"] = json!(-1);
+        assert!(decode::<MarkRequest>(Some(save)).is_err());
     }
 }

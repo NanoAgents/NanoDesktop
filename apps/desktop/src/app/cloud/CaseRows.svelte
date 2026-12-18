@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
   import type { CaseSources, CaseView } from '../../../../../contracts/nano-cloud-cases-v2';
@@ -7,6 +7,7 @@
   import { Button, IconButton, Input } from '../../lib/ui';
   import CaseFact from '../../shared/work/CaseFact.svelte';
   import { caseMoney } from '../../shared/work/caseFact';
+  import { CaseBookmarkState, bookmarkNoteText } from './caseBookmark.svelte';
   import type { CaseFeed } from './caseFeed.svelte';
 
   let { feed, view }: { feed: CaseFeed; view: CaseView } = $props();
@@ -15,14 +16,38 @@
   let index = $state(0);
   let loading = $state(false);
   let sources = $state.raw<CaseSources>();
+  // Set only by "Go to line": the stepper starts there, totals still cover the whole selection.
+  let from = $state<number | undefined>();
   let sequence = 0;
   const rows = $derived.by(() => {
     const query = search.trim().toLocaleLowerCase();
+    // `position` is the original index in the full report, taken before any filter.
     return (view.rows ?? []).map((row, i) => ({ row, position: i + 1 })).filter(({ row }) =>
       (filter === 'all' || (filter === 'differences' ? ['under', 'over'] : ['unknown', 'ambiguous']).includes(row.status))
       && (!query || row.reference.toLocaleLowerCase().includes(query) || row.service.toLocaleLowerCase().includes(query)));
   });
   const selected = $derived(rows[index]);
+
+  // Personal mark of the current owner. The host and server decide; this only presents.
+  const mark = new CaseBookmarkState({
+    get client() { return feed.client; },
+    problem: (error, before) => feed.problem(error, before),
+    reload: (before) => feed.recheck(before),
+  });
+  $effect(() => {
+    const current = view;
+    const available = feed.bookmarks;
+    untrack(() => {
+      const reading = mark.sync(current, available);
+      if (!reading) return;
+      // A background read (new comment) drops "Go to line" at once and may close the mark later.
+      void keepFocus(Promise.resolve());
+      void keepFocus(reading);
+    });
+  });
+  const saved = $derived(typeof mark.position === 'number' ? mark.position : undefined);
+  const savedAt = $derived(saved === undefined ? -1 : rows.findIndex((entry) => entry.position === saved));
+  const note = $derived(mark.note && bookmarkNoteText(mark.note));
 
   function charge(value: string | null): string {
     return value === null ? '—' : caseMoney(value, view.summary?.currency ?? '', $language);
@@ -39,16 +64,17 @@
     }
   }
 
-  function move(next: number) {
+  function move(next: number, origin: number | undefined = undefined) {
     ++sequence;
     index = next;
+    from = origin;
     sources = undefined;
     loading = false;
   }
 
   async function toggle() {
     if (!feed.client || feed.writing || !selected || loading) return;
-    if (sources) { move(index); return; }
+    if (sources) { move(index, from); return; }
     const current = ++sequence;
     const before = view;
     loading = true;
@@ -60,10 +86,46 @@
     } finally { if (current === sequence) loading = false; }
   }
 
-  onDestroy(() => { ++sequence; });
+  let root = $state<HTMLElement>();
+  let refreshButton = $state<HTMLButtonElement | null>(null);
+
+  /**
+   * A failed or closed mark removes the pressed control (the row button,
+   * "Go to line", or the whole group) and the browser drops focus to the page.
+   * Keep it in this pane: "Refresh mark" while the mark is shown, otherwise the
+   * line list. A background read of a verified mark keeps the row button
+   * (inactive) and its focus; only if that read fails does the button go and
+   * focus move. Focus the person moved elsewhere meanwhile is left alone.
+   */
+  async function keepFocus(action: Promise<unknown>) {
+    const inside = !!root && root.contains(document.activeElement);
+    await action;
+    await tick();
+    const active = document.activeElement;
+    if (!inside || !root || (active !== null && active !== document.body)) return;
+    (refreshButton?.isConnected ? refreshButton : root).focus();
+  }
+
+  /** Explicit save of the shown row's full-report position. Never with an old or missing stamp. */
+  function keep(position: number) {
+    if (!mark.ready || mark.busy || feed.writing || position === saved) return;
+    void keepFocus(mark.save(position));
+  }
+
+  /** Read first, then move without touching the filter or the search. */
+  async function resume() {
+    if (mark.busy) return;
+    const before = view;
+    const position = await mark.resume();
+    if (position === undefined || before !== view) return;
+    const at = rows.findIndex((entry) => entry.position === position);
+    if (at >= 0) move(at, at === 0 ? undefined : position);
+  }
+
+  onDestroy(() => { ++sequence; mark.dispose(); });
 </script>
 
-<section aria-label={$t('Report lines')}>
+<section aria-label={$t('Report lines')} tabindex="-1" bind:this={root}>
   <div class="tools">
     <select aria-label={$t('Report lines')} bind:value={filter} onchange={() => move(0)}>
       <option value="all">{$t('All lines')}</option>
@@ -78,8 +140,31 @@
       <IconButton label={$t('Next line')} disabled={index + 1 >= rows.length} onclick={() => move(index + 1)}><ArrowRight size={14} /></IconButton>
     </div>
   </div>
+  {#if mark.shown}
+    <div class="mark" role="group" aria-label={$t('Continue from a line')}>
+      {#if saved !== undefined}
+        {#if savedAt < 0}
+          <p>{$t('Line {0} is hidden by the filter or search. Choose All lines or clear the search.', [saved])}</p>
+        {:else}
+          <Button size="sm" aria-disabled={mark.busy ? 'true' : 'false'} onclick={() => void keepFocus(resume())}>
+            {$t('Go to line {0}', [saved])}
+          </Button>
+        {/if}
+      {/if}
+      <Button size="sm" variant="ghost" aria-disabled={mark.busy ? 'true' : 'false'} bind:ref={refreshButton}
+        onclick={() => { if (!mark.busy) void keepFocus(mark.refresh()); }}>{$t('Refresh mark')}</Button>
+      <p role="status">{note ? $t(note[0], note[1]) : ''}</p>
+    </div>
+  {/if}
+  {#if from !== undefined}
+    <div class="mark">
+      <p role="status">{$t('Showing from line {0}. Totals include the whole selection.', [from])}</p>
+      <Button size="sm" variant="ghost" onclick={() => move(0)}>{$t('From the start')}</Button>
+    </div>
+  {/if}
   {#if selected}
     {@const item = selected.row}
+    {@const line = selected.position}
     <h3>{item.reference} · {item.service} · {$t(status(item.status))}</h3>
     <p>{item.date} · {$t('Quantity')} {item.quantity}</p>
     <dl>
@@ -91,9 +176,19 @@
     {#if item.edition && item.clause}
       <CaseFact fact={{ kind: 'source', edition: item.edition, clause: item.clause }} language={$language} />
     {/if}
-    <Button size="sm" {loading} disabled={feed.writing} aria-expanded={!!sources} onclick={toggle}>
-      {$t(sources ? 'Hide source records' : 'Open invoice and tariffs')}
-    </Button>
+    <div class="actions">
+      <Button size="sm" {loading} disabled={feed.writing} aria-expanded={!!sources} onclick={toggle}>
+        {$t(sources ? 'Hide source records' : 'Open invoice and tariffs')}
+      </Button>
+      {#if mark.ready || mark.held}
+        <!-- Only with a verified stamp. During a background read of a verified mark it stays,
+             inactive, so focus is not lost; after any failure it is gone until a read succeeds. -->
+        <Button size="sm" aria-disabled={!mark.ready || mark.busy || feed.writing || line === saved ? 'true' : 'false'}
+          onclick={() => keep(line)}>
+          {$t(line === saved ? 'Marked · {0}' : 'Continue from this line · {0}', [item.reference])}
+        </Button>
+      {/if}
+    </div>
     {#if sources}
       {@const invoice = sources.invoice}
       <div class="records" role="region" aria-label={$t('Source records')}>
@@ -117,8 +212,10 @@
 
 <style>
   section { margin-block: var(--piui-space-3); padding-block: var(--piui-space-3); border-block: 1px solid var(--piui-border); }
-  .tools, .steps { display: flex; align-items: center; gap: var(--piui-space-2); flex-wrap: wrap; }
+  .tools, .steps, .mark, .actions { display: flex; align-items: center; gap: var(--piui-space-2); flex-wrap: wrap; }
   .tools { justify-content: space-between; }
+  .mark { margin-top: var(--piui-space-2); }
+  .mark p { margin: 0; }
   select, option { background: var(--piui-surface-1); color: var(--piui-text); }
   select { padding: var(--piui-space-1); border-radius: var(--piui-radius-sm); border: 1px solid var(--piui-border); }
   select:focus-visible { outline: 2px solid var(--piui-focus); }

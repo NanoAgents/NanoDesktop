@@ -19,7 +19,7 @@ use super::super::{
     business::{NanoCloudCaseRequestV1, is_guid},
     wire::{self, Operation, Refusal},
 };
-use super::{NanoCloud, RichAdmitted, RichReply, json_get};
+use super::{NanoCloud, RichAdmitted, RichReply, json_get, json_post};
 use crate::net::read_capped;
 
 // Shared service limit, HermesChatAttachmentPolicy.MaxInlineBytes.
@@ -45,6 +45,32 @@ fn supported(ok: bool) -> Result<()> {
 
 fn valid_digest(value: &str) -> bool {
     value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// A mark answer belongs to exactly the card on screen and carries a
+/// non-empty stamp. The WebView also checks the position against the rows.
+pub(crate) fn valid_bookmark(
+    bookmark: &CaseBookmark,
+    id: &str,
+    version: u32,
+    revision: u32,
+    saved: Option<u32>,
+) -> bool {
+    bookmark.case_id == id
+        && bookmark.version == version
+        && bookmark.revision == revision
+        && is_guid(&bookmark.stamp)
+        && bookmark.position.is_none_or(|position| position > 0)
+        && saved.is_none_or(|position| bookmark.position == Some(position))
+}
+
+/// The save body: exactly the four members the server accepts.
+#[derive(serde::Serialize)]
+struct MarkWire<'a> {
+    version: u32,
+    revision: u32,
+    position: u32,
+    stamp: &'a str,
 }
 
 fn valid_receipt(receipt: &CaseReceipt, request_id: &str) -> bool {
@@ -282,6 +308,87 @@ impl NanoCloud {
                     .all(|item| item.position > 0 && positions.insert(item.position)),
         )?;
         self.case_answer(scope, result)
+    }
+
+    /// Both mark commands need the declared pair before any request. The
+    /// document scope, custody and cancellation stay those of business/2.
+    fn bookmark_scope(&self, fence: &NanoCloudHostFenceV1) -> Result<RichAdmitted> {
+        let _declared = self.admit_family(fence, "businessbookmark", 1)?;
+        self.case_scope(fence)
+    }
+
+    /// Read the current employee's mark of the card on screen. A 409 means
+    /// the card is stale; a 403/404 means the mark is not this person's to see.
+    ///
+    /// # Errors
+    /// Missing family, ended owner, server refusal or a mismatched answer.
+    pub async fn case_bookmark(
+        &self,
+        request: BookmarkRequest,
+    ) -> Result<CaseAnswer<CaseBookmark>> {
+        let scope = self.bookmark_scope(&request.fence)?;
+        valid_id(&request.id)?;
+        if request.version == 0 || request.revision == 0 {
+            return Err(Code::Invalid.into());
+        }
+        let url = self.case_url(
+            &scope,
+            &[
+                "business",
+                "cases",
+                &request.id,
+                "bookmark",
+                &request.version.to_string(),
+                &request.revision.to_string(),
+            ],
+        );
+        let bookmark: CaseBookmark = self.read_case_json(&scope, url).await?;
+        supported(valid_bookmark(
+            &bookmark,
+            &request.id,
+            request.version,
+            request.revision,
+            None,
+        ))?;
+        self.case_answer(scope, bookmark)
+    }
+
+    /// One explicit save under the stamp of this device's last read. The
+    /// same stamp and position may be sent again: the server returns the
+    /// same mark. Nothing here retries, schedules or replays a save.
+    ///
+    /// # Errors
+    /// As for the read, plus a changed mark (`case-changed`) or a row that
+    /// is not in the report (`invalid-case`).
+    pub async fn mark_case(&self, request: MarkRequest) -> Result<CaseAnswer<CaseBookmark>> {
+        let scope = self.bookmark_scope(&request.fence)?;
+        valid_id(&request.id)?;
+        valid_id(&request.stamp)?;
+        if request.version == 0 || request.revision == 0 || request.position == 0 {
+            return Err(Code::Invalid.into());
+        }
+        let url = self.case_url(&scope, &["business", "cases", &request.id, "bookmark"]);
+        let bytes = serde_json::to_vec(&MarkWire {
+            version: request.version,
+            revision: request.revision,
+            position: request.position,
+            stamp: &request.stamp,
+        })
+        .map_err(|_| Code::Invalid)?;
+        let bytes = bytes.into();
+        let reply = self
+            .rich_request(&scope, |http, token| json_post(http, &url, token, &bytes))
+            .await?;
+        let response = self.case_response(&scope, reply)?;
+        let saved: CaseBookmark = self.case_body(&scope, response).await?;
+        supported(valid_bookmark(
+            &saved,
+            &request.id,
+            request.version,
+            request.revision,
+            Some(request.position),
+        ))?;
+        self.case_answer(scope, saved)
     }
 
     /// Recovery reads only the receipt. A 404 cannot establish non-execution.

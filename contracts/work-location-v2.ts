@@ -19,6 +19,10 @@
  * family is registered only when every operation in its version is wired.
  * Local execution and connected-device discovery have their own host policy;
  * they are never inferred from these cloud declarations.
+ *
+ * `businessbookmark` 1 is the personal "continue from this line" mark of a
+ * business/2 report (`nano-cloud-cases-v2.ts`). The host offers it only
+ * together with business 2.
  */
 import type {
   CloudWorkLocationV1,
@@ -36,6 +40,7 @@ export const NANO_CLOUD_CONTEXT_PROTOCOL_V2 = 2 as const;
 export const CLOUD_FAMILY_VERSIONS_V2 = {
   conversations: [1, 2],
   business: [1, 2],
+  businessbookmark: [1],
   graphs: [1],
   personas: [1],
   assistantcreate: [1],

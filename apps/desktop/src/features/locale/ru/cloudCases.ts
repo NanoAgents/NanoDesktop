@@ -108,4 +108,18 @@ export const cloudCasesRu: Readonly<Record<string, string>> = {
   'Tariff line {0}': 'Строка тарифа {0}',
   'Open-ended': 'Бессрочно',
   'No matching lines': 'Подходящих строк нет',
+  // "Continue from this line": the same wording as the web report view.
+  'Continue from a line': 'Продолжить со строки',
+  'Continue from this line · {0}': 'Продолжить с этой строки · {0}',
+  'Marked · {0}': 'Отмечено · {0}',
+  'Go to line {0}': 'Перейти к строке №{0}',
+  'Refresh mark': 'Обновить отметку',
+  'Line {0} is hidden by the filter or search. Choose All lines or clear the search.': 'Строка №{0} скрыта фильтром или поиском. Выберите «Все строки» или очистите поиск.',
+  'Showing from line {0}. Totals include the whole selection.': 'Показ со строки №{0}. Итоги учитывают всю выборку.',
+  'From the start': 'С начала',
+  'Line {0} is marked on all your devices.': 'Строка №{0} отмечена на всех ваших устройствах.',
+  'The mark changed. Check the saved line.': 'Отметка изменилась. Проверьте сохранённую строку.',
+  'Mark a line here to continue on another device.': 'Здесь можно отметить строку для продолжения на другом устройстве.',
+  'Could not verify the mark. Refresh it before trying again.': 'Не удалось проверить отметку. Обновите её перед повтором.',
+  'Could not confirm the report version. The case is being read again.': 'Не удалось подтвердить версию отчёта. Дело перечитывается.',
 };

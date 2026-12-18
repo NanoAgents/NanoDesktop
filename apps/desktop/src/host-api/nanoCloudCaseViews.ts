@@ -1,4 +1,4 @@
-import type { CaseChanges, CaseDesk, CaseEntry, CaseReceipt, CaseRow, CaseSource, CaseSources, CaseView, CaseCsv } from '../../../../contracts/nano-cloud-cases-v2';
+import type { CaseBookmark, CaseChanges, CaseDesk, CaseEntry, CaseReceipt, CaseRow, CaseSource, CaseSources, CaseView, CaseCsv } from '../../../../contracts/nano-cloud-cases-v2';
 import { CASE_ACTIONS, type CaseAction } from '../../../../contracts/nano-cloud-cases-v2';
 import { cloudFields, cloudItems } from './nanoCloudWire';
 import { caseProjection } from './nanoCloudCases';
@@ -98,6 +98,15 @@ export function sources(value: unknown): CaseSources | undefined {
   if (!guid(caseId) || !positive(version) || !positive(revision) || !invoice || !tariffs
     || new Set(tariffs.map((t) => t.position)).size !== tariffs.length) return;
   return { caseId, version, revision, invoice, tariffs };
+}
+
+/** Shape only; the client binds it to the card and rows on screen. */
+export function bookmark(value: unknown): CaseBookmark | undefined {
+  const f = cloudFields(value, ['caseId', 'version', 'revision', 'position', 'stamp']);
+  if (!f) return;
+  const { caseId, version, revision, position, stamp } = f;
+  if (!guid(caseId) || !positive(version) || !positive(revision) || !optional(position, positive) || !guid(stamp)) return;
+  return { caseId, version, revision, position, stamp };
 }
 
 export function receipt(value: unknown): CaseReceipt | undefined {
