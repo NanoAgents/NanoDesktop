@@ -8,6 +8,13 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 No changes yet.
 
+## [0.3.33] - 2026-12-18
+
+### Codex usage limit
+
+- If your company turns it on, you can separately allow manual sharing of how much of your main Codex usage limit is used. This is optional.
+- Press Read from Codex to see the percent and, when Codex reports it, when the limit renews. A value is sent only when you press Share this value. Nothing is sent automatically.
+
 ## [0.3.32] - 2026-12-18
 
 ### Review drafts
@@ -611,7 +618,8 @@ PiUI is now a desktop workbench for native agent harnesses and multi-agent pipel
 - Added cache-first session discovery, bounded transcript rendering, explicit project trust, personal chats, and typed local Pi RPC streaming.
 - Added safe rebuildable indexing, versioned host contracts, extension manifest validation, fake runtime scenarios, and platform/security foundations.
 
-[Unreleased]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.32...HEAD
+[Unreleased]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.33...HEAD
+[0.3.33]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.32...v0.3.33
 [0.3.32]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.31...v0.3.32
 [0.3.31]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.30...v0.3.31
 [0.3.30]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.29...v0.3.30

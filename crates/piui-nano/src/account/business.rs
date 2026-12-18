@@ -26,6 +26,10 @@ pub enum Source {
     Pi,
     Prime,
     Acp,
+    /// The account-wide Codex usage window, read once per explicit request.
+    /// Separate consent; never a token counter.
+    #[serde(rename = "codex-window")]
+    CodexWindow,
 }
 
 impl Source {
@@ -36,8 +40,20 @@ impl Source {
             Self::Pi => "pi",
             Self::Prime => "prime",
             Self::Acp => "acp",
+            Self::CodexWindow => "codex-window",
         }
     }
+}
+
+/// Opt-in list parameter: only a client that can parse `codex-window` asks for
+/// it, so an older client keeps reading (and withdrawing) its own sources.
+const COUNTER_LIST_INCLUDE: (&str, &str) = ("include", "codex-window");
+
+/// A manual percent reading of the Codex usage window, exactly as shown.
+pub struct WindowReading<'a> {
+    pub used_percent: u8,
+    pub resets_at_utc: Option<&'a str>,
+    pub observed_at_utc: &'a str,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -165,11 +181,26 @@ impl NanoAccount {
         suffix: &[&str],
         data: Option<Value>,
     ) -> Result<T, NanoError> {
+        self.business_call_with(scope, method, suffix, &[], data)
+            .await
+    }
+
+    async fn business_call_with<T: DeserializeOwned>(
+        &self,
+        scope: &BusinessScope,
+        method: Method,
+        suffix: &[&str],
+        query: &[(&str, &str)],
+        data: Option<Value>,
+    ) -> Result<T, NanoError> {
         let mut changed = self.subscribe();
         let custody = self.business_custody(scope)?;
         let mut segments = vec!["workspaces", scope.workspace_id.as_str()];
         segments.extend_from_slice(suffix);
-        let url = self.inner.config.api_url(&segments);
+        let mut url = self.inner.config.api_url(&segments);
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query);
+        }
         let work = async {
             let response = self
                 .send_authorized(custody.0, |http, token| {
@@ -212,7 +243,13 @@ impl NanoAccount {
         scope: &BusinessScope,
     ) -> Result<Vec<CounterState>, NanoError> {
         let list: CounterList = self
-            .business_call(scope, Method::GET, &["subscription-counters"], None)
+            .business_call_with(
+                scope,
+                Method::GET,
+                &["subscription-counters"],
+                &[COUNTER_LIST_INCLUDE],
+                None,
+            )
             .await?;
         Ok(list.sources)
     }
@@ -238,7 +275,11 @@ impl NanoAccount {
         state: &CounterState,
         used: Option<u64>,
     ) -> Result<CounterState, NanoError> {
-        if !state.enabled || !state.available || state.since_utc.is_none() {
+        if !state.enabled
+            || !state.available
+            || state.since_utc.is_none()
+            || state.source == Source::CodexWindow
+        {
             return Err(NanoError::FeatureUnavailable);
         }
         self.business_call(
@@ -254,6 +295,44 @@ impl NanoAccount {
             })),
         )
         .await
+    }
+
+    /// Sends one reviewed Codex window reading. Only these fields leave the
+    /// device; the remaining share is derived from the same whole percent.
+    pub async fn business_publish_window(
+        &self,
+        scope: &BusinessScope,
+        state: &CounterState,
+        reading: &WindowReading<'_>,
+    ) -> Result<CounterState, NanoError> {
+        if !state.enabled
+            || !state.available
+            || state.since_utc.is_none()
+            || state.source != Source::CodexWindow
+            || reading.used_percent > 100
+        {
+            return Err(NanoError::FeatureUnavailable);
+        }
+        let published: CounterState = self
+            .business_call(
+                scope,
+                Method::PUT,
+                &["subscription-counters", state.source.key(), "snapshot"],
+                Some(json!({
+                    "version": state.version,
+                    "observedAtUtc": reading.observed_at_utc,
+                    "status": "available",
+                    "unit": "percent",
+                    "used": reading.used_percent,
+                    "remaining": 100 - reading.used_percent,
+                    "expiresAtUtc": reading.resets_at_utc
+                })),
+            )
+            .await?;
+        if published.source != Source::CodexWindow {
+            return Err(NanoError::UnsupportedServer);
+        }
+        Ok(published)
     }
 
     pub async fn business_practice(

@@ -1171,6 +1171,8 @@ pub fn run() -> Result<(), tauri::Error> {
             nano::business::nano_business_counters_v1,
             nano::business::nano_business_consent_v1,
             nano::business::nano_business_snapshot_v1,
+            nano::business::nano_business_codex_window_v1,
+            nano::business::nano_business_codex_window_share_v1,
             nano::business::nano_business_practice_v1,
             nano::business::nano_business_answer_v1,
             nano::business::nano_work_text_offer_v1,

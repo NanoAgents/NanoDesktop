@@ -1,11 +1,14 @@
-/** Desktop account extension v1. Local and human-initiated only. */
-export const NANO_BUSINESS_PROTOCOL = 1 as const;
+/** Desktop account extension. Local and human-initiated only.
+ * 2: adds the `codex-window` source and its manual read and share commands.
+ * Every v1 command, field and value is unchanged. */
+export const NANO_BUSINESS_PROTOCOL = 2 as const;
 
 export interface NanoBusinessScopeV1 {
   workspaceId: string;
   deviceId: string;
 }
-export type NanoCounterSourceV1 = 'codex' | 'claude' | 'pi' | 'prime' | 'acp';
+/** `codex-window` is the account-wide Codex usage window in percent (protocol 2). */
+export type NanoCounterSourceV1 = 'codex' | 'claude' | 'pi' | 'prime' | 'acp' | 'codex-window';
 
 export interface NanoCounterSnapshotV1 {
   observedAtUtc: string;
@@ -46,6 +49,49 @@ export interface NanoPublishCounterV1 {
   version: string;
   /** Host re-reads the local aggregate. An intervening change requires a new preview. */
   previewTokens: number | null;
+}
+
+/** Why `nano_business_codex_window_v1` shows no value. */
+export type NanoCodexWindowReasonV1 =
+  | 'no-running-codex'
+  | 'several-accounts'
+  | 'not-subscription'
+  | 'no-window'
+  | 'unsupported-version'
+  | 'not-read'
+  | 'changed'
+  | 'outdated';
+
+/** One manual read of the main Codex usage window of the whole Codex account
+ * (every device and app on it), read from an open Codex chat. Nothing is sent. */
+export type NanoCodexWindowV1 =
+  | {
+      status: 'available';
+      /** Single-use id of this reading. A newer read replaces it. */
+      readingId: string;
+      /** Consent version the reading was taken under. */
+      version: string;
+      /** Whole percent, 0 to 100, exactly as reported by Codex. */
+      usedPercent: number;
+      remainingPercent: number;
+      /** When this window resets; null when Codex does not say. */
+      resetsAtUtc: string | null;
+      /** The server's `serverUtc` of the consent row fetched for this read,
+       * with its digits kept (sub-second ones included); the host writes the
+       * UTC designator as `T…Z`. Send this text back unchanged; never
+       * re-encode it through `Date`. */
+      observedAtUtc: string;
+    }
+  | { status: 'unavailable'; reason: NanoCodexWindowReasonV1 };
+
+/** Shares the shown reading once. Every field must equal the reading. */
+export interface NanoShareCodexWindowV1 {
+  scope: NanoBusinessScopeV1;
+  version: string;
+  readingId: string;
+  usedPercent: number;
+  resetsAtUtc: string | null;
+  observedAtUtc: string;
 }
 
 export interface NanoPracticeOfferV1 {

@@ -6,6 +6,7 @@ const METHODS = new Set([
   "initialize", "snapshot", "prompt", "interrupt", "currentTurnV1", "interruptTurnV1", "models", "resources", "catalogModels",
   "setModel", "respond", "rename", "dispose", "coordinatorResponse", "boardResponse", "sidekickResponse", "sessionsResponse", "browserFormResponse",
   "openSession", "sessionRequest", "composerCapabilities", "compact", "setMode", "stopTask", "composerCatalog", "nativeSessions",
+  "accountWindowV1", "accountEpochV1",
 ]);
 const MAX_DETAILS_BYTES = 4 * 1024;
 // Upper bound for an adapter to confirm the native write of a sidekick result.

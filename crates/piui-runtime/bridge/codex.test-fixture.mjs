@@ -137,6 +137,52 @@ const discoveredThread = {
   originator: "Codex Desktop", source: "vscode", ephemeral: false, name: "Saved desktop thread",
 };
 const boardCallFixture = process.argv.includes("--board-call");
+// `--account-window=<mode>`: synthetic `account/read` and
+// `account/rateLimits/read` (0.177.3 shapes, no real account). Modes: a whole
+// percent (`0`, `37`, `100`), `null-reset`, `single` (only `rateLimits`
+// naming itself `codex`), `disagree`, `fraction`, `missing` (-32601),
+// `apikey`, `changed` (`account/updated` between the reads) and
+// `changed-login` (`account/login/completed` between the reads). Requests with
+// other parameters are refused, so the exact request shape is checked too.
+// `absent-reset` omits `resetsAt`. `both-*` put the same invalid primary
+// window in both `codex` views; `single-fraction`, `keyed-text-reset` and
+// `single-text-duration` break one view only; `single-no-primary` has a
+// well-formed view without a window next to one with it. Sign-in modes answer
+// without `userId`: `switched` names another e-mail on the same plan from the
+// second `account/read`, `switched-later` from the third (after the reading),
+// `refused-later` refuses the third and `no-identity` has no e-mail either.
+const accountWindowMode = process.argv.find((argument) => argument.startsWith("--account-window="))?.slice("--account-window=".length);
+const ACCOUNT_WINDOW_RESET = 4102444800;
+let accountWindowReads = 0;
+const accountWindowAnswer = (mode) => {
+  const bucket = (usedPercent, resetsAt = ACCOUNT_WINDOW_RESET, extra = {}) => ({
+    limitId: "codex", limitName: null, primary: { usedPercent, windowDurationMins: 300, resetsAt, ...extra },
+    secondary: { usedPercent: 99, windowDurationMins: 10080, resetsAt: ACCOUNT_WINDOW_RESET + 1 }, credits: null, planType: "plus",
+  });
+  const both = (view) => ({ rateLimits: view, rateLimitsByLimitId: { codex: view } });
+  if (mode === "single") return { rateLimits: bucket(42), rateLimitsByLimitId: null };
+  if (mode === "disagree") return { rateLimits: bucket(31), rateLimitsByLimitId: { codex: bucket(30) } };
+  if (mode === "fraction") return { rateLimits: { ...bucket(37.5), limitId: null }, rateLimitsByLimitId: { codex: bucket(37.5) } };
+  if (mode === "null-reset") return { rateLimits: bucket(12, null), rateLimitsByLimitId: { codex: bucket(12, null) } };
+  if (mode === "absent-reset") {
+    const view = bucket(12);
+    delete view.primary.resetsAt;
+    return both(view);
+  }
+  if (mode === "both-fraction") return both(bucket(37.5));
+  if (mode === "both-text") return both(bucket("37"));
+  if (mode === "both-over") return both(bucket(101));
+  if (mode === "both-negative") return both(bucket(-1));
+  if (mode === "both-zero-reset") return both(bucket(37, 0));
+  if (mode === "both-text-reset") return both(bucket(37, String(ACCOUNT_WINDOW_RESET)));
+  if (mode === "single-fraction") return { rateLimits: bucket(37.5), rateLimitsByLimitId: { codex: bucket(37) } };
+  if (mode === "keyed-text-reset") return { rateLimits: bucket(37), rateLimitsByLimitId: { codex: bucket(37, String(ACCOUNT_WINDOW_RESET)) } };
+  if (mode === "single-text-duration") return { rateLimits: bucket(37, ACCOUNT_WINDOW_RESET, { windowDurationMins: "300" }), rateLimitsByLimitId: { codex: bucket(37) } };
+  if (mode === "single-no-primary") return { rateLimits: { ...bucket(37), primary: null }, rateLimitsByLimitId: { codex: bucket(37) } };
+  const used = /^\d+$/.test(mode ?? "") ? Number(mode) : 37;
+  // Another limit group next to the main one is never read.
+  return { rateLimits: bucket(used), rateLimitsByLimitId: { codex: bucket(used), other: { ...bucket(5), limitId: "other" } } };
+};
 // Rich input (images, skill items) is echoed as the native user message and
 // summarized in the thread name so tests can read what reached turn/start.
 const echoRichInput = (method, input) => {
@@ -286,6 +332,29 @@ input.on("line", (line) => {
     }
   } else if (discoveryHome && message.method === "thread/read") {
     send({ id: message.id, result: { thread: discoveredThread } });
+  } else if (accountWindowMode !== undefined && message.method === "account/read") {
+    if (JSON.stringify(message.params) !== JSON.stringify({ refreshToken: false })) {
+      send({ id: message.id, error: { code: -32602, message: "account/read parameters" } }); return;
+    }
+    accountWindowReads += 1;
+    if (accountWindowMode === "refused-later" && accountWindowReads >= 3) {
+      send({ id: message.id, error: { code: -32000, message: "account/read refused" } }); return;
+    }
+    const other = (accountWindowMode === "switched" && accountWindowReads >= 2)
+      || (accountWindowMode === "switched-later" && accountWindowReads >= 3);
+    const email = accountWindowMode === "no-identity" ? null : other ? "other@example.test" : "fixture@example.test";
+    const account = accountWindowMode === "apikey" ? { type: "apiKey" }
+      : { type: "chatgpt", email, planType: "plus", workspaceName: null };
+    const anonymous = ["switched", "switched-later", "refused-later", "no-identity"].includes(accountWindowMode);
+    send({ id: message.id, result: { account, requiresOpenaiAuth: true, ...(anonymous ? {} : { userId: "fixture-user" }) } });
+  } else if (accountWindowMode !== undefined && message.method === "account/rateLimits/read") {
+    if (JSON.stringify(message.params) !== JSON.stringify({ excludeResetCreditDetails: true })) {
+      send({ id: message.id, error: { code: -32602, message: "account/rateLimits/read parameters" } }); return;
+    }
+    if (accountWindowMode === "missing") { send({ id: message.id, error: { code: -32601, message: "method not found" } }); return; }
+    if (accountWindowMode === "changed") send({ method: "account/updated", params: { authMode: "chatgpt", planType: "plus" } });
+    if (accountWindowMode === "changed-login") send({ method: "account/login/completed", params: { loginId: null, success: true, error: null } });
+    send({ id: message.id, result: accountWindowAnswer(accountWindowMode) });
   } else if (message.method === "initialized") {
     if (process.argv.includes("--echo-disables")) {
       send({ method: "thread/name/updated", params: { threadId, threadName: `disable:${disabledFeatures.join(",")}` } });

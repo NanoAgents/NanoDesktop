@@ -1534,6 +1534,83 @@ test('account quota updates stay out of the transcript without hiding unknown co
   } finally { await adapter.dispose(); }
 });
 
+// Synthetic `account/read` and `account/rateLimits/read` answers (ADR-085);
+// no real account. The fixture refuses any other request parameters.
+const readAccountWindow = async (mode) => {
+  const adapter = await createCodexAdapter({ ...config, runtimeArgs: [fixture, `--account-window=${mode}`] }, () => {});
+  try { return await adapter.accountWindowV1(); } finally { await adapter.dispose(); }
+};
+
+test("account window v1 returns only the percent and reset of the main codex window", async () => {
+  for (const [mode, usedPercent, resetsAt] of [["0", 0, 4102444800], ["37", 37, 4102444800], ["100", 100, 4102444800],
+    ["null-reset", 12, null], ["absent-reset", 12, null], ["single", 42, 4102444800]]) {
+    const answer = await readAccountWindow(mode);
+    const { epoch, ...rest } = answer;
+    assert.deepEqual(rest, { status: "available", usedPercent, resetsAt }, mode);
+    assert.ok(Number.isSafeInteger(epoch), mode);
+    // E-mail, user id, plan and the secondary window never leave the bridge.
+    assert.doesNotMatch(JSON.stringify(answer), /fixture@example|fixture-user|plus|99|10080/);
+  }
+});
+
+test("account window v1 reports a fixed reason instead of guessing a value", async () => {
+  for (const [mode, reason] of [["disagree", "no-window"], ["fraction", "unsupported-version"], ["missing", "unsupported-version"],
+    ["apikey", "not-subscription"], ["changed", "changed"], ["changed-login", "changed"]]) {
+    assert.deepEqual(await readAccountWindow(mode), { status: "unavailable", reason }, mode);
+  }
+});
+
+test("account window v1 refuses a codex view that breaks the schema, in one view or in both", async () => {
+  for (const mode of ["both-fraction", "both-text", "both-over", "both-negative", "both-zero-reset", "both-text-reset",
+    "single-fraction", "keyed-text-reset", "single-text-duration"]) {
+    assert.deepEqual(await readAccountWindow(mode), { status: "unavailable", reason: "unsupported-version" }, mode);
+  }
+  // Two well-formed views, only one of them with a window, disagree.
+  assert.deepEqual(await readAccountWindow("single-no-primary"), { status: "unavailable", reason: "no-window" });
+});
+
+test("account window v1 tells Codex sign-ins apart without a user id", async () => {
+  // Another e-mail on the same plan between the two reads; no notification.
+  assert.deepEqual(await readAccountWindow("switched"), { status: "unavailable", reason: "changed" });
+  // Neither a user id nor an e-mail: the owner of the reading is unknown.
+  assert.deepEqual(await readAccountWindow("no-identity"), { status: "unavailable", reason: "not-read" });
+});
+
+test("the account epoch confirms the Codex sign-in when a reading is handed over", async () => {
+  for (const [mode, kept] of [["37", true], ["switched-later", false], ["refused-later", false]]) {
+    const adapter = await createCodexAdapter({ ...config, runtimeArgs: [fixture, `--account-window=${mode}`] }, () => {});
+    try {
+      const before = (await adapter.accountEpochV1()).epoch;
+      const reading = await adapter.accountWindowV1();
+      assert.equal(reading.status, "available", mode);
+      assert.equal(reading.epoch, before, mode);
+      const handed = await adapter.accountEpochV1();
+      assert.deepEqual(Object.keys(handed), ["epoch"], mode);
+      assert.equal(handed.epoch === reading.epoch, kept, mode);
+      // A refused reading stays refused and is not counted twice.
+      assert.equal((await adapter.accountEpochV1()).epoch, handed.epoch, mode);
+    } finally { await adapter.dispose(); }
+  }
+});
+
+test("a thread-less sign-in notification advances the account epoch the host compares", async () => {
+  const adapter = await createCodexAdapter({ ...config, runtimeArgs: [fixture, "--account-window=changed"] }, () => {});
+  try {
+    const before = (await adapter.accountEpochV1()).epoch;
+    assert.deepEqual(await adapter.accountWindowV1(), { status: "unavailable", reason: "changed" });
+    assert.ok((await adapter.accountEpochV1()).epoch > before);
+    assert.equal(adapter.snapshot().blocks.some((block) => JSON.stringify(block).includes("account/updated")), false);
+  } finally { await adapter.dispose(); }
+});
+
+test("a coordinated (poolable) Codex run never answers account window or epoch requests", async () => {
+  const adapter = await createCodexAdapter({ ...config, coordination: true, runtimeArgs: [fixture, "--account-window=37"] }, () => {}, async () => ({}));
+  try {
+    await assert.rejects(adapter.accountWindowV1(), { bridgeCode: "unsupported-method" });
+    await assert.rejects(adapter.accountEpochV1(), { bridgeCode: "unsupported-method" });
+  } finally { await adapter.dispose(); }
+});
+
 for (const version of ["0.147.0", "0.153.4", "0.157.1", "0.163.0", "0.165.0"]) {
   test(`keeps the session flow and settings in sync on the ${version} protocol`, async () => {
     const events = [];

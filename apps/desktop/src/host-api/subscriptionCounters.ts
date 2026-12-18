@@ -2,8 +2,8 @@ import { hostInvoke, hostRemote } from './transport';
 import { nanoAccountError } from './nanoAccountClient';
 import type { NanoWorkTextAnswerV1, NanoWorkTextOfferV1, NanoWorkTextRequestV1 } from '../../../../contracts/nano-work-text-v1';
 import type {
-  NanoBusinessScopeV1, NanoConsentV1, NanoCounterV1, NanoCounterViewV1,
-  NanoPracticeOfferV1, NanoPracticeRequestV1, NanoPublishCounterV1,
+  NanoBusinessScopeV1, NanoCodexWindowV1, NanoConsentV1, NanoCounterV1, NanoCounterViewV1,
+  NanoPracticeOfferV1, NanoPracticeRequestV1, NanoPublishCounterV1, NanoShareCodexWindowV1,
 } from '../../../../contracts/nano-business-v1';
 
 export type * from '../../../../contracts/nano-business-v1';
@@ -22,6 +22,10 @@ export const subscriptionCounters = {
   list: (scope: NanoBusinessScopeV1) => local<NanoCounterViewV1[]>('nano_business_counters_v1', scope),
   consent: (request: NanoConsentV1) => local<NanoCounterV1>('nano_business_consent_v1', request),
   publish: (request: NanoPublishCounterV1) => local<NanoCounterV1>('nano_business_snapshot_v1', request),
+  /** One manual read from an open Codex chat. Never repeated automatically. */
+  readCodexWindow: (scope: NanoBusinessScopeV1) => local<NanoCodexWindowV1>('nano_business_codex_window_v1', scope),
+  shareCodexWindow: (request: NanoShareCodexWindowV1) =>
+    local<NanoCounterV1>('nano_business_codex_window_share_v1', request),
   practice: (scope: NanoBusinessScopeV1) => local<NanoPracticeOfferV1>('nano_business_practice_v1', scope),
   answer: (request: NanoPracticeRequestV1) => local<string>('nano_business_answer_v1', request),
 };
