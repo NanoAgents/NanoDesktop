@@ -5,12 +5,88 @@ import { inputNameFrom } from '../../app/pipelines/inputs/runInputs';
 import {
   emptyGraph, graphIssues, newGraphNode, type AgentGraph, type ConnectionKind, type GraphIssue, type GraphLayout, type GraphNode,
 } from '../../features/orchestration/agentGraph';
-import { freeStepPosition, readBlockPositions, resetBlockPositions, withBlockPositions, writeBlockPositions } from '../../features/orchestration/graphBlocks';
+import {
+  forgetBlockPositions, freeStepPosition, readBlockPositions, resetBlockPositions, withBlockPositions, writeBlockPositions,
+} from '../../features/orchestration/graphBlocks';
 import { autoLayout, edgeKey, syncRouterInputs } from '../../features/orchestration/graphCanvasEditing';
 import { connectAgents, connectRoute } from '../../features/orchestration/graphConnections';
 import { GraphHistory } from '../../features/orchestration/graphHistory';
 import { graphToSystemFile, parseSystemFile, serializeSystemFile, systemFileToGraph } from '../../features/orchestration/systemFile';
 import { MAX_PIPELINE_OUTPUTS, SUBPIPELINE_ISSUES, type SubpipelineInfo } from '../../host-api/subpipelines';
+
+// ---- where the Start/Output block places are kept ---------------------------
+//
+// The places of the Start and Output blocks are the only thing this editor
+// keeps outside its instance: rebuildable coordinates keyed by graph id, never
+// the document, a name, a task, a header or an account value.
+//
+// - Omitted (`undefined`): the historic shared `'portable'` scope. The web
+//   island and every existing caller keep exactly this behaviour.
+// - `null`: protected, nothing on disk. Places live only in this instance and
+//   are dropped with it.
+// - A scope from `graphBlockStorageScope`: protected, kept on disk under an
+//   opaque partition the caller derived for one account, workspace and profile.
+//
+// In both protected modes `dispose()` also clears everything the instance
+// shows, so a retired owner leaves no graph, list, error or pending text.
+
+/** The historic scope of the shared editor; only an omitted parameter selects it. */
+const SHARED_BLOCK_SCOPE = 'portable';
+/** An opaque partition: base64url-like, at least 128 bits, no '.', '@' or spaces (so no raw e-mail, name or URL). */
+const PARTITION = /^[A-Za-z0-9_-]{22,128}$/;
+/** Graph ids written into a partition key; anything else stays in memory. */
+const SAFE_GRAPH_ID = /^[A-Za-z0-9_-]{1,128}$/;
+
+const issuedScopes = new WeakMap<object, string>();
+
+/**
+ * An issued, validated partition. Only `graphBlockStorageScope` creates one;
+ * any other object (a copy, a structural look-alike) is treated as `null`.
+ */
+export class GraphBlockStorageScope {
+  readonly kind = 'graph-block-partition' as const;
+  private constructor() { Object.freeze(this); }
+  /** Same as `graphBlockStorageScope`. */
+  static issue(partition: unknown): GraphBlockStorageScope | null {
+    if (typeof partition !== 'string' || !PARTITION.test(partition)) return null;
+    const scope = new GraphBlockStorageScope();
+    issuedScopes.set(scope, `${SHARED_BLOCK_SCOPE}~${partition}`);
+    return scope;
+  }
+}
+
+/**
+ * A disk partition for block places, or `null` (nothing on disk) when the
+ * value is not an opaque partition. The caller must derive it from the
+ * account, workspace and profile it is bound to without embedding any of them
+ * in readable form; the value is written to localStorage as part of a key.
+ */
+export function graphBlockStorageScope(partition: unknown): GraphBlockStorageScope | null {
+  return GraphBlockStorageScope.issue(partition);
+}
+
+/** Removes every block place stored under this partition (sign-out, revocation, a retired profile). */
+export function forgetGraphBlockStorage(scope: GraphBlockStorageScope | null | undefined): void {
+  const stored = scope ? issuedScopes.get(scope) : undefined;
+  if (stored !== undefined) forgetBlockPositions(stored);
+}
+
+/** How an editor instance keeps block places; for owners and tests to assert their mode. */
+export type GraphBlockStorageMode = 'shared' | 'memory' | 'partition';
+
+type BlockStorage =
+  | { readonly mode: 'shared' }
+  | { readonly mode: 'memory' }
+  | { readonly mode: 'partition'; readonly scope: string };
+
+function resolveBlockStorage(value: GraphBlockStorageScope | null | undefined): BlockStorage {
+  if (value === undefined) return { mode: 'shared' };
+  const scope = value === null ? undefined : issuedScopes.get(value);
+  // Anything that is not an issued partition fails closed to memory only.
+  return scope === undefined ? { mode: 'memory' } : { mode: 'partition', scope };
+}
+
+const copyLayout = (layout: GraphLayout): GraphLayout => ({ start: { ...layout.start }, output: { ...layout.output } });
 
 /** A document editor only: it has no native host, model catalog, execution or network dependency. */
 export class PortableGraphDraft implements GraphCanvasController {
@@ -41,10 +117,26 @@ export class PortableGraphDraft implements GraphCanvasController {
   private history = new GraphHistory(this.graph);
   private disposed = false;
   creationProfile = $state.raw<GraphCreationProfile | null>(null);
+  private readonly blockStorage: BlockStorage;
+  /** Block places of saved graphs in protected modes; never shared with another instance. */
+  private readonly keptBlocks = new Map<string, GraphLayout>();
 
-  constructor(private readonly persistence: GraphDraftPersistence, profile: GraphCreationProfile | null | undefined = undefined) {
+  /**
+   * @param storageScope Omit it (or pass `undefined`) for the historic shared
+   * scope. Pass `null`, or a scope from `graphBlockStorageScope`, for an
+   * account-bound owner: see the notes above `PortableGraphDraft`.
+   */
+  constructor(
+    private readonly persistence: GraphDraftPersistence,
+    profile: GraphCreationProfile | null | undefined = undefined,
+    storageScope: GraphBlockStorageScope | null | undefined = undefined,
+  ) {
+    this.blockStorage = resolveBlockStorage(storageScope);
     this.creationProfile = checkedCreationProfile(profile);
   }
+
+  /** `shared` only when the caller omitted the storage scope. */
+  get blockStorageMode(): GraphBlockStorageMode { return this.blockStorage.mode; }
 
   draftState(): GraphEditorDraftState { return { id: this.graph.id, revision: this.revision, dirty: this.dirty }; }
   setCreationProfile(profile: GraphCreationProfile | null): void {
@@ -58,7 +150,53 @@ export class PortableGraphDraft implements GraphCanvasController {
   get dirty(): boolean { return this.pendingDocument !== undefined || JSON.stringify(this.graph) !== this.baseline; }
   get selected(): GraphNode | undefined { return this.graph.nodes.find(node => node.id === this.selectedId); }
 
-  dispose(): void { this.disposed = true; }
+  /**
+   * Ends this instance: no late answer is applied after it. With an explicit
+   * storage scope (protected mode) it also clears everything the instance
+   * holds, so a retired account owner leaves nothing on screen or in memory.
+   * The shared mode keeps its historic behaviour (the graph stays as it was).
+   */
+  dispose(): void {
+    this.disposed = true;
+    if (this.blockStorage.mode !== 'shared') this.clear();
+  }
+
+  private clear(): void {
+    const blank = emptyGraph();
+    this.graph = blank;
+    this.summaries = [];
+    this.revision = null;
+    this.selectionId = '';
+    this.selectedBlock = undefined;
+    this.selectedEdge = '';
+    this.history.reset(blank);
+    this.canUndo = this.canRedo = false;
+    this.errors = [];
+    this.notice = '';
+    this.conflict = false;
+    this.saveUncertain = false;
+    this.pendingDocument = undefined;
+    this.issues = [];
+    this.creationProfile = null;
+    this.baseline = JSON.stringify(blank);
+    this.keptBlocks.clear();
+  }
+
+  private readBlocks(id: string): GraphLayout | undefined {
+    const storage = this.blockStorage;
+    if (storage.mode === 'shared') return readBlockPositions(SHARED_BLOCK_SCOPE, id);
+    const kept = this.keptBlocks.get(id);
+    if (kept) return copyLayout(kept);
+    return storage.mode === 'partition' && SAFE_GRAPH_ID.test(id) ? readBlockPositions(storage.scope, id) : undefined;
+  }
+
+  private writeBlocks(graph: AgentGraph): void {
+    const storage = this.blockStorage;
+    if (storage.mode === 'shared') { writeBlockPositions(SHARED_BLOCK_SCOPE, graph); return; }
+    if (graph.layout) this.keptBlocks.set(graph.id, copyLayout(graph.layout));
+    else this.keptBlocks.delete(graph.id);
+    if (storage.mode === 'partition' && SAFE_GRAPH_ID.test(graph.id)) writeBlockPositions(storage.scope, graph);
+  }
 
   private accept(graph: AgentGraph, revision: number | null, saved: boolean): void {
     const settled = withBlockPositions(graph);
@@ -106,7 +244,7 @@ export class PortableGraphDraft implements GraphCanvasController {
       if (this.disposed) return false;
       if (snapshot === null) throw new Error('The saved pipeline is no longer available.');
       const graph = this.decode(snapshot, id);
-      const blocks = readBlockPositions('portable', id);
+      const blocks = this.readBlocks(id);
       this.accept(blocks ? { ...graph, layout: blocks } : graph, snapshot.revision, true);
       return true;
     } catch (error) {
@@ -183,7 +321,7 @@ export class PortableGraphDraft implements GraphCanvasController {
       if (serializeSystemFile(saved) !== document) throw new Error('The server returned a different pipeline. The local draft was kept.');
       this.revision = result.snapshot.revision;
       this.baseline = JSON.stringify(this.graph);
-      writeBlockPositions('portable', this.graph);
+      this.writeBlocks(this.graph);
       this.conflict = false;
       this.saveUncertain = false;
       this.notice = 'Pipeline saved.';

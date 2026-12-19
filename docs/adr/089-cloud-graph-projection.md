@@ -42,6 +42,10 @@ leaves the host's own stop control available.
 Clear and dispose the panel before changing identity. The port has no storage,
 network access, native bridge or authorization logic.
 
+Since 0.3.35 the Desktop main window is also a host of this panel and the
+shared editor for cloud pipelines (ADR 097). It keeps every rule above, sends
+only `cancel` and leaves the other run actions to the Nano Cloud window.
+
 ## Verification
 
 The projection tests cover protocol fallback, detached branches, duplicate

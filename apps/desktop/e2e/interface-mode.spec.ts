@@ -112,7 +112,7 @@ test.describe('Simple', () => {
     expect(await saved(page)).toBe('simple');
     await lab.nav('New chat').click();
     await expect(page.getByRole('radio', { name: 'Fusion' })).toHaveCount(0);
-    await expect(page.getByText('Start with a pipeline')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Add', exact: true })).toHaveCount(0);
     await lab.openSettings();
     await control.getByText('Full', { exact: true }).click();
     await expect(sections.getByRole('button', { name: 'Extensions' })).toBeVisible();
@@ -176,7 +176,8 @@ test.describe('Simple', () => {
   test('never changes who answers: a remembered pipeline is restored and can be left', async ({ lab, page }) => {
     await lab.open();
     const answers = page.getByTitle('Who answers');
-    await page.getByRole('group', { name: 'Start with a pipeline' }).getByRole('button', { name: 'Code review' }).click();
+    await page.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Code review' }).click();
     await expect(answers).toHaveText('Code review');
     await command(page, 'Switch to Simple interface');
     await expect(answers).toHaveText('Code review');

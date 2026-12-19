@@ -4,6 +4,7 @@ import {
   type NanoCloudCaseSummaryV1, type NanoCloudCaseDetailV1, type NanoCloudTargetRequestV1,
 } from '../../../../contracts/nano-cloud-cases-v1';
 import type { RequestFenceV1 } from '../../../../contracts/work-location-v1';
+import { isCustodyStamp } from '../shared/location/workLocation';
 import { acceptNanoCloudFence, cloudFields, cloudItems, nanoCloudFencedRequest } from './nanoCloudWire';
 import { NanoCloudOperationError, nanoCloudError } from './nanoCloudErrors';
 import { hostInvoke, hostRemote, type HostInvoke } from './transport';
@@ -65,7 +66,9 @@ export const caseProjection = { card, file, guid, text, count, decimal, summary 
 export function cloudCaseClient(current: () => RequestFenceV1 | undefined, invoke: HostInvoke = hostInvoke) {
   async function call(command: keyof typeof commands, request: Readonly<Record<string, string>>) {
     const issued = current();
-    if (!issued || issued.accountGeneration === null || hostRemote) throw new NanoCloudOperationError('stale-fence');
+    if (!issued || issued.accountGeneration === null || !isCustodyStamp(issued.custodyStamp) || hostRemote) {
+      throw new NanoCloudOperationError('stale-fence');
+    }
     const { fence } = nanoCloudFencedRequest(issued);
     let raw;
     try {

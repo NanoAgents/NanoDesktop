@@ -78,6 +78,19 @@
  * - The linked conversations are read when the owner is shown and again when
  *   a turn of the owner ends with its outcome (a proposal may have come with
  *   it); a read, never a decision.
+ *
+ * Cloud pipelines (contracts/nano-cloud-graphs-v1.ts, `cloudGraphState.svelte.ts`)
+ * - Only a context that declares `graphs` 1, with the host's graphs port
+ *   (`options.graphs`), gives its owner a {@link CloudGraphs}; its requests
+ *   are issued under the owner's fence and end with it. Without either, the
+ *   cloud location is exactly as before: schedules stay a read and the
+ *   separate cloud window stays the way to the graphs page.
+ * - Leaving the pipelines with unsaved editor changes (another cloud route)
+ *   waits for the person's choice (`leave`): save and continue, discard, or
+ *   keep editing. Showing this computer keeps them in memory. Another
+ *   location, account generation or family set closes them: they belong to
+ *   that profile and are never carried into another one; the next owner says
+ *   so (`graphsClosed`).
  */
 import type { ConversationIdentity, ConversationMessageAction, ConversationSnapshot } from '../../../../../contracts/conversation-presentation-v1';
 import type { CloudWorkLocationV1, HostFenceV1, RequestFenceV1 } from '../../../../../contracts/work-location-v1';
@@ -122,6 +135,10 @@ import type { cloudShortcutActions } from './cloudAssistants.svelte';
 import { CloudLiveReply } from './cloudLiveReply';
 import { cloudControlItems, cloudSnapshot, historyBlocks, historyMessageIds, type CloudCopy, type CloudLiveStep, type CloudLiveView } from './cloudPresentation';
 import { CloudRichOwner, type CloudRichOptions } from './cloudRich.svelte';
+import { CloudGraphs } from './cloudGraphState.svelte';
+import { NANO_CLOUD_GRAPHS_FAMILY } from '../../../../../contracts/nano-cloud-graphs-v1';
+import type { NanoCloudGraphsPort } from '../../host-api/nanoCloudGraphsPort';
+import { staleCode } from '../cloudGraphs/cloudGraphPersistence';
 
 export { NEW_CONVERSATION } from './cloudDrafts';
 
@@ -133,10 +150,24 @@ export function cloudErrorCopy(code: CloudErrorCode): string {
   return Object.hasOwn(NANO_CLOUD_ERROR_COPY, code) ? NANO_CLOUD_ERROR_COPY[code as NanoCloudClientErrorCode] : nanoCloudRichErrorCopy(code as NanoCloudRichClientErrorCode);
 }
 
-/** What the cloud location shows: a new conversation or one server conversation. */
-export type CloudRoute = { readonly name: 'home' } | { readonly name: 'conversation'; readonly sessionId: string };
+/** What the cloud location shows: a new conversation, one server conversation, or the cloud pipelines. */
+export type CloudRoute =
+  | { readonly name: 'home' }
+  | { readonly name: 'conversation'; readonly sessionId: string }
+  | { readonly name: 'graphs' };
+
+/** A route change that waits for the person's choice about unsaved pipeline changes. */
+export interface CloudLeaveRequest {
+  readonly route: CloudRoute;
+  /** Open this saved pipeline once the choice is made (a schedule's pipeline). */
+  readonly draftId?: string;
+}
+
+/** Why the pipelines of the previous owner were closed with something unfinished. */
+export type CloudGraphsClosed = 'unsaved' | 'pending';
 
 const HOME: CloudRoute = Object.freeze({ name: 'home' });
+const GRAPHS: CloudRoute = Object.freeze({ name: 'graphs' });
 const ROUTE = 'cloud.route';
 const OLDER_PAGE = 50;
 
@@ -193,6 +224,11 @@ export interface CloudConversationsOptions {
    * declares `conversations` 2. Without it every owner is a v1 owner.
    */
   readonly rich?: CloudRichOptions;
+  /**
+   * The host's cloud graphs port (`nanoCloudGraphsHost`): used for an owner
+   * whose context declares `graphs` 1. Without it no owner has pipelines.
+   */
+  readonly graphs?: NanoCloudGraphsPort;
 }
 
 /** The page size of a full-history read (print), as the web reads it. */
@@ -300,6 +336,10 @@ interface Owner {
   readonly conversations: Map<string, Conversation>;
   /** The full personal conversations of a context that declares them. */
   rich: CloudRichOwner | undefined;
+  /** The cloud pipelines of a context that declares them. */
+  graphs: CloudGraphs | undefined;
+  /** Whether the context declares the company sections (`business`): a company workspace. */
+  readonly company: boolean;
 }
 
 /** The family pairs of a context, in a fixed order. */
@@ -452,6 +492,21 @@ export class CloudConversations {
   private generation = 0;
   private readonly drafts = new CloudDrafts();
   private disposed = false;
+  /** A route change waiting for the person's choice about unsaved pipeline changes. */
+  leave = $state.raw<CloudLeaveRequest | undefined>(undefined);
+  /** Why the previous owner's pipelines were closed, and the account they belonged to. */
+  private closedGraphs = $state.raw<{ readonly reason: CloudGraphsClosed; readonly accountId: string } | undefined>(undefined);
+
+  /**
+   * The previous owner's pipelines were closed with unsaved changes or an
+   * unconfirmed request. Said only to the same account (another profile or
+   * workspace of it); nothing about one account is told to another.
+   */
+  get graphsClosed(): CloudGraphsClosed | undefined {
+    void this.version;
+    const closed = this.closedGraphs;
+    return closed !== undefined && this.owner?.location.accountId === closed.accountId ? closed.reason : undefined;
+  }
 
   constructor(
     private readonly client: NanoCloudShellClient,
@@ -489,7 +544,7 @@ export class CloudConversations {
    */
   bind(context: CloudLocationContextV2 | undefined): void {
     if (this.disposed) return;
-    const host = context === undefined ? undefined : hostFence(context.location, context.accountGeneration);
+    const host = context === undefined ? undefined : hostFence(context.location, context.accountGeneration, context.custodyStamp);
     const families = context === undefined ? '' : familiesKey(context);
     const current = this.owner;
     if (current !== undefined && host !== undefined && sameHostFence(current.host, host) && current.families === families) return;
@@ -509,6 +564,8 @@ export class CloudConversations {
         turnsChecked: false,
         conversations: new Map(),
         rich: undefined,
+        graphs: undefined,
+        company: hasCloudFamily(context, { id: 'business', version: 1 }) || hasCloudFamily(context, { id: 'business', version: 2 }),
       };
       owner.shortcuts = this.options.shortcuts?.(context, () => this.current(owner) ? owner.fence : undefined, this.options.onStale);
       const agent = hasCloudFamily(context, { id: 'personas', version: 1 });
@@ -547,6 +604,18 @@ export class CloudConversations {
         owner.rich = new CloudRichOwner(port, rich, (sessionId) => this.stop(sessionId), () => {
           if (this.current(owner)) this.options.onStale();
         });
+      }
+      const graphs = this.options.graphs;
+      if (graphs !== undefined && hasCloudFamily(context, NANO_CLOUD_GRAPHS_FAMILY)) {
+        owner.graphs = new CloudGraphs(graphs, {
+          fence: owner.fence,
+          // Only while it is this store's owner: a call of an owner that is gone is refused before the host.
+          current: () => (this.current(owner) ? owner.fence : undefined),
+          // A refusal that means the location changed: the location store reads the context again.
+          stale: (code) => {
+            if (this.current(owner) && staleCode(code)) this.options.onStale();
+          },
+        }, {});
       }
       this.owner = owner;
       // The stable owner's drafts and route are restored only now, for this fresh context.
@@ -590,7 +659,13 @@ export class CloudConversations {
     if (this.disposed || shown === this.shown) return;
     this.shown = shown;
     if (shown) this.reveal();
+    this.showGraphs();
     this.bump();
+  }
+
+  /** The pipelines follow a running run only while they are on screen. */
+  private showGraphs(): void {
+    this.owner?.graphs?.setShown(this.shown && this.route.name === 'graphs');
   }
 
   /** Explicit sign-out: every draft and every value in memory goes; nothing is written later. */
@@ -598,6 +673,8 @@ export class CloudConversations {
     this.drafts.forgetAll();
     this.draftVersion += 1;
     this.retire();
+    // Nothing of the signed-out account is said to the next one.
+    this.closedGraphs = undefined;
     this.bump();
   }
 
@@ -611,6 +688,15 @@ export class CloudConversations {
     }
     // Its port dispatches nothing more; a temporary session it left stays queued for the owner's next entry.
     owner.rich?.dispose();
+    // Unsaved pipeline changes and unconfirmed requests belong to that profile: closed, never carried over.
+    const graphs = owner.graphs;
+    if (graphs !== undefined) {
+      const accountId = owner.location.accountId;
+      if (graphs.dirty) this.closedGraphs = { reason: 'unsaved', accountId };
+      else if (graphs.pendingStart !== null || graphs.pendingStops.size > 0) this.closedGraphs = { reason: 'pending', accountId };
+      graphs.dispose();
+    }
+    this.leave = undefined;
     this.drafts.unbind();
     this.draftVersion += 1;
     this.owner = undefined;
@@ -632,6 +718,7 @@ export class CloudConversations {
     if (this.route.name === 'conversation') void this.readHistory(this.route.sessionId);
     if (!owner.turnsChecked) void this.findRunningTurns(owner);
     owner.rich?.reveal();
+    this.showGraphs();
   }
 
   private conversation(owner: Owner, key: string): Conversation {
@@ -662,6 +749,18 @@ export class CloudConversations {
   get rich(): CloudRichOwner | undefined {
     void this.version;
     return this.owner?.rich;
+  }
+
+  /** The cloud pipelines of the current owner, when its context declares them and the host serves them. */
+  get graphs(): CloudGraphs | undefined {
+    void this.version;
+    return this.owner?.graphs;
+  }
+
+  /** The current owner's workspace has the company sections: its pipelines are company work, not personal. */
+  get company(): boolean {
+    void this.version;
+    return this.owner?.company ?? false;
   }
 
   // ---- reads --------------------------------------------------------------------
@@ -898,10 +997,64 @@ export class CloudConversations {
 
   // ---- navigation ---------------------------------------------------------------
 
-  open(route: CloudRoute): void {
+  /**
+   * Shows a route. `draftId` (pipelines only) opens that saved pipeline of
+   * this owner. Leaving unsaved pipeline changes, or replacing them with
+   * another pipeline, waits for the person's choice (`leave`).
+   */
+  open(route: CloudRoute, draftId: string | undefined = undefined): void {
     const owner = this.owner;
     if (owner === undefined) return;
-    const next: CloudRoute = route.name === 'home' ? HOME : { name: 'conversation', sessionId: route.sessionId };
+    const graphs = owner.graphs;
+    if (route.name === 'graphs' && graphs === undefined) return;
+    const next: CloudRoute = route.name === 'home' ? HOME : route.name === 'graphs' ? GRAPHS : { name: 'conversation', sessionId: route.sessionId };
+    const target = next.name === 'graphs' ? draftId : undefined;
+    const blocked = graphs?.dirty === true && (next.name === 'graphs'
+      ? target !== undefined && target !== graphs.editor.graph.id
+      : this.route.name === 'graphs');
+    if (blocked) {
+      this.leave = Object.freeze({ route: next, ...(target === undefined ? {} : { draftId: target }) });
+      this.bump();
+      return;
+    }
+    this.leave = undefined;
+    this.go(owner, next, target);
+  }
+
+  /** The person's choice about unsaved pipeline changes before {@link leave} is followed. */
+  async resolveLeave(choice: 'save' | 'discard' | 'keep'): Promise<void> {
+    const request = this.leave;
+    const owner = this.owner;
+    const graphs = owner?.graphs;
+    if (request === undefined || owner === undefined) return;
+    if (choice === 'keep' || graphs === undefined) {
+      this.leave = undefined;
+      this.bump();
+      return;
+    }
+    if (choice === 'save') {
+      if (graphs.editor.busy) return;
+      const saved = await graphs.editor.save();
+      if (!this.current(owner) || this.leave !== request) return;
+      // A refused or unconfirmed save stays on the pipeline with its reason.
+      if (!saved) {
+        this.leave = undefined;
+        this.bump();
+        return;
+      }
+    } else {
+      graphs.discard();
+    }
+    this.leave = undefined;
+    this.go(owner, request.route, request.draftId);
+  }
+
+  /** The closed-pipelines notice was read. */
+  dismissGraphsClosed(): void {
+    this.closedGraphs = undefined;
+  }
+
+  private go(owner: Owner, next: CloudRoute, draftId: string | undefined): void {
     // Another conversation or a new one leaves the temporary conversation (`temporary.ts`).
     const rich = owner.rich;
     const temporary = rich?.temporaryActive === true ? rich.temporarySession : undefined;
@@ -911,6 +1064,10 @@ export class CloudConversations {
     this.route = next;
     writeStoredJson(locationStorageKey(owner.host.location, ROUTE), this.route);
     if (this.route.name === 'conversation' && this.shown) void this.readHistory(this.route.sessionId);
+    this.showGraphs();
+    const graphs = owner.graphs;
+    // Never over unsaved changes of the same pipeline: `open` asked first for another one.
+    if (next.name === 'graphs' && draftId !== undefined && graphs !== undefined && !graphs.dirty) void graphs.editor.open(draftId);
     this.bump();
   }
 
@@ -1605,7 +1762,8 @@ export class CloudConversations {
 
   /** The first reply can have a turn id before the server assigns a conversation. */
   stopShown(): boolean {
-    if (!this.shown) return false;
+    // The pipelines have no reply to stop: a shortcut there never reaches a conversation that is not shown.
+    if (!this.shown || this.route.name === 'graphs') return false;
     const key = this.route.name === 'conversation' ? this.route.sessionId : NEW_CONVERSATION;
     if (!this.status(key)?.mayRun) return false;
     this.stopAction(key)();

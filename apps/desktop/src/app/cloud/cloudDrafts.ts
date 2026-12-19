@@ -22,7 +22,7 @@
  * the binding does.
  */
 import type { HostFenceV1, LocationKeyV1 } from '../../../../../contracts/work-location-v1';
-import { sameHostFence } from '../../shared/location/workLocation';
+import { hostPart, sameHostFence } from '../../shared/location/workLocation';
 import { locationStorageKey, readStoredJson, removeStored, writeStoredJson } from '../location/locationStorage';
 
 export const NEW_CONVERSATION = 'new';
@@ -61,7 +61,7 @@ export class CloudDrafts {
   bind(fence: HostFenceV1): void {
     if (this.bound !== undefined && sameHostFence(this.bound, fence)) return;
     this.unbind();
-    this.bound = Object.freeze({ location: fence.location, accountGeneration: fence.accountGeneration });
+    this.bound = hostPart(fence);
     this.values = readDrafts(fence.location);
     this.edits.clear();
     this.unwritten.clear();

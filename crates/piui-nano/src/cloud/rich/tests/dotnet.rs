@@ -160,6 +160,7 @@ async fn the_real_facade_takes_an_uploaded_file_into_a_turn_and_serves_only_the_
     let fence = NanoCloudHostFenceV1 {
         location: context.location.key(),
         account_generation: Some(context.account_generation),
+        custody_stamp: context.custody_stamp,
     };
 
     // The rules are the shared vector: the real policy reads as the fixture's host policy.

@@ -35,14 +35,16 @@
 
 pub(crate) mod cases;
 pub(crate) mod catalog;
+pub(crate) mod graphs;
 pub(crate) mod rich;
 
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 
+use piui_nano::NanoAccount;
 use piui_nano::cloud::{
     NANO_CLOUD_EVENT_V1, NanoCloud, NanoCloudApprovalRequestV1, NanoCloudCloseStreamAnswerV1,
     NanoCloudCloseStreamAnswerV2, NanoCloudCloseStreamRequestV1, NanoCloudContextAnswerV1,
-    NanoCloudContextAnswerV2, NanoCloudContextProtocolV2, NanoCloudConversationsAnswerV1,
+    NanoCloudContextAnswerV2, NanoCloudContextProtocolV3, NanoCloudConversationsAnswerV1,
     NanoCloudErrorCodeV1, NanoCloudErrorV1, NanoCloudErrorV2, NanoCloudFencedRequestV1,
     NanoCloudHistoryAnswerV1, NanoCloudHistoryRequestV1, NanoCloudHostFenceV1, NanoCloudProtocolV1,
     NanoCloudReadStreamAnswerV2, NanoCloudReadStreamRequestV2, NanoCloudSendAnswerV1,
@@ -50,8 +52,6 @@ use piui_nano::cloud::{
     NanoCloudTurnAnswerV1, NanoCloudTurnEventsAnswerV1, NanoCloudTurnEventsAnswerV2,
     NanoCloudTurnEventsRequestV1, NanoCloudTurnsAnswerV1,
 };
-use piui_nano::status::{NanoAccountStateV1, NanoAccountStatusV1};
-use piui_nano::{AccountGeneration, NanoAccount};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use tauri::plugin::TauriPlugin;
@@ -86,40 +86,15 @@ fn context_request(request: Option<Value>) -> Answer<()> {
 
 const fn no_context() -> NanoCloudContextAnswerV1 {
     NanoCloudContextAnswerV1 {
-        protocol: NanoCloudProtocolV1,
+        protocol: NanoCloudContextProtocolV3,
         context: None,
     }
 }
 
-/// The location the last context read adopted, for the host-local close.
-#[derive(Clone)]
-struct Adopted {
-    fence: NanoCloudHostFenceV1,
-    /// The account generation before the read: a read that raced an account
-    /// change is never taken for the current location.
-    generation: AccountGeneration,
-    workspace: String,
-}
-
-/// Whether `status` still serves the cloud location of `workspace`: signed
-/// in, that workspace selected and its entitlements with the cloud.
-fn serves(status: &NanoAccountStatusV1, workspace: &str) -> bool {
-    status.state == NanoAccountStateV1::SignedIn
-        && status.selected_workspace_id.as_deref() == Some(workspace)
-        && status.entitlements.as_ref().is_some_and(|entitlements| {
-            entitlements.workspace_id == workspace && entitlements.features.cloud
-        })
-}
-
-/// The cloud client, the open streams and the adopted location of one host.
+/// The cloud client, account handle and the open v1 streams of one host.
 pub(crate) struct CloudHost {
     cloud: NanoCloud,
     account: NanoAccount,
-    safe_mode: bool,
-    /// One context read at a time, so [`CloudHost::adopted`] follows the
-    /// location the library adopted last.
-    reading: tokio::sync::Mutex<()>,
-    adopted: Mutex<Option<Adopted>>,
     streams: CloudStreams,
 }
 
@@ -129,15 +104,8 @@ impl CloudHost {
         Self {
             cloud: NanoCloud::new(account.clone(), safe_mode),
             account,
-            safe_mode,
-            reading: tokio::sync::Mutex::new(()),
-            adopted: Mutex::new(None),
             streams: CloudStreams::default(),
         }
-    }
-
-    fn adopted(&self) -> MutexGuard<'_, Option<Adopted>> {
-        self.adopted.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The open streams.
@@ -147,54 +115,17 @@ impl CloudHost {
     }
 
     async fn context(&self) -> Answer<NanoCloudContextAnswerV1> {
-        let _one_read = self.reading.lock().await;
-        let generation = self.account.generation();
-        // A refusal leaves the library's location as it was, and this one too.
-        let answer = self.cloud.context().await?;
-        *self.adopted() = answer.context.as_ref().map(|context| Adopted {
-            fence: NanoCloudHostFenceV1 {
-                location: context.location.key(),
-                account_generation: Some(context.account_generation),
-            },
-            generation,
-            workspace: context.location.workspace_id.clone(),
-        });
-        Ok(answer)
+        self.cloud.context().await
     }
 
     async fn context_v2(&self) -> Answer<NanoCloudContextAnswerV2> {
-        let _one_read = self.reading.lock().await;
-        let generation = self.account.generation();
-        let answer = self.cloud.context_v2().await?;
-        *self.adopted() = answer.context.as_ref().map(|context| Adopted {
-            fence: NanoCloudHostFenceV1 {
-                location: context.location.key(),
-                account_generation: Some(context.account_generation),
-            },
-            generation,
-            workspace: context.location.workspace_id.clone(),
-        });
-        Ok(answer)
+        self.cloud.context_v2().await
     }
 
-    /// The fence rule of the library for the one command that makes no
-    /// request: exactly the adopted location under the generation it was
-    /// read in, while the account still serves it. `safe-mode` first.
+    /// Delegates local admission (`nano_cloud_close_stream_v1`) to the library's
+    /// live custody, location epoch and opaque custody stamp check.
     fn admit_local(&self, fence: &NanoCloudHostFenceV1) -> Answer<()> {
-        if self.safe_mode {
-            return refuse(NanoCloudErrorCodeV1::SafeMode);
-        }
-        let (generation, status) = self.account.status_with_generation();
-        let current = self.adopted().clone().is_some_and(|adopted| {
-            adopted.generation == generation
-                && adopted.fence == *fence
-                && serves(&status, &adopted.workspace)
-        });
-        if current {
-            Ok(())
-        } else {
-            refuse(NanoCloudErrorCodeV1::StaleFence)
-        }
+        self.cloud.admit_local(fence)
     }
 
     fn close_stream(
@@ -298,7 +229,7 @@ impl NanoHost {
         match &self.cloud {
             Some(cloud) => cloud.context_v2().await,
             None => Ok(NanoCloudContextAnswerV2 {
-                protocol: NanoCloudContextProtocolV2,
+                protocol: NanoCloudContextProtocolV3,
                 context: None,
             }),
         }

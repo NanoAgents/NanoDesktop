@@ -47,7 +47,8 @@ test('composer attachments, previews and menus run under the app CSP without vio
   const home = page.getByRole('region', { name: 'What should we work on?' });
   const message = home.getByRole('textbox', { name: 'Message' });
   await message.fill('Check this');
-  await home.getByRole('button', { name: 'Attach images or files' }).click();
+  await home.getByRole('button', { name: 'Add', exact: true }).click();
+  await page.getByRole('menuitem', { name: 'Attach images or files' }).click();
   await page.getByRole('dialog', { name: 'Reference this file by its path?' }).getByRole('button', { name: 'Insert references' }).click();
   await paste(page, 'pasted.png');
   const images = home.getByRole('list', { name: 'Attached images' });

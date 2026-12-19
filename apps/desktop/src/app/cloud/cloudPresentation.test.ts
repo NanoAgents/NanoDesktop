@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NanoCloudHistoryMessageV1 } from '../../host-api/nanoCloudWire';
+import { hostFence } from '../../shared/location/workLocation';
 import { CloudDrafts, NEW_CONVERSATION } from './cloudDrafts';
 import { CloudLiveReply } from './cloudLiveReply';
 import { cloudApproval, historyBlocks, liveBlocks, type CloudCopy } from './cloudPresentation';
@@ -120,7 +121,11 @@ describe('cloud live reply', () => {
   });
 });
 
-const OWNER = { location: '["cloud","usr_synthetic01","ws_synthetic01","prf_101"]', accountGeneration: 1 };
+const LOCATION = { kind: 'cloud', accountId: 'usr_synthetic01', workspaceId: 'ws_synthetic01', profileId: 'prf_101' } as const;
+const STAMP_1 = 'prsStamp00000000000001';
+const STAMP_2 = 'prsStamp00000000000002';
+const STAMP_3 = 'prsStamp00000000000003';
+const OWNER = hostFence(LOCATION, 1, STAMP_1);
 const KEY = `piui.location.v1:cloud.drafts:${OWNER.location}`;
 
 function memoryStorage(): Storage {
@@ -149,17 +154,27 @@ describe('cloud drafts', () => {
 
   it('keeps a draft under its stable owner and rebinds it to a new generation of that owner', async () => {
     const drafts = new CloudDrafts();
+    expect(() => drafts.bind({ location: OWNER.location, accountGeneration: 1 }), 'an unstamped cloud fence is refused').toThrow(TypeError);
     drafts.bind(OWNER);
     expect(drafts.set(OWNER, NEW_CONVERSATION, 'Hello')).toBe(true);
     await vi.advanceTimersByTimeAsync(500);
     expect(localStorage.getItem(KEY)).toBe('{"new":"Hello"}');
 
-    const next = { ...OWNER, accountGeneration: 2 };
+    const next = hostFence(LOCATION, 2, STAMP_2);
     drafts.bind(next);
     expect(drafts.get(next, NEW_CONVERSATION)).toBe('Hello');
     expect(drafts.get(OWNER, NEW_CONVERSATION), 'the ended generation reads nothing').toBe('');
     expect(drafts.set(OWNER, NEW_CONVERSATION, 'Late'), 'the ended generation writes nothing').toBe(false);
     expect(drafts.get(next, NEW_CONVERSATION)).toBe('Hello');
+
+    const rotated = hostFence(LOCATION, 2, STAMP_3);
+    drafts.bind(rotated);
+    expect(drafts.get(rotated, NEW_CONVERSATION)).toBe('Hello');
+    expect(drafts.get(next, NEW_CONVERSATION), 'the ended custody stamp reads nothing').toBe('');
+    expect(drafts.set(next, NEW_CONVERSATION, 'Stale'), 'the ended custody stamp writes nothing').toBe(false);
+    expect(localStorage.getItem(KEY)).not.toContain(STAMP_1);
+    expect(localStorage.getItem(KEY)).not.toContain(STAMP_2);
+    expect(localStorage.getItem(KEY)).not.toContain(STAMP_3);
   });
 
   it('clears an acknowledged draft only when nobody edited it meanwhile', () => {

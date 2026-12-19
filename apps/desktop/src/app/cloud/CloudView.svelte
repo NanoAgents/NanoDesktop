@@ -1,7 +1,7 @@
 <script lang="ts">
   import Cloud from '@lucide/svelte/icons/cloud';
   import { t } from '../../features/locale/language';
-  import { Skeleton } from '../../lib/ui';
+  import { Button, Dialog, EmptyState, Skeleton } from '../../lib/ui';
   import { NEW_CONVERSATION } from './cloudDrafts';
   import type { CloudConversations } from './cloudConversations.svelte';
   import CloudComposer from './CloudComposer.svelte';
@@ -21,12 +21,32 @@
   const route = $derived(cloud?.route);
   const status = $derived(cloud?.status(NEW_CONVERSATION));
   const pending = $derived(cloud?.pendingMessage(NEW_CONVERSATION));
+  const graphs = $derived(cloud?.graphs);
+  const leave = $derived(cloud?.leave);
+  const assistants = $derived(cloud?.shortcuts?.available('new') === true);
+  const leaveBusy = $derived(graphs?.editor.busy === true);
+  // The editor and its canvas load only when the pipelines are opened.
+  const loadGraphs = () => import('./CloudGraphs.svelte');
 </script>
 
 {#if cloud === undefined || !cloud.bound || route === undefined}
   <div class="cloud-loading" role="status" aria-label={$t('Reading Nano Cloud…')}>
     <Skeleton lines={5} />
   </div>
+{:else if route.name === 'graphs' && graphs !== undefined}
+  {#key graphs}
+    {#await loadGraphs()}
+      <div class="cloud-loading" role="status" aria-label={$t('Loading cloud pipelines…')}><Skeleton lines={5} /></div>
+    {:then view}
+      <view.default {cloud} {graphs} {workspaceName} />
+    {:catch}
+      <EmptyState title={$t('This view could not be loaded')}>
+        {#snippet actions()}
+          <Button size="sm" onclick={() => cloud.open({ name: 'home' })}>{$t('Conversations')}</Button>
+        {/snippet}
+      </EmptyState>
+    {/await}
+  {/key}
 {:else if route.name === 'conversation'}
   {#key route.sessionId}
     <CloudConversation {cloud} sessionId={route.sessionId} onNew={() => cloud.open({ name: 'home' })} />
@@ -41,6 +61,10 @@
         <p>{$t('Saved in Nano Cloud, workspace {0}.', [workspaceName])}</p>
       {:else}
         <p>{$t('Saved in Nano Cloud.')}</p>
+      {/if}
+      {#if assistants}
+        <!-- Only where creating an assistant is actually offered; the entry itself stays in the sidebar. -->
+        <p class="cloud-home__about">{$t('A new conversation talks to the selected assistant. For a different role and access, create an assistant; your conversations are not published.')}</p>
       {/if}
     </div>
     {#if pending !== undefined}
@@ -62,6 +86,19 @@
       onStop={cloud.stopAction(NEW_CONVERSATION)}
     />
   </section>
+{/if}
+
+{#if cloud !== undefined && leave !== undefined}
+  <!-- Leaving unsaved pipeline changes always waits for an explicit choice. -->
+  <Dialog open title={$t('Save your pipeline changes before leaving?')} size="sm" dismissible={false}
+    onOpenChange={(next) => { if (!next) void cloud.resolveLeave('keep'); }}>
+    <p class="cloud-leave">{$t('The changes are saved to Nano Cloud as a new version. Nothing is started.')}</p>
+    {#snippet footer()}
+      <Button onclick={() => void cloud.resolveLeave('keep')} disabled={leaveBusy}>{$t('Keep editing')}</Button>
+      <Button onclick={() => void cloud.resolveLeave('discard')} disabled={leaveBusy}>{$t('Discard changes')}</Button>
+      <Button variant="primary" loading={leaveBusy} onclick={() => void cloud.resolveLeave('save')}>{$t('Save and continue')}</Button>
+    {/snippet}
+  </Dialog>
 {/if}
 
 <style>
@@ -104,6 +141,10 @@
     margin: 0;
     color: var(--piui-text-muted);
   }
+  .cloud-home__intro .cloud-home__about {
+    max-width: 520px;
+    font-size: var(--piui-text-sm);
+  }
   .cloud-home__pending {
     width: min(760px, calc(100% - 32px));
     margin: 0 auto var(--piui-space-3);
@@ -115,5 +156,8 @@
   .cloud-home__message {
     color: var(--piui-text);
     white-space: pre-wrap;
+  }
+  .cloud-leave {
+    margin: 0;
   }
 </style>

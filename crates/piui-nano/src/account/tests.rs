@@ -540,3 +540,114 @@ fn audio_mime_accepts_audio_only() {
     assert_eq!(audio_mime("audio/"), None);
     assert_eq!(audio_mime("audio/we\r\nbm"), None);
 }
+
+#[tokio::test]
+async fn business_custody_stamp_rotates_on_round_trip_and_refuses_stale_scope() {
+    let fake = FakeNano::start().await;
+    let (account, _store) = fake.signed_in().await;
+    wait_for(&account, |status| status.entitlements.is_some()).await;
+
+    let a1_status = account.status();
+    let stamp_a1 = a1_status
+        .business_custody_stamp
+        .clone()
+        .expect("signed-in status carries a business custody stamp");
+    assert!(crate::pkce::is_custody_stamp(&stamp_a1));
+    assert!(
+        !format!("{a1_status:?}").contains(&stamp_a1),
+        "Debug never prints the custody stamp"
+    );
+    let device_id = a1_status.device.expect("device").id;
+    let a1_scope = business::BoundBusinessScope {
+        workspace_id: "ws_synthetic01".to_owned(),
+        device_id: device_id.clone(),
+        custody_stamp: Some(stamp_a1.clone()),
+    };
+    assert!(account.admit_business(&a1_scope).is_ok());
+
+    // The status names business protocol 3 exactly beside the stamp.
+    assert_eq!(
+        a1_status.business_protocol,
+        Some(crate::status::NanoBusinessProtocolV3)
+    );
+    // A business protocol 2 client (0.3.34) sends its scope without a stamp:
+    // it still decodes, and is refused before any network or token request.
+    let legacy = serde_json::json!({
+        "scope": { "workspaceId": "ws_synthetic01", "deviceId": device_id.clone() },
+        "source": "codex",
+        "version": "v1",
+        "enabled": true,
+    });
+    let legacy: business::Consent = serde_json::from_value(legacy).expect("protocol 2 consent");
+    assert!(legacy.scope.custody_stamp.is_none());
+    let reqs_before = fake.state().clients.len();
+    let tokens_before = fake.state().token_requests;
+    assert_eq!(
+        account.business_consent(&legacy).await.err(),
+        Some(NanoError::SignInRequired)
+    );
+    assert_eq!(fake.state().clients.len(), reqs_before);
+    assert_eq!(fake.state().token_requests, tokens_before);
+
+    // Workspace round trip A -> B -> A2 rotates the stamp and refuses A1 before auth/network.
+    account.select_workspace("ws_synthetic02").await.expect("B");
+    wait_for(&account, |st| {
+        st.entitlements
+            .as_ref()
+            .is_some_and(|e| e.workspace_id == "ws_synthetic02")
+    })
+    .await;
+    let stamp_b = account.status().business_custody_stamp.expect("stamp in B");
+    assert_ne!(stamp_b, stamp_a1);
+
+    account
+        .select_workspace("ws_synthetic01")
+        .await
+        .expect("A2");
+    wait_for(&account, |st| {
+        st.entitlements
+            .as_ref()
+            .is_some_and(|e| e.workspace_id == "ws_synthetic01")
+    })
+    .await;
+    let stamp_a2 = account
+        .status()
+        .business_custody_stamp
+        .expect("stamp in A2");
+    assert_ne!(stamp_a2, stamp_a1);
+    assert_ne!(stamp_a2, stamp_b);
+
+    let reqs_before = fake.state().clients.len();
+    let tokens_before = fake.state().token_requests;
+    assert_eq!(
+        account
+            .business_consent(&business::Consent {
+                scope: a1_scope,
+                source: business::Source::Codex,
+                version: "v1".to_owned(),
+                enabled: true,
+            })
+            .await
+            .err(),
+        Some(NanoError::SignInRequired)
+    );
+    assert_eq!(fake.state().clients.len(), reqs_before);
+    assert_eq!(fake.state().token_requests, tokens_before);
+
+    // Fresh A2 scope is admitted.
+    let a2_scope = business::BoundBusinessScope {
+        workspace_id: "ws_synthetic01".to_owned(),
+        device_id,
+        custody_stamp: Some(stamp_a2),
+    };
+    assert!(account.admit_business(&a2_scope).is_ok());
+
+    // Sign-out clears the stamp and refuses the A2 scope.
+    account.sign_out(false).await.expect("signed out");
+    assert_eq!(account.status().business_custody_stamp, None);
+    assert_eq!(account.status().business_protocol, None);
+    assert_eq!(
+        account.admit_business(&a2_scope).err(),
+        Some(NanoError::SignInRequired)
+    );
+}

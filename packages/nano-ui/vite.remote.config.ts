@@ -6,6 +6,7 @@ import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig, normalizePath, type Plugin } from 'vite';
 import { NANO_REMOTE_COMMANDS, NANO_REMOTE_CHANNELS, NANO_REMOTE_SHELL_CONTRACTS, NANO_REMOTE_SUBPROTOCOL } from '../../contracts/nano-remote-v1';
 import { WORK_STOP_COMMAND } from '../../contracts/work-stop-v1';
+import { WORK_TRANSFER_STATUS_COMMAND } from '../../contracts/work-transfer-status-v1';
 import { FRAME_NAVIGATION_VERSION } from '../../contracts/nano-remote-navigation-v2';
 import { HEADLESS_PROFILE, HEADLESS_STATUS_COMMAND, VIEWER_PROFILE_VERSION } from '../../contracts/nano-headless-status-v1';
 
@@ -88,7 +89,7 @@ function remoteBoundary(): Plugin {
           transport: NANO_REMOTE_SUBPROTOCOL,
           shell: NANO_REMOTE_SHELL_CONTRACTS,
           // Maximum protocol surface only. The connected host grants an actual subset.
-          supportedCommands: [...NANO_REMOTE_COMMANDS, WORK_STOP_COMMAND],
+          supportedCommands: [...NANO_REMOTE_COMMANDS, WORK_STOP_COMMAND, WORK_TRANSFER_STATUS_COMMAND],
           supportedChannels: NANO_REMOTE_CHANNELS,
           entry: 'index.html',
           sourceEncoding: 'utf8-lf',

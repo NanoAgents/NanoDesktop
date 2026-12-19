@@ -437,6 +437,9 @@ pub(crate) fn test_client() -> reqwest::Client {
 /// answer streamed back chunk by chunk as it arrives. A request the other
 /// server never answers drops the connection; a body that fails midway ends
 /// where it failed.
+/// The answer keeps its `Content-Type` and the revision header of a graph
+/// document (`crate::graphs::NANO_CLOUD_GRAPHS_REVISION_HEADER`), every value
+/// as sent.
 async fn forward_to(
     origin: &str,
     method: Method,
@@ -459,6 +462,12 @@ async fn forward_to(
     };
     let status = upstream.status();
     let content_type = upstream.headers().get(http::header::CONTENT_TYPE).cloned();
+    let revisions: Vec<http::HeaderValue> = upstream
+        .headers()
+        .get_all(crate::graphs::NANO_CLOUD_GRAPHS_REVISION_HEADER)
+        .iter()
+        .cloned()
+        .collect();
     let stream = upstream
         .bytes_stream()
         .take_while(|chunk| std::future::ready(chunk.is_ok()))
@@ -470,6 +479,11 @@ async fn forward_to(
         response
             .headers_mut()
             .insert(http::header::CONTENT_TYPE, content_type);
+    }
+    for revision in revisions {
+        response
+            .headers_mut()
+            .append(crate::graphs::NANO_CLOUD_GRAPHS_REVISION_HEADER, revision);
     }
     response
 }

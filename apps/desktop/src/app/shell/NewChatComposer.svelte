@@ -7,7 +7,10 @@
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import Zap from '@lucide/svelte/icons/zap';
   import Brain from '@lucide/svelte/icons/brain';
-  import Route from '@lucide/svelte/icons/route';
+  import Workflow from '@lucide/svelte/icons/workflow';
+  import Paperclip from '@lucide/svelte/icons/paperclip';
+  import FileArchive from '@lucide/svelte/icons/file-archive';
+  import MessageSquareShare from '@lucide/svelte/icons/message-square-share';
   import { onMount, tick, untrack } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { t } from '../../features/locale/language';
@@ -18,7 +21,7 @@
   import type { HarnessCatalogModel, HarnessModelsResult, HarnessResource } from '../../../../../contracts/harness-models-v18';
   import type { HarnessKind, PermissionMode, WorkspaceSummary } from '../../../../../contracts/workspace-v15';
   import { composerSupport, imageSupport } from '../../harness-adapters/composer';
-  import { Spinner, toasts } from '../../lib/ui';
+  import { Menu, Spinner, toasts, type MenuEntry } from '../../lib/ui';
   import ComposerTextarea from '../../lib/ui/ComposerTextarea.svelte';
   import { harnessMeta } from '../harnessMeta';
   import { errorMessage } from '../workspaceStore.svelte';
@@ -117,6 +120,8 @@
   // The Web dialogs waiting for this computer, asked for only when the person opens the list.
   let webOffers = $state.raw<readonly NanoWebDialogOfferV1[] | undefined>();
   let webOffersLoading = $state(false);
+  /** The person wants the list; closing it also drops an answer still on its way. */
+  let webOffersWanted = false;
   let pipelineDetail = $state.raw<ChatPipelineDetail | undefined>();
   let pipelineLoading = $state(false);
   let pipelineError = $state('');
@@ -198,8 +203,8 @@
       // A remote browser cannot read the desktop's files or skills: no `@` file or `$` skill menus.
       : unlessDismissed(activeMention(text, caret, { slash: false, at: !remoteMode && Boolean(workspaceId), dollar: !remoteMode && skillMentions.length > 0, macros: macros.list.length > 0 })),
   );
-  type Menu = { kind: 'macro'; items: ComposerMenuItem[]; names: string[]; found: readonly Macro[] } | { kind: 'file'; items: ComposerMenuItem[]; paths: string[] } | { kind: 'skill'; items: ComposerMenuItem[]; mentions: string[] };
-  const menu = $derived.by((): Menu | undefined => {
+  type Suggestions = { kind: 'macro'; items: ComposerMenuItem[]; names: string[]; found: readonly Macro[] } | { kind: 'file'; items: ComposerMenuItem[]; paths: string[] } | { kind: 'skill'; items: ComposerMenuItem[]; mentions: string[] };
+  const menu = $derived.by((): Suggestions | undefined => {
     if (!mention) return undefined;
     if (mention.trigger === 'space') {
       const found = rankNamed(macros.list, mention.query, MACRO_LIMITS.macros);
@@ -444,7 +449,7 @@
       if (!code.libraries[id]) void code.loadLibrary(id).finally(() => librariesAsked.add(id));
     });
   });
-  // The "Start with a pipeline" row under the composer lists the project's saved pipelines, so their
+  // The "Start with a pipeline" part of the Add menu lists the project's saved pipelines, so their
   // names are read when the project is shown (once per project and composer: the editor saves without
   // telling this store), and the definitions of the first few, which decide whether each can be offered.
   // Nothing here is tracked beyond the project: a refused read would otherwise ask again forever.
@@ -761,6 +766,8 @@
     void webDialogEntry;
     untrack(() => {
       webSequence += 1;
+      // A list that was open is read again for this account.
+      if (webOffersWanted && webDialogEntry) void tick().then(showWebOffers);
       webOffers = undefined;
       webOrigin = undefined;
       webDialog = undefined;
@@ -797,6 +804,7 @@
     webDialogSource = source;
     webOrigin = origin && { transferId: origin.transferId, workspaceId: origin.workspaceId };
     webDialog = dialog;
+    webOffersWanted = false;
     webOffers = undefined;
     textarea?.focus();
     return true;
@@ -828,14 +836,16 @@
 
   /** Asks the host which Web dialogs wait for this computer. Nothing is downloaded or changed. */
   async function showWebOffers(): Promise<void> {
-    if (!canReceiveWeb || webOffersLoading || webDialogOpening || busy) return;
+    if (!webDialogEntry || !canReceiveWeb || webOffersLoading || webDialogOpening || busy) return;
     webOffersLoading = true;
+    webOffersWanted = true;
+    let owner = webOwner;
     try {
-      const owner = webOwner;
       const { loadWebDialogOffers } = await import('./webDialogActions');
-      if (webOwner !== owner || !webDialogEntry) return;
+      owner = webOwner;
+      if (!webDialogEntry) return;
       const outcome = await loadWebDialogOffers();
-      if (webOwner !== owner || !webDialogEntry) return;
+      if (webOwner !== owner || !webDialogEntry || !webOffersWanted) return;
       if (outcome.kind === 'failed') {
         toasts.error($t('Could not load the Web dialogs'), $t(outcome.message));
         return;
@@ -843,6 +853,8 @@
       webOffers = outcome.offers;
     } finally {
       webOffersLoading = false;
+      // The account settled or changed meanwhile (right after a start): the list is read again for the one now signed in.
+      if (webOwner !== owner && webOffersWanted) void showWebOffers();
     }
   }
 
@@ -850,6 +862,7 @@
   async function acceptWebOffer(offer: NanoWebDialogOfferV1): Promise<void> {
     if (!canReceiveWeb || webDialogOpening || busy) return;
     webDialogOpening = true;
+    let gone = false;
     try {
       const owner = webOwner;
       const { acceptWebDialogOffer } = await import('./webDialogActions');
@@ -859,7 +872,7 @@
       if (outcome.kind === 'failed') {
         toasts.error($t('Could not open the saved Web dialog'), $t(outcome.message));
         // An offer that is gone or no longer waits must not stay in the list.
-        if (outcome.code === 'not-found') void showWebOffers();
+        gone = outcome.code === 'not-found';
         return;
       }
       if (!(await adoptWebDialog(outcome.dialog, 'web', owner, offer))) return;
@@ -872,6 +885,7 @@
       }
     } finally {
       webDialogOpening = false;
+      if (gone) void showWebOffers();
     }
   }
 
@@ -944,8 +958,35 @@
     }
     return offered;
   });
-  // No row, not even "More…", until at least one pipeline can really be chosen: a lone link to an empty tab is noise.
-  const showPipelineRow = $derived(pipelinesAllowed && !interfaceMode.hides('pipelines') && !usesPipeline && !fusionMode && !webDialog && Boolean(workspaceId) && rowPipelines.length > 0);
+  // No entry, not even "More…", until at least one pipeline can really be chosen: a lone link to an empty tab is noise.
+  const offersPipelines = $derived(pipelinesAllowed && !interfaceMode.hides('pipelines') && !usesPipeline && !fusionMode && !webDialog && Boolean(workspaceId) && rowPipelines.length > 0);
+
+  /** The menu gives the focus back to its button as it closes; what an entry opens takes the focus after that. */
+  const afterMenu = (act: () => void): void => void setTimeout(act, 50);
+  const offersWeb = $derived(webDialogEntry && !interfaceMode.hides('transfer') && !webDialog);
+  /** What a chat can start from besides files; without any of it the button opens the file chooser at once. */
+  const addItems = $derived.by((): MenuEntry[] => {
+    if (!offersPipelines && !offersWeb) return [];
+    return [
+      { label: $t('Attach images or files'), icon: Paperclip, disabled: !workspaceId || !imageState.supported || (usesPipeline && !fusionMode), onSelect: pick },
+      ...(imageState.supported ? [] : [{ type: 'label' as const, label: $t(imageState.reason ?? 'This harness does not accept images in Nano Desktop.') }]),
+      ...(offersPipelines ? [
+        { type: 'separator' as const },
+        { type: 'label' as const, label: $t('Start with a pipeline') },
+        ...rowPipelines.map((command): MenuEntry => ({ label: command.name || $t('Untitled pipeline'), icon: Workflow, onSelect: () => {
+          chooseExecutor({ kind: 'pipeline', commandId: command.id });
+          afterMenu(() => textarea?.focus());
+        } })),
+        { label: $t('More…'), onSelect: () => afterMenu(() => executorPicker?.show('pipelines')) },
+      ] : []),
+      ...(offersWeb ? [
+        { type: 'separator' as const },
+        { type: 'label' as const, label: $t('Continue with context') },
+        ...(canReceiveWeb ? [{ label: $t('From Nano Web…'), icon: MessageSquareShare, onSelect: () => void showWebOffers() }] : []),
+        { label: $t('From archive…'), icon: FileArchive, onSelect: () => void chooseWebDialog() },
+      ] : []),
+    ];
+  });
 
   function managePipelines(): void {
     if (!workspaceId) return;
@@ -1569,7 +1610,15 @@
     <div class="chips">
       {#if !dictating}
       {#if !remoteMode}
-        <AttachButton images={imageState} busy={attachments.busy} disabled={busy || store.safeMode || !workspaceId || (usesPipeline && !fusionMode)} onPick={pick} />
+        {#if addItems.length}
+          <Menu items={addItems}>
+            {#snippet trigger(props)}
+              <AttachButton menu={props} images={imageState} busy={attachments.busy || webDialogOpening || webOffersLoading} disabled={busy} />
+            {/snippet}
+          </Menu>
+        {:else}
+          <AttachButton images={imageState} busy={attachments.busy || webDialogOpening} disabled={busy || store.safeMode || !workspaceId || (usesPipeline && !fusionMode)} onPick={pick} />
+        {/if}
       {/if}
       {#if !fusionMode}
       {#if lazyPipelines.code}
@@ -1622,7 +1671,7 @@
     <div class="composer__drop" aria-hidden="true">{$t('Drop images or files to attach')}</div>
   {/if}
 </div>
-{#if webDialogEntry && (!interfaceMode.hides('transfer') || webDialog)}
+{#if webDialogEntry && (webDialog || webOffers !== undefined)}
   {#await loadWebDialogRow() then { default: WebDialogRow }}
   <WebDialogRow
     {canReceiveWeb}
@@ -1631,29 +1680,19 @@
     origin={webOrigin}
     opening={webDialogOpening}
     offers={webOffers}
-    loadingOffers={webOffersLoading}
     disabled={busy}
-    onChoose={() => void chooseWebDialog()}
-    onShowOffers={() => void showWebOffers()}
-    onHideOffers={() => (webOffers = undefined)}
+    onHideOffers={() => {
+      webOffersWanted = false;
+      webOffers = undefined;
+      textarea?.focus();
+    }}
     onAccept={(offer) => void acceptWebOffer(offer)}
-    onRemove={() => (webDialog = undefined)}
+    onRemove={() => {
+      webDialog = undefined;
+      textarea?.focus();
+    }}
   />
   {/await}
-{/if}
-{#if showPipelineRow}
-  <div class="pipeline-row" role="group" aria-label={$t('Start with a pipeline')}>
-    <Route size={13} aria-hidden="true" />
-    <span>{$t('Start with a pipeline')}:</span>
-    {#each rowPipelines as command (command.id)}
-      <button type="button" class="pipeline-row__chip" onclick={() => {
-        chooseExecutor({ kind: 'pipeline', commandId: command.id });
-        // The row leaves with the choice, and the focus must not leave with it.
-        textarea?.focus();
-      }}>{command.name || $t('Untitled pipeline')}</button>
-    {/each}
-    <button type="button" class="pipeline-row__chip" onclick={() => executorPicker?.show('pipelines')}>{$t('More…')}</button>
-  </div>
 {/if}
 {#if chatHarness === 'claude-code' && workspaceId && !remoteMode}{#await import('../chat/ClaudeSignInStatus.svelte') then status}<status.default {workspaceId} observe />{/await}{/if}
 {#if workspace && !workspace.personal && workspace.trust !== 'trusted'}
@@ -1773,35 +1812,6 @@
   }
   .notice--error {
     color: var(--piui-danger);
-  }
-  .pipeline-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 6px;
-    margin: var(--piui-space-2) 4px 0;
-    color: var(--piui-text-muted);
-    font-size: var(--piui-text-sm);
-  }
-  .pipeline-row__chip {
-    max-width: 220px;
-    overflow: hidden;
-    padding: 2px 8px;
-    border: 1px solid var(--piui-border-subtle);
-    border-radius: var(--piui-radius-sm);
-    background: transparent;
-    color: var(--piui-text-muted);
-    font: inherit;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .pipeline-row__chip:hover {
-    background: var(--piui-hover);
-    color: var(--piui-text);
-  }
-  .pipeline-row__chip:focus-visible {
-    outline: 2px solid var(--piui-focus);
-    outline-offset: 1px;
   }
   .link {
     padding: 0;

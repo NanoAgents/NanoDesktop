@@ -218,6 +218,80 @@ for (const [type, label] of [
   });
 }
 
+test('the root usage summary is plain text, says when cost is unconfirmed and never shows a missing figure as zero', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 690 });
+  await open(page, 'ru');
+  const panel = page.getByRole('region', { name: 'Выполнение в облаке' });
+  const buttons = await panel.getByRole('button').count();
+  await expect(panel).not.toContainText('Попыток'); // An older server sends no summary.
+  const usage = { kind: 'recorded', attempts: 3, unpriced: 2, confirmedCredits: null, inputTokens: 1200, outputTokens: null, withoutTokens: 1 } as const;
+  await update(page, { ...initial, root: { ...root, usage } });
+  await expect(panel).toContainText('Попыток: 3');
+  await expect(panel).toContainText('токены: вход 1200, выход нет данных');
+  await expect(panel).toContainText('без отчёта о токенах: 1');
+  await expect(panel).toContainText('Стоимость не подтверждена.');
+  await expect(panel).not.toContainText('кредиты');
+  await expect(panel.getByRole('button')).toHaveCount(buttons);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await update(page, { ...initial, root: { ...root, usage: { kind: 'recorded', attempts: 2, unpriced: 0, confirmedCredits: 0, withoutTokens: 0 } } });
+  await expect(panel).toContainText('подтверждено, кредиты: 0');
+  await expect(panel).not.toContainText('Стоимость не подтверждена');
+  // Fractional credits as sent, in the panel language, not rounded to whole credits.
+  await update(page, { ...initial, root: { ...root, usage: { kind: 'recorded', attempts: 2, unpriced: 0, confirmedCredits: 0.125, withoutTokens: 0 } } });
+  await expect(panel).toContainText('подтверждено, кредиты: 0,125');
+  await update(page, { ...initial, root: { ...root, usage: { kind: 'unmetered' } } });
+  await expect(panel).toContainText('Учёт попыток в этом пространстве не ведётся.');
+  await update(page, { ...initial, root: { ...root, usage: { kind: 'partial' } } });
+  await expect(panel).toContainText('итоги не показаны');
+  await expect(panel).not.toContainText('Попыток:');
+  // A recorded run without attempts: "none yet", never a zero cost.
+  await update(page, { ...initial, root: { ...root, usage: { kind: 'recorded', attempts: 0, unpriced: 0, confirmedCredits: null, withoutTokens: 0 } } });
+  await expect(panel.locator('[data-graph-usage]')).toHaveText('Попыток пока не было.');
+  await expect(panel).not.toContainText('кредиты');
+  // A sum next to an unpriced attempt is never sent by the server: the summary and its marker are hidden, so the
+  // host keeps its own line; no figure, zero included, is shown.
+  await update(page, { ...initial, root: { ...root, usage: { ...usage, confirmedCredits: 0 } } });
+  await expect(panel).not.toContainText('Попыток');
+  await expect(panel).not.toContainText('кредиты');
+  await expect(panel.locator('[data-graph-usage]')).toHaveCount(0);
+  // Invalid counts hide the summary and its marker, so the host shows its own; never the run or its stop.
+  await update(page, { ...initial, root: { ...root, usage: { ...usage, attempts: -1 } } });
+  await expect(panel).not.toContainText('Попыток');
+  await expect(panel.locator('[data-graph-usage]')).toHaveCount(0);
+  await expect(panel.getByRole('button', { name: 'Остановить запуск' })).toBeEnabled();
+  // A protocol 1 root has no projected row: no summary or marker, the host keeps its own.
+  await update(page, { ...initial, root: { ...root, kernelProtocol: 1, usage } });
+  await expect(panel.locator('[data-graph-usage]')).toHaveCount(0);
+  expect(await requests(page)).toEqual([]);
+});
+
+test('the summary of a stopped root stays visible after its stop is settled', async ({ page }) => {
+  await open(page, 'en');
+  const panel = page.getByRole('region', { name: 'Cloud execution' });
+  const usage = { kind: 'recorded', attempts: 2, unpriced: 2, confirmedCredits: null, withoutTokens: 2 } as const;
+  await update(page, { ...initial, root: { ...root, usage } });
+  await panel.getByRole('button', { name: 'Stop run' }).click();
+  await panel.getByRole('button', { name: 'Confirm stop' }).press('Enter');
+  expect(await requests(page)).toEqual([{ protocol: 1, type: 'cancel', rootId: id, expectedRevision: 2 }]);
+  // The host's receipt has no summary; its single follow-up read of the settled root brings it back.
+  await update(page, { ...initial, root: { ...root, revision: 3, cancelRequested: true, status: 'cancelled' } });
+  await expect(panel.locator('[data-graph-usage]')).toHaveCount(0);
+  await update(page, { ...initial, root: { ...root, revision: 3, cancelRequested: true, status: 'cancelled', usage } });
+  await expect(panel.getByText('Stopped', { exact: true })).toBeVisible();
+  await expect(panel.locator('[data-graph-usage]')).toContainText('Attempts: 2');
+  await expect(panel.getByRole('button', { name: 'Stop run' })).toHaveCount(0);
+});
+
+test('the usage summary has an English label set', async ({ page }) => {
+  await open(page, 'en');
+  const panel = page.getByRole('region', { name: 'Cloud execution' });
+  await update(page, { ...initial, root: { ...root, usage: { kind: 'recorded', attempts: 1, unpriced: 1, confirmedCredits: null, withoutTokens: 1 } } });
+  await expect(panel).toContainText('Attempts: 1');
+  await expect(panel).toContainText('without a token report: 1');
+  await expect(panel).toContainText('Cost not confirmed.');
+  await expect(panel).not.toContainText('tokens: input');
+});
+
 test('the host can keep its stop control when a snapshot is rejected', async ({ page }) => {
   await open(page, 'en');
   const panel = page.getByRole('region', { name: 'Cloud execution' });

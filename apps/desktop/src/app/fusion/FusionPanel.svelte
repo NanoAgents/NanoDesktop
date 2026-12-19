@@ -4,6 +4,12 @@
 </script>
 
 <script lang="ts">
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
+  import Ellipsis from '@lucide/svelte/icons/ellipsis';
+  import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
+  import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
+  import Unplug from '@lucide/svelte/icons/unplug';
+  import { SvelteMap } from 'svelte/reactivity';
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import Square from '@lucide/svelte/icons/square';
@@ -11,7 +17,7 @@
   import { tick } from 'svelte';
   import { t } from '../../features/locale/language';
   import { reasoningLabel } from '../../features/locale/reasoningLabel';
-  import { Badge, Button, Spinner, StatusDot } from '../../lib/ui';
+  import { Badge, Button, IconButton, Menu, Spinner, StatusDot, type MenuEntry } from '../../lib/ui';
   import { harnessMeta } from '../harnessMeta';
   import HarnessMark from '../shell/HarnessMark.svelte';
   import { FUSION_PERMISSION_CHOICES, pairKey, sidekickModelRequiresRestart } from './fusionPair';
@@ -55,7 +61,7 @@
   };
 
   const briefs = $derived(journal ? briefsNewestFirst(journal) : []);
-  const shownBriefs = $derived(showAll ? briefs : briefs.slice(0, INITIAL_BRIEFS));
+  const shownBriefs = $derived(showAll ? briefs : briefs.filter((brief, index) => index < INITIAL_BRIEFS || needsDecision(brief)));
   const working = $derived(journal ? ['working', 'waitingApproval', 'stopping'].includes(journal.sidekick) : false);
   const locked = $derived(safeMode || model.busy !== '');
   const uid = $props.id();
@@ -66,11 +72,14 @@
   let initialDraftKey = $state('');
   let ready = $state(false);
   let editor = $state<HTMLElement>();
-  let editTrigger: HTMLElement | undefined;
+  let menuHost = $state<HTMLElement>();
+  /** The change a person asked for that cannot be made now: its reason is then shown. */
+  let refused = $state<FusionSidekickChangeKindV1>();
 
   const changeReason = $derived(journal?.sidekickChangeBlock ?? (!trusted ? 'NOT_TRUSTED' : undefined));
   const replaceReason = $derived(changeReason ?? journal?.sidekickReplaceBlock);
   const reasonText = (code: string): string => fusionErrorText({ code });
+  const refusedReason = $derived(refused === 'replace' ? replaceReason : refused === 'model' ? changeReason : undefined);
   const current = $derived(journal?.sessions.find((session) => !session.retired));
   const canDetach = $derived(journal?.sidekickReplaceBlock === 'FUSION_SIDEKICK_ATTACHED');
   const losesContext = $derived(editing === 'replace' || Boolean(draft && current
@@ -79,9 +88,31 @@
   const editorReason = $derived((editing === 'replace' ? replaceReason : changeReason)
     ?? (stale ? 'CONFLICT' : undefined));
 
-  async function edit(kind: FusionSidekickChangeKindV1, trigger: HTMLElement): Promise<void> {
+  const retired = $derived(journal ? journal.sessions.filter((session) => session.retired).reverse() : []);
+  /** A round whose end or delivery is unknown waits for the person's decision. */
+  const needsDecision = (brief: FusionBriefV1): boolean => brief.rounds.some((round) => round.state === 'uncertain' || (round.state === 'finished' && round.delivery?.state === 'uncertain'));
+  const toggled = new SvelteMap<string, boolean>();
+  const isOpen = (brief: FusionBriefV1): boolean => needsDecision(brief) || toggled.get(brief.briefId) === true;
+
+  /** The menu gives the focus back to its button as it closes; the editor takes it after that. */
+  function change(kind: FusionSidekickChangeKindV1): void {
+    refused = (kind === 'replace' ? replaceReason : changeReason) ? kind : undefined;
+    if (!refused) setTimeout(() => void edit(kind), 50);
+  }
+
+  const actions = $derived.by((): MenuEntry[] => journal ? [
+    ...(current ? [{ label: $t('Open the sidekick conversation'), icon: ExternalLink, onSelect: () => onOpenSession(current.sessionId) }] : []),
+    { label: $t('Change sidekick model'), icon: SlidersHorizontal, disabled: locked || editing !== undefined, onSelect: () => change('model') },
+    { label: $t('Replace sidekick'), icon: ArrowLeftRight, disabled: locked || editing !== undefined, onSelect: () => change('replace') },
+    ...(!working && canDetach ? [{ label: $t('Detach sidekick'), icon: Unplug, disabled: locked, onSelect: () => void stopSidekick() }] : []),
+    { label: $t('Stop pair'), icon: OctagonX, disabled: locked, onSelect: () => void model.act('stopPair', { type: 'stopPair', leadSessionId: model.leadSessionId }) },
+    { type: 'separator' },
+    { label: $t('Reset sidekick…'), icon: RotateCcw, danger: true, disabled: locked || journal.sidekick === 'none', onSelect: () => onConfirm({ kind: 'reset' }) },
+  ] : []);
+  const stopSidekick = () => model.act('stopSidekick', { type: 'stopSidekick', leadSessionId: model.leadSessionId });
+
+  async function edit(kind: FusionSidekickChangeKindV1): Promise<void> {
     if (!journal) return;
-    editTrigger = trigger;
     draft = journal.pair;
     if (kind === 'model' && !draft.sidekick.model && journal.sidekickCurrentModel) {
       draft = { ...draft, sidekick: { ...draft.sidekick, model: journal.sidekickCurrentModel } };
@@ -98,7 +129,7 @@
     editing = undefined;
     draft = undefined;
     await tick();
-    editTrigger?.focus();
+    menuHost?.querySelector('button')?.focus();
   }
 
   async function confirmChange(): Promise<void> {
@@ -124,43 +155,28 @@
 </script>
 
 <div class="panel">
-  <span class="panel__streak" aria-hidden="true"></span>
-  <header class="panel__head">
-    <h2>{$t('Fusion pair')}</h2>
-    {#if model.loading && !journal}<Spinner size={14} />{/if}
-  </header>
-
   {#if journal}
-    <section class="roles" aria-label={$t('Pair')}>
-      <div class="role">
-        <span class="role__name">{$t('Lead')}</span>
-        <span class="role__who">
-          <HarnessMark kind={journal.pair.lead.harness} size={16} />
-          <strong>{harnessMeta(journal.pair.lead.harness).label}</strong>
-        </span>
-        <span class="role__line">{roleLine(journal.pair.lead)}</span>
-      </div>
-      <div class="role">
-        <span class="role__name">{$t('Sidekick')}</span>
-        <span class="role__who">
-          <HarnessMark kind={journal.pair.sidekick.harness} size={16} />
-          <strong>{harnessMeta(journal.pair.sidekick.harness).label}</strong>
-          <span class="role__state">
-            <StatusDot status={sidekickStateDot(journal.sidekick)} />
-            {$t(sidekickStateLabel(journal.sidekick))}
-          </span>
-        </span>
-        <span class="role__line">{roleLine(journal.pair.sidekick)}</span>
-      </div>
-    </section>
-
-    <dl class="stats" aria-label={$t('Statistics')}>
-      <div><dt>{$t('Briefs')}</dt><dd>{journal.stats.briefs}</dd></div>
-      <div><dt>{$t('Accepted')}</dt><dd>{journal.stats.accepted}</dd></div>
-      <div><dt>{$t('Rejected')}</dt><dd>{journal.stats.rejected}</dd></div>
-      <div><dt>{$t('Taken over')}</dt><dd>{journal.stats.takenOver}</dd></div>
-      <div><dt>{$t('Rounds')}</dt><dd>{journal.stats.rounds}</dd></div>
-    </dl>
+    <header class="sidekick">
+      <HarnessMark kind={journal.pair.sidekick.harness} size={20} />
+      <strong>{harnessMeta(journal.pair.sidekick.harness).label}</strong>
+      <StatusDot status={sidekickStateDot(journal.sidekick)} />
+      <span class="sidekick__state">{$t(sidekickStateLabel(journal.sidekick))}</span>
+      {#if working}
+        <Button size="sm" disabled={locked} loading={model.busy === 'stopSidekick'} onclick={() => void stopSidekick()}>
+          {#snippet leading()}<Square />{/snippet}
+          {$t('Stop sidekick')}
+        </Button>
+      {/if}
+      <span bind:this={menuHost}>
+        <Menu align="end" items={actions}>
+          {#snippet trigger(props)}
+            <IconButton label={$t('Pair actions')} tooltip={false} {...props}><Ellipsis /></IconButton>
+          {/snippet}
+        </Menu>
+      </span>
+    </header>
+    <p class="hint">{roleLine(journal.pair.sidekick)}</p>
+    {#if refusedReason}<p class="hint" role="status">{$t(reasonText(refusedReason))}</p>{/if}
 
     {#if journal.sidekick === 'waitingApproval'}
       {@const waiting = [...journal.sessions].reverse().find((session) => !session.retired)}
@@ -193,35 +209,6 @@
       </form>
     {/if}
 
-    <div class="actions" role="group" aria-label={$t('Pair actions')}>
-      <Button size="sm" disabled={locked || (!working && !canDetach)} loading={model.busy === 'stopSidekick'} onclick={() => void model.act('stopSidekick', { type: 'stopSidekick', leadSessionId: model.leadSessionId })}>
-        {#snippet leading()}<Square />{/snippet}
-        {$t(working ? 'Stop sidekick' : 'Detach sidekick')}
-      </Button>
-      <Button size="sm" disabled={locked} loading={model.busy === 'stopPair'} onclick={() => void model.act('stopPair', { type: 'stopPair', leadSessionId: model.leadSessionId })}>
-        {#snippet leading()}<OctagonX />{/snippet}
-        {$t('Stop pair')}
-      </Button>
-      <Button size="sm" variant="danger" disabled={locked || journal.sidekick === 'none'} loading={model.busy === 'resetSidekick'} onclick={() => onConfirm({ kind: 'reset' })}>
-        {#snippet leading()}<RotateCcw />{/snippet}
-        {$t('Reset sidekick…')}
-      </Button>
-      <Button
-        size="sm"
-        disabled={locked || Boolean(changeReason) || editing !== undefined}
-        aria-describedby={changeReason ? `${uid}-change-reason` : undefined}
-        onclick={(event) => void edit('model', event.currentTarget)}
-      >{$t('Change sidekick model')}</Button>
-      <Button
-        size="sm"
-        disabled={locked || Boolean(replaceReason) || editing !== undefined}
-        aria-describedby={replaceReason ? (changeReason ? `${uid}-change-reason` : `${uid}-replace-reason`) : undefined}
-        onclick={(event) => void edit('replace', event.currentTarget)}
-      >{$t('Replace sidekick')}</Button>
-    </div>
-    {#if changeReason}<p class="hint" id="{uid}-change-reason">{ $t(reasonText(changeReason)) }</p>
-    {:else if replaceReason}<p class="hint" id="{uid}-replace-reason">{ $t(reasonText(replaceReason)) }</p>{/if}
-
     {#if editing && draft}
       <section class="sidekick-editor" bind:this={editor} tabindex="-1" aria-labelledby="{uid}-editor-title">
         <h3 id="{uid}-editor-title">{$t(editing === 'model' ? 'Change sidekick model' : 'Replace sidekick')}</h3>
@@ -233,7 +220,7 @@
         {#if losesContext}
           <p class="hint">{$t('This starts a fresh sidekick conversation with no earlier context.')}</p>
         {/if}
-        {#if editorReason && editorReason !== changeReason && editorReason !== replaceReason}
+        {#if editorReason}
           <p class="hint" role="status">{$t(reasonText(editorReason))}</p>
         {/if}
         <div class="actions">
@@ -259,26 +246,25 @@
 
   {#if journal}
     <section class="briefs" aria-label={$t('Briefs')}>
-      <h3>{$t('Briefs')}</h3>
       {#if briefs.length === 0}
         <p class="hint">{$t('No briefs yet.')}</p>
       {:else}
+        <h3>{$t('Briefs · {0}', [briefs.length])}</h3>
         <ul class="list">
           {#each shownBriefs as brief (brief.briefId)}
             <li class="brief">
-              <div class="brief__head">
-                <span class="brief__id" title={brief.briefId}>{brief.briefId.slice(0, 8)}</span>
-                <strong class="brief__title" title={brief.title}>{brief.title}</strong>
-                <Badge tone={briefTone(brief)}>{$t(briefStateLabel(brief.state))}</Badge>
-                {#if brief.outcome}<Badge tone={briefTone(brief)}>{$t(briefOutcomeLabel(brief.outcome))}</Badge>{/if}
-              </div>
+              <button type="button" class="brief__head" aria-expanded={isOpen(brief)} title={brief.title} onclick={() => toggled.set(brief.briefId, !isOpen(brief))}>
+                <span class="brief__arrow"><ChevronRight size={14} aria-hidden="true" /></span>
+                <span class="brief__title">{brief.title}</span>
+                <Badge tone={briefTone(brief)}>{$t(brief.outcome ? briefOutcomeLabel(brief.outcome) : briefStateLabel(brief.state))}</Badge>
+              </button>
+              {#if isOpen(brief)}
               <ul class="rounds">
                 {#each brief.rounds as round (round.roundId)}
                   <li class="round">
                     <div class="round__head">
                       <StatusDot status={roundDot(round)} />
-                      <span class="round__id" title={round.roundId}>{round.roundId.slice(0, 8)}</span>
-                      <span>{round.kind === 'brief' ? $t('Brief') : $t('Follow-up')}</span>
+                      <span title={round.roundId}>{round.kind === 'brief' ? $t('Brief') : $t('Follow-up')}</span>
                       <span class="round__sep" aria-hidden="true">·</span>
                       <span>{$t(roundStateLabel(round.state))}</span>
                       {#if round.outcome && round.state === 'finished'}<span class="round__sep" aria-hidden="true">·</span><span>{$t(roundOutcomeLabel(round.outcome))}</span>{/if}
@@ -340,6 +326,7 @@
                   </li>
                 {/each}
               </ul>
+              {/if}
             </li>
           {/each}
         </ul>
@@ -351,25 +338,19 @@
       {/if}
     </section>
 
-    {#if journal.sessions.length}
-      <section class="sessions" aria-label={$t('Sidekick sessions')}>
-        <h3>{$t('Sidekick sessions')}</h3>
+    {#if retired.length}
+      <details class="sessions">
+        <summary>{$t('Earlier sidekick conversations · {0}', [retired.length])}</summary>
         <ul class="list">
-          {#each [...journal.sessions].reverse() as session (session.sessionId)}
+          {#each retired as session (session.sessionId)}
             <li class="session">
               <HarnessMark kind={session.harness} size={16} />
-              <span class="session__name">{harnessMeta(session.harness).label}</span>
-              <Badge tone={session.retired ? 'neutral' : 'accent'}>{session.retired ? $t('Retired') : $t('Current')}</Badge>
-              {#if session.retired && session.retiredReason}<span class="session__reason" title={session.retiredReason}>{session.retiredReason}</span>{/if}
-              <span class="session__gap"></span>
-              <Button size="sm" variant="ghost" onclick={() => onOpenSession(session.sessionId)} aria-label={$t('Open the sidekick conversation ({0})', [harnessMeta(session.harness).label])}>
-                {#snippet leading()}<ExternalLink />{/snippet}
-                {$t('Open')}
-              </Button>
+              <span class="session__reason" title={session.retiredReason}>{session.retiredReason ?? harnessMeta(session.harness).label}</span>
+              <Button size="sm" variant="ghost" onclick={() => onOpenSession(session.sessionId)} aria-label={$t('Open the sidekick conversation ({0})', [harnessMeta(session.harness).label])}>{$t('Open')}</Button>
             </li>
           {/each}
         </ul>
-      </section>
+      </details>
     {/if}
   {/if}
 </div>
@@ -377,13 +358,19 @@
 <style>
   .steer {
     display: grid;
+    justify-items: end;
     gap: var(--piui-space-2);
+  }
+  .steer__label,
+  .steer__input {
+    width: 100%;
   }
   .steer__label {
     font-size: var(--piui-text-sm);
     color: var(--piui-text-muted);
   }
   .steer__input {
+    box-sizing: border-box;
     resize: vertical;
     font: inherit;
     padding: var(--piui-space-2);
@@ -397,107 +384,24 @@
     position: relative;
     display: grid;
     gap: var(--piui-space-3);
-    padding: var(--piui-space-4) var(--piui-space-3) var(--piui-space-3);
-    background: radial-gradient(120% 40% at 100% 0%, color-mix(in srgb, var(--piui-decoration-primary) 8%, transparent), transparent 60%);
+    padding: var(--piui-space-3);
   }
-  .panel__streak {
-    position: absolute;
-    top: 0;
-    left: 0;
-    width: 62%;
-    height: 2px;
-    background: linear-gradient(90deg, var(--piui-decoration-primary), var(--piui-decoration-secondary) 55%, transparent);
-    clip-path: var(--piui-decoration-line-shape);
-    pointer-events: none;
-  }
-  .panel__head {
-    display: flex;
-    align-items: center;
-    gap: var(--piui-space-2);
-  }
-  h2,
   h3 {
     margin: 0;
-  }
-  h2 {
-    font-size: var(--piui-text-lg);
-    font-weight: var(--piui-weight-semibold);
-  }
-  h3 {
-    color: var(--piui-decoration-primary);
-    font-size: 10px;
-    font-weight: var(--piui-weight-semibold);
-    letter-spacing: 0.14em;
-    text-transform: uppercase;
-  }
-  .roles {
-    display: grid;
-    gap: var(--piui-space-2);
-  }
-  .role {
-    display: grid;
-    gap: 2px;
-    padding: var(--piui-space-2) var(--piui-space-3);
-    border: 1px solid var(--piui-border-subtle);
-    border-left: 3px solid var(--piui-decoration-primary);
-    border-radius: var(--piui-radius-sm);
-    background: var(--piui-surface-2);
-  }
-  .role:nth-child(2) {
-    border-left-color: var(--piui-decoration-secondary);
-  }
-  .role__name {
     color: var(--piui-text-muted);
-    font-size: var(--piui-text-xs);
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+    font-size: var(--piui-text-sm);
+    font-weight: var(--piui-weight-medium);
   }
-  .role__who {
+  .sidekick {
     display: flex;
     align-items: center;
     gap: var(--piui-space-2);
+  }
+  .sidekick__state {
+    flex: 1;
     min-width: 0;
-  }
-  .role__state {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    margin-left: auto;
     color: var(--piui-text-muted);
     font-size: var(--piui-text-sm);
-  }
-  .role__line {
-    overflow: hidden;
-    color: var(--piui-text-muted);
-    font-size: var(--piui-text-sm);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .stats {
-    display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-    gap: var(--piui-space-2);
-    margin: 0;
-  }
-  .stats div {
-    display: grid;
-    gap: 2px;
-    padding: 4px 6px;
-    border: 1px solid var(--piui-border-subtle);
-    border-radius: var(--piui-radius-xs);
-    text-align: center;
-  }
-  .stats dt {
-    overflow: hidden;
-    color: var(--piui-text-muted);
-    font-size: var(--piui-text-xs);
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .stats dd {
-    margin: 0;
-    font-family: var(--piui-font-mono);
-    font-weight: var(--piui-weight-semibold);
   }
   .actions {
     display: flex;
@@ -536,7 +440,7 @@
   .list,
   .rounds {
     display: grid;
-    gap: var(--piui-space-2);
+    gap: 2px;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -544,33 +448,46 @@
   .brief {
     display: grid;
     gap: 4px;
-    padding: var(--piui-space-2);
-    border: 1px solid var(--piui-border-subtle);
-    border-radius: var(--piui-radius-sm);
   }
   .brief__head {
     display: flex;
     align-items: center;
     gap: var(--piui-space-2);
     min-width: 0;
+    min-height: var(--piui-control-md);
+    padding: 0 var(--piui-space-1);
+    border: 0;
+    border-radius: var(--piui-radius-sm);
+    background: transparent;
+    color: var(--piui-text);
+    font: inherit;
+    text-align: left;
   }
-  .brief__id,
-  .round__id {
+  .brief__head:hover {
+    background: var(--piui-hover);
+  }
+  .brief__head:focus-visible {
+    outline: 2px solid var(--piui-focus);
+    outline-offset: -2px;
+  }
+  .brief__arrow {
+    display: inline-flex;
     flex: none;
-    color: var(--piui-text-disabled);
-    font-family: var(--piui-font-mono);
-    font-size: var(--piui-text-xs);
+    color: var(--piui-text-muted);
+  }
+  .brief__head[aria-expanded='true'] .brief__arrow {
+    transform: rotate(90deg);
   }
   .brief__title {
+    flex: 1;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .rounds {
-    gap: 4px;
-    padding-left: var(--piui-space-3);
-    border-left: 1px solid var(--piui-border-subtle);
+    gap: var(--piui-space-2);
+    padding: 0 var(--piui-space-1) var(--piui-space-2) 26px;
   }
   .round {
     display: grid;
@@ -623,18 +540,18 @@
     gap: var(--piui-space-2);
     min-width: 0;
   }
-  .session__name {
-    flex: none;
+  .sessions summary {
+    color: var(--piui-text-muted);
+    font-size: var(--piui-text-sm);
+    cursor: pointer;
   }
   .session__reason {
+    flex: 1;
     min-width: 0;
     overflow: hidden;
     color: var(--piui-text-muted);
     font-size: var(--piui-text-xs);
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .session__gap {
-    flex: 1;
   }
 </style>

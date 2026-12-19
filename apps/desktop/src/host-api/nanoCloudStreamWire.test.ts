@@ -34,9 +34,31 @@ function union(contract: string, name: string): string[] {
   return body.split("'").filter((_, index) => index % 2 === 1);
 }
 
-const FENCE = fixture.fence as HostFenceV1;
+const STAMP = 'AAAAAAAAAAAAAAAAAAAAAA';
+const stampCloudFence = <T,>(value: T): T => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
+  const record = value as Record<string, unknown>;
+  if (typeof record.location === 'string' && record.location.startsWith('["cloud",')
+    && typeof record.accountGeneration === 'number' && !Object.hasOwn(record, 'custodyStamp')) {
+    return { ...record, custodyStamp: STAMP } as T;
+  }
+  return value;
+};
+const stampPayload = (command: string, value: unknown): unknown => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
+  const record = value as Record<string, unknown>;
+  if (command === 'context') {
+    if (typeof record.context === 'object' && record.context !== null && !Array.isArray(record.context)
+      && !Object.hasOwn(record.context, 'custodyStamp')) {
+      return { ...record, context: { ...(record.context as Record<string, unknown>), custodyStamp: STAMP } };
+    }
+    return value;
+  }
+  return Object.hasOwn(record, 'fence') ? { ...record, fence: stampCloudFence(record.fence) } : value;
+};
+const FENCE: HostFenceV1 = { ...(fixture.fence as HostFenceV1), custodyStamp: STAMP };
 const location = v1Fixture.context.host.location as CloudWorkLocationV1;
-const issued = requestFence(hostFence(location, FENCE.accountGeneration), 3);
+const issued = requestFence(hostFence(location, FENCE.accountGeneration, STAMP), 3);
 const STREAM = fixture.identity.streamId;
 
 type Vector = { readonly command: string; readonly value: unknown };
@@ -44,11 +66,13 @@ const v2Command = (vector: Vector) => vector.command as NanoCloudStreamCommandV2
 const v1Command = (vector: Vector) => vector.command as NanoCloudAnswerCommandV1;
 
 describe('v2 stream answers', () => {
-  it('decodes every answer the host serializes, unchanged and frozen', () => {
+  it('decodes every stamped answer the host serializes, refuses unstamped ones and freezes the result', () => {
     expect(fixture.hostAnswers.valid.length).toBe(18);
     for (const vector of fixture.hostAnswers.valid) {
-      const decoded = decodeNanoCloudStreamAnswer(v2Command(vector), vector.value);
-      expect(decoded, JSON.stringify(vector)).toEqual(vector.value);
+      expect(decodeNanoCloudStreamAnswer(v2Command(vector), vector.value), 'unstamped refused').toBeUndefined();
+      const stamped = stampPayload(vector.command, vector.value);
+      const decoded = decodeNanoCloudStreamAnswer(v2Command(vector), stamped);
+      expect(decoded, JSON.stringify(vector)).toEqual(stamped);
       expect(Object.isFrozen(decoded)).toBe(true);
     }
   });
@@ -56,13 +80,14 @@ describe('v2 stream answers', () => {
   it('refuses every listed answer outside the contract', () => {
     for (const vector of fixture.hostAnswers.invalid) {
       expect(decodeNanoCloudStreamAnswer(v2Command(vector), vector.value), vector.case).toBeUndefined();
+      expect(decodeNanoCloudStreamAnswer(v2Command(vector), stampPayload(vector.command, vector.value)), `${vector.case} (stamped)`).toBeUndefined();
     }
   });
 
   it('reads a frame through the v1 frame rules: every v1 host event frame is a v2 read frame', () => {
     expect(v1Fixture.hostEvents.length).toBeGreaterThan(0);
     for (const event of v1Fixture.hostEvents) {
-      const answer = { protocol: 2, fence: event.fence, streamId: event.streamId, outcome: 'frame', turnId: event.turnId, frame: event.frame };
+      const answer = { protocol: 2, fence: stampCloudFence(event.fence), streamId: event.streamId, outcome: 'frame', turnId: event.turnId, frame: event.frame };
       expect(decodeNanoCloudStreamAnswer('readStream', answer)).toEqual(answer);
     }
     for (const event of v1Fixture.invalidHostEvents) {
@@ -77,7 +102,7 @@ describe('v2 stream answers', () => {
   });
 
   it('refuses hostile shapes: accessors, symbols, prototypes and hidden properties', () => {
-    const base = fixture.hostAnswers.valid.find((vector) => vector.command === 'readStream')!.value as Record<string, unknown>;
+    const base = stampPayload('readStream', fixture.hostAnswers.valid.find((vector) => vector.command === 'readStream')!.value) as Record<string, unknown>;
     const accessor = { ...base };
     Object.defineProperty(accessor, 'streamId', { get: () => STREAM, enumerable: true });
     expect(decodeNanoCloudStreamAnswer('readStream', accessor)).toBeUndefined();
@@ -87,7 +112,7 @@ describe('v2 stream answers', () => {
     Object.defineProperty(hidden, 'extra', { value: 1, enumerable: false });
     expect(decodeNanoCloudStreamAnswer('readStream', hidden)).toBeUndefined();
 
-    const send = fixture.hostAnswers.valid[0]!.value as Record<string, unknown>;
+    const send = stampPayload('send', fixture.hostAnswers.valid[0]!.value) as Record<string, unknown>;
     const getter = { ...send };
     Object.defineProperty(getter, 'protocol', { get: () => 2, enumerable: true });
     expect(decodeNanoCloudStreamAnswer('send', getter)).toBeUndefined();
@@ -103,21 +128,24 @@ describe('v2 stream answers', () => {
 describe('compatibility between stream protocols', () => {
   it('the v2 decoder refuses every v1 answer and the v1 decoder every v2 answer', () => {
     for (const vector of fixture.compatibility.v1AnswersRefusedByV2) {
-      expect(decodeNanoCloudAnswer(v1Command(vector), vector.value), 'a valid v1 answer').toEqual(vector.value);
-      expect(decodeNanoCloudStreamAnswer(v2Command(vector), vector.value)).toBeUndefined();
+      const stamped = stampPayload(vector.command, vector.value);
+      expect(decodeNanoCloudAnswer(v1Command(vector), stamped), 'a valid v1 answer').toEqual(stamped);
+      expect(decodeNanoCloudStreamAnswer(v2Command(vector), stamped)).toBeUndefined();
     }
     for (const vector of fixture.compatibility.v2AnswersRefusedByV1) {
-      expect(decodeNanoCloudStreamAnswer(v2Command(vector), vector.value), 'a valid v2 answer').toEqual(vector.value);
-      expect(decodeNanoCloudAnswer(v1Command(vector), vector.value)).toBeUndefined();
+      const stamped = stampPayload(vector.command, vector.value);
+      expect(decodeNanoCloudStreamAnswer(v2Command(vector), stamped), 'a valid v2 answer').toEqual(stamped);
+      expect(decodeNanoCloudAnswer(v1Command(vector), stamped)).toBeUndefined();
     }
-    const pushed = fixture.compatibility.v1EventRefusedAsReadAnswer;
+    const pushed = stampPayload('event', fixture.compatibility.v1EventRefusedAsReadAnswer);
     expect(decodeNanoCloudStreamEvent(pushed)).toEqual(pushed);
     expect(decodeNanoCloudStreamAnswer('readStream', pushed)).toBeUndefined();
   });
 
   it('every v1 answer of the v1 fixture keeps decoding with its v1 decoder', () => {
     for (const vector of v1Fixture.hostAnswers.valid) {
-      expect(decodeNanoCloudAnswer(v1Command(vector), vector.value)).toEqual(vector.value);
+      const stamped = stampPayload(vector.command, vector.value);
+      expect(decodeNanoCloudAnswer(v1Command(vector), stamped)).toEqual(stamped);
     }
   });
 
@@ -155,7 +183,7 @@ describe('v2 refusals', () => {
 describe('the read request', () => {
   it('is the host part of the fence and the issued stream id', () => {
     const request = nanoCloudReadStreamRequest(issued, STREAM);
-    expect(request).toEqual(fixture.requests.readStream.valid[0]);
+    expect(request).toEqual({ ...fixture.requests.readStream.valid[0], fence: FENCE });
     expect(Object.isFrozen(request)).toBe(true);
     expect(Object.keys(request)).not.toContain('ownerGeneration');
   });

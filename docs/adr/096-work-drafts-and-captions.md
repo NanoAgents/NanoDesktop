@@ -58,3 +58,19 @@ for the same member does not authorize another request. After a reply the
 browser must explicitly obtain new terms. An unavailable editor falls back
 to manual input. No storage, transport, provider, pricing or IPC change is
 introduced by the comparison.
+
+## View two published revisions
+
+A host that shows two published revisions of a document uses the separate
+`mountRevisionRead` export of the same artifact (`RevisionReadOptionsV1`).
+`RevisionReviewOptionsV1` and `mountRevisionReview` are unchanged, and the
+desktop draft editor keeps its hand-off. The entry mounts the same component
+in a fixed view-only mode: it compares at once and has no editable text,
+decision, final text, consent or hand-off, and it accepts no callback. Each
+line is one published fragment. The component names both sides with the
+host's labels, counts their fragments and says that published fragments are
+compared, not source files. Disposal removes both texts from the page.
+
+An artifact without `mountRevisionRead` predates this mode. Its host must
+show the comparison as unavailable. It must not fall back to
+`mountRevisionReview`, which would offer a draft hand-off.

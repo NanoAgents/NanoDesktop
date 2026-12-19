@@ -17,6 +17,12 @@
  *   answer and every stream event repeats the fence; the WebView drops one
  *   whose fence is not its current {@link RequestFenceV1}
  *   (`acceptNanoCloudFence` in `apps/desktop/src/host-api/nanoCloudWire.ts`).
+ * - Context protocol 3 (`NANO_CLOUD_CONTEXT_PROTOCOL_V3`, work-location-v1.ts):
+ *   the context answer carries the host's opaque `custodyStamp` and every
+ *   cloud fence repeats it. A fence without the current stamp, such as one
+ *   from a WebView before protocol 3, still decodes and is refused with
+ *   `stale-fence` before admission or any request. The other answers of this
+ *   family keep `protocol: 1`.
  * - No Nano request is made in safe mode (the context is `null`, every other
  *   command is refused with `safe-mode`), while not signed in or for a stale
  *   fence (`stale-fence`), while the selected workspace's entitlements do not
@@ -543,7 +549,8 @@ export function nanoCloudCursorVerdict(cursor: number, seq: number): NanoCloudCu
 
 /** `nano_cloud_context_v1`. `null` while there is no cloud location (see the module notes). */
 export interface NanoCloudContextAnswerV1 {
-  readonly protocol: 1;
+  /** Context protocol 3 (`NANO_CLOUD_CONTEXT_PROTOCOL_V3`); 1 was the answer before custody stamps. */
+  readonly protocol: 3;
   readonly context: CloudLocationContextV1 | null;
 }
 

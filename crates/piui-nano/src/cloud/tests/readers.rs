@@ -9,7 +9,7 @@
 //! barrier, not a sleep.
 
 use super::super::readers::{Opened, Read, Readers};
-use super::custody::{ROUND_TRIPS, RoundTrip, hold, round_trip, switch_workspace};
+use super::custody::{ROUND_TRIPS, hold, round_trip, switch_workspace};
 use super::*;
 use crate::testing::CloudHold;
 
@@ -219,6 +219,7 @@ fn scripted_fence() -> NanoCloudHostFenceV1 {
     NanoCloudHostFenceV1 {
         location: r#"["cloud","usr_synthetic01","ws_synthetic01","prf_101"]"#.to_owned(),
         account_generation: Some(1),
+        custody_stamp: Some("AAAAAAAAAAAAAAAAAAAAAA".to_owned()),
     }
 }
 
@@ -825,11 +826,15 @@ async fn an_idle_reader_is_dropped_when_its_custody_ends_and_its_frames_are_not_
         round_trip(kind, &server, &account, &cloud, &fence).await;
         upstream_released(&sender).await;
         assert_eq!(cloud.open_readers(), 0, "{kind:?}");
-        if matches!(kind, RoundTrip::Workspace) {
-            assert_eq!(open_location(&cloud).await, fence);
-        }
+        let fresh = open_location(&cloud).await;
+        assert_ne!(fresh, fence, "{kind:?}");
         assert_eq!(
-            read_v2(&cloud, &fence, &id).await,
+            cloud.read_stream_v2(read_request(&fence, &id)).await,
+            Err(NanoCloudErrorCodeV1::StaleFence.into()),
+            "{kind:?}"
+        );
+        assert_eq!(
+            read_v2(&cloud, &fresh, &id).await,
             NanoCloudReadOutcomeV2::NotOpen,
             "{kind:?}"
         );

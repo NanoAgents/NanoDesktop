@@ -97,8 +97,10 @@ test.describe('chat pipelines', () => {
     test.slow();
     await lab.open();
     // Home has already read the project's saved pipelines before this one is created.
-    const starters = home(page).getByRole('group', { name: 'Start with a pipeline' });
-    await expect(starters.getByRole('button', { name: 'Code review', exact: true })).toBeVisible();
+    const add = home(page).getByRole('button', { name: 'Add', exact: true });
+    await add.click();
+    await expect(page.getByRole('menuitem', { name: 'Code review', exact: true })).toBeVisible();
+    await page.keyboard.press('Escape');
     const editor = await lab.openPipelines();
     await editor.getByRole('button', { name: /^Review loop/ }).click();
     await editor.getByRole('group', { name: 'Developer', exact: true }).click();
@@ -413,25 +415,28 @@ test.describe('pipeline code that cannot load', () => {
 });
 
 test.describe('finding and continuing pipelines (ADR-078)', () => {
-  test('a new chat lists the project’s pipelines under the composer, and More opens the picker on its Pipelines tab', async ({ lab, page }) => {
+  test('a new chat lists the project’s pipelines in the Add menu, and More opens the picker on its Pipelines tab', async ({ lab, page }) => {
     await lab.open();
     const composer = home(page);
-    const row = page.getByRole('group', { name: 'Start with a pipeline' });
-    await expect(row).toBeVisible();
-    await expect(row.getByRole('button', { name: 'Code review', exact: true })).toBeVisible();
-    // Only a few pipelines are named (the rest are behind More), and the row is in the page's tab order.
-    expect(await row.getByRole('button').count()).toBeLessThanOrEqual(4);
+    const add = composer.getByRole('button', { name: 'Add', exact: true });
+    await add.focus();
+    await page.keyboard.press('Enter');
+    const menu = page.getByRole('menu');
+    await expect(menu.getByText('Start with a pipeline')).toBeVisible();
+    // Files, a few named pipelines, and the rest behind More.
+    expect(await menu.getByRole('menuitem').count()).toBeLessThanOrEqual(5);
 
-    await row.getByRole('button', { name: 'More…' }).click();
+    await menu.getByRole('menuitem', { name: 'More…' }).click();
     await expect(page.getByRole('combobox', { name: 'Who answers' })).toBeFocused();
     await expect(page.getByRole('group', { name: 'Executor type' }).getByRole('radio', { name: 'Pipelines' })).toBeChecked();
     await page.keyboard.press('Escape');
 
-    // Choosing one selects it for the message, and the row gives way to the pipeline's own bar.
-    await row.getByRole('button', { name: 'Code review', exact: true }).click();
+    // Choosing one selects it for the message, and the menu gives way to the pipeline's own bar.
+    await add.click();
+    await menu.getByRole('menuitem', { name: 'Code review', exact: true }).click();
     await expect(composer.getByRole('group', { name: 'Pipeline for this message' })).toBeVisible();
-    await expect(row).toHaveCount(0);
-    // The person keeps typing where they were: choosing a chip does not take the focus away.
+    await expect(add).toHaveCount(0);
+    // The person keeps typing where they were: choosing one does not take the focus away.
     await expect(composer.getByRole('textbox', { name: 'Message' })).toBeFocused();
   });
 

@@ -22,8 +22,13 @@ const PERSONAL: CloudLocationContextV1 = {
   location: { kind: 'cloud', accountId: 'usr_synthetic01', workspaceId: 'ws_synthetic01', profileId: 'prf_101' },
   accountGeneration: 2,
   families: [{ id: 'conversations', version: 1 }],
+  custodyStamp: 'AAAAAAAAAAAAAAAAAAAAAA',
 };
-const TEAM: CloudLocationContextV1 = { ...PERSONAL, location: { ...PERSONAL.location, workspaceId: 'ws_synthetic02', profileId: 'prf_202' } };
+const TEAM: CloudLocationContextV1 = {
+  ...PERSONAL,
+  location: { ...PERSONAL.location, workspaceId: 'ws_synthetic02', profileId: 'prf_202' },
+  custodyStamp: 'BBBBBBBBBBBBBBBBBBBBBB',
+};
 const PERSONAL_KEY = workLocationKeyV1(PERSONAL.location);
 const TEAM_KEY = workLocationKeyV1(TEAM.location);
 
@@ -140,7 +145,7 @@ describe('work location store', () => {
     reads.answer(PERSONAL);
     await flush();
     expect(location.available.map(workLocationKeyV1)).toEqual([LOCAL_LOCATION_KEY_V1, PERSONAL_KEY]);
-    expect(location.cloudFence).toEqual({ location: PERSONAL_KEY, accountGeneration: 2 });
+    expect(location.cloudFence).toEqual({ location: PERSONAL_KEY, accountGeneration: 2, custodyStamp: PERSONAL.custodyStamp });
     // Offering a cloud never moves the shell there.
     expect(location.view).toBe('local');
   });
@@ -200,10 +205,12 @@ describe('work location store', () => {
     const ended = location.cloudOwnerGeneration;
     location.observe(status('signed-in'), false);
     await flush();
-    reads.answer(PERSONAL);
+    const rotated = { ...PERSONAL, custodyStamp: 'CCCCCCCCCCCCCCCCCCCCCC' };
+    reads.answer(rotated);
     await flush();
     expect(location.cloudOwnerGeneration).toBeGreaterThan(ended);
-    expect(location.offered).toEqual(PERSONAL);
+    expect(location.offered).toEqual(rotated);
+    expect(location.cloudFence?.custodyStamp).toBe(rotated.custodyStamp);
   });
 
   it('a pending cloud restore leaves an editor that became dirty on this computer open', async () => {

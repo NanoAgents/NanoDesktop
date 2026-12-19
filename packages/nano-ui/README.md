@@ -125,6 +125,9 @@ can overlap one confirmed stop of the active root. An accepted update or
 intentional `update(null)` returns true. Keep the host's stop control on
 false. Older builds return undefined, so verify that the panel actually
 rendered before hiding a fallback control.
+The root usage summary renders in an element marked `data-graph-usage`. Keep
+the host's own summary while that element is absent: older builds never mark
+it, and a summary the panel refused as invalid is not rendered.
 On revocation or a scope switch discard responses, clear and dispose the mount.
 Protocol 1 preserves draft editing and the existing controls without cloud
 preflight or an inferred upgrade. See ADR-089 for how the host handles stop.

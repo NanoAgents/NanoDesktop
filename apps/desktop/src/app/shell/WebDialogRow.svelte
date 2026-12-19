@@ -5,7 +5,6 @@
   import { language, t } from '../../features/locale/language';
   import type { NanoWebDialogOfferV2, NanoWebDialogV1 } from '../../../../../contracts/nano-web-dialog-v1';
   import WebContextLink from './WebContextLink.svelte';
-  import { Spinner } from '../../lib/ui';
   import { webDialogOfferTime, type WebDialogSource } from './webDialogStart';
 
   interface Props {
@@ -19,23 +18,24 @@
     opening: boolean;
     /** The offers waiting for this computer; `undefined` until the person asked for them. */
     offers: readonly NanoWebDialogOfferV2[] | undefined;
-    /** The offers are being fetched. */
-    loadingOffers: boolean;
     disabled: boolean;
-    /** The fallback: the person's own exported ZIP. */
-    onChoose: () => void;
-    /** Asks the host for the offers; nothing is downloaded. */
-    onShowOffers: () => void;
     onHideOffers: () => void;
     /** The person's explicit choice of one offer. */
     onAccept: (offer: NanoWebDialogOfferV2) => void;
     onRemove: () => void;
   }
-  let { dialog, source, origin, opening, offers, loadingOffers, disabled, canReceiveWeb, onChoose, onShowOffers, onHideOffers, onAccept, onRemove }: Props = $props();
+  let { dialog, source, origin, opening, offers, disabled, canReceiveWeb, onHideOffers, onAccept, onRemove }: Props = $props();
+
+  /** The list was asked for from a menu that is gone: the focus goes to the first offer, else to the way out, unless the person moved on. */
+  const focusFirst = (node: HTMLElement): void => void setTimeout(() => {
+    const at = document.activeElement;
+    if (at !== document.body && !at?.closest('[data-nano-composer="bar"]')) return;
+    (node.querySelector<HTMLElement>('.dialog-offers__item') ?? node.querySelector<HTMLElement>('button'))?.focus();
+  }, 50);
 </script>
 
+{#if dialog}
 <div class="dialog-row" role="group" aria-label={$t('Continue a saved Web dialog…')}>
-  {#if dialog}
     <span class="dialog-row__chip" role="status">
       {#if source === 'web'}
         <MessageSquareShare size={13} aria-hidden="true" />
@@ -51,23 +51,15 @@
     <button type="button" class="dialog-row__remove" {disabled} onclick={onRemove} aria-label={$t('Remove the saved Web dialog')} title={$t('Remove the saved Web dialog')}>
       <X size={13} aria-hidden="true" />
     </button>
-  {:else}
-    {#if canReceiveWeb}
-    <button type="button" class="dialog-row__choose" disabled={disabled || opening || loadingOffers} aria-busy={loadingOffers || undefined} aria-expanded={offers !== undefined} onclick={offers === undefined ? onShowOffers : onHideOffers}>
-      {#if loadingOffers}<Spinner size={12} />{:else}<MessageSquareShare size={13} aria-hidden="true" />{/if}
-      <span>{$t('From Nano Web…')}</span>
-    </button>
-    {/if}
-    <button type="button" class="dialog-row__choose" disabled={disabled || opening} aria-busy={opening || undefined} onclick={onChoose}>
-      {#if opening}<Spinner size={12} />{:else}<FileArchive size={13} aria-hidden="true" />{/if}
-      <span>{$t('From archive…')}</span>
-    </button>
-  {/if}
 </div>
+{/if}
 
 {#if canReceiveWeb && !dialog && offers !== undefined}
-  <div class="dialog-offers" role="group" aria-label={$t('Continue with context')}>
-    <span class="dialog-offers__caption">{$t('Continue with context')}</span>
+  <div class="dialog-offers" role="group" aria-label={$t('Continue with context')} {@attach focusFirst}>
+    <span class="dialog-offers__caption">
+      {$t('Continue with context')}
+      <button type="button" class="dialog-row__remove" onclick={onHideOffers} aria-label={$t('Close')} title={$t('Close')}><X size={13} aria-hidden="true" /></button>
+    </span>
     {#if offers.length === 0}
       <span class="dialog-offers__empty" role="status">{$t('No Web dialogs are waiting for this computer.')}</span>
     {:else}
@@ -110,7 +102,6 @@
     font-size: var(--piui-text-sm);
   }
   .dialog-row__chip,
-  .dialog-row__choose,
   .dialog-row__remove,
   .dialog-offers__item {
     display: inline-flex;
@@ -123,19 +114,16 @@
     color: var(--piui-text-muted);
     font: inherit;
   }
-  .dialog-row__choose:hover:not(:disabled),
   .dialog-row__remove:hover:not(:disabled),
   .dialog-offers__item:hover:not(:disabled) {
     background: var(--piui-hover);
     color: var(--piui-text);
   }
-  .dialog-row__choose:focus-visible,
   .dialog-row__remove:focus-visible,
   .dialog-offers__item:focus-visible {
     outline: 2px solid var(--piui-focus);
     outline-offset: 1px;
   }
-  .dialog-row__choose:disabled,
   .dialog-row__remove:disabled,
   .dialog-offers__item:disabled {
     opacity: 0.55;
@@ -152,6 +140,9 @@
     font-size: var(--piui-text-sm);
   }
   .dialog-offers__caption {
+    display: flex;
+    align-items: center;
+    gap: 6px;
     font-weight: 600;
     color: var(--piui-text);
   }

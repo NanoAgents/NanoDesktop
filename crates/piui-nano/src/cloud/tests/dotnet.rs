@@ -136,6 +136,7 @@ async fn a_device_revoked_on_the_real_facade_ends_the_outstanding_read_revoked_a
     let fence = NanoCloudHostFenceV1 {
         location: context.location.key(),
         account_generation: Some(context.account_generation),
+        custody_stamp: context.custody_stamp,
     };
 
     // Every fenced route names that profile, or the facade would refuse it before any effect.

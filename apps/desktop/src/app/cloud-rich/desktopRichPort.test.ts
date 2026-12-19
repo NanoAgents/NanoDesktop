@@ -2,11 +2,14 @@ import { describe, expect, it } from 'vitest';
 import fixture from '../../../../../contracts/fixtures/unified-shell/nano-cloud-rich-v1.json';
 import type { HostFenceV1, RequestFenceV1 } from '../../../../../contracts/work-location-v1';
 import type { NanoCloudRichClient } from '../../host-api/nanoCloudRichClient';
-import { requestFence } from '../../shared/location/workLocation';
+import { hostPart, requestFence } from '../../shared/location/workLocation';
 import { createDesktopRichPort, storageTemporaryQueue } from './desktopRichPort';
 import { forgetTemporaryQueueMemory } from './temporaryQueueMemory';
 
-const HOST = fixture.fence as HostFenceV1;
+const STAMP = 'drpStamp00000000000001';
+const OTHER_STAMP = 'drpStamp00000000000002';
+const HOST: HostFenceV1 = hostPart({ ...(fixture.fence as HostFenceV1), custodyStamp: STAMP });
+const stamped = <T extends { readonly fence: unknown }>(answer: T, fence: HostFenceV1 = HOST): T => ({ ...answer, fence });
 const [HANDLE, OTHER] = fixture.handles.valid;
 
 /** A client whose every command answers `answer(command, fence)`. */
@@ -23,7 +26,7 @@ function client(answer: (command: string, fence: RequestFenceV1) => unknown): Na
 describe('desktop rich port', () => {
   it('applies an answer of the issuing owner without its protocol and fence', async () => {
     let fence: RequestFenceV1 | undefined = requestFence(HOST, 1);
-    const port = createDesktopRichPort(client(() => fixture.search.hostAnswer), { key: 'owner', fence: () => fence });
+    const port = createDesktopRichPort(client(() => stamped(fixture.search.hostAnswer)), { key: 'owner', fence: () => fence });
     await expect(port.search('quarterly report', null)).resolves.toEqual({ query: 'quarterly report', hits: fixture.search.hostAnswer.hits, indexing: true });
     expect(port.owner).toBe('owner');
     fence = undefined;
@@ -39,6 +42,16 @@ describe('desktop rich port', () => {
     await expect(moved.deleteConversation('sess_synthetic01')).rejects.toMatchObject({ code: 'stale' });
     const echo = createDesktopRichPort(client(() => ({ protocol: 1, fence: { ...HOST, accountGeneration: 4 }, outcome: 'deleted' })), { key: 'owner', fence: () => requestFence(HOST, 1) });
     await expect(echo.deleteConversation('sess_synthetic01')).rejects.toMatchObject({ code: 'stale' });
+    const unstamped = createDesktopRichPort(client(() => ({ protocol: 1, fence: fixture.fence, outcome: 'deleted' })), { key: 'owner', fence: () => requestFence(HOST, 1) });
+    await expect(unstamped.deleteConversation('sess_synthetic01')).rejects.toMatchObject({ code: 'stale' });
+    const rotated = createDesktopRichPort(client(() => ({ protocol: 1, fence: { ...HOST, custodyStamp: OTHER_STAMP }, outcome: 'deleted' })), { key: 'owner', fence: () => requestFence(HOST, 1) });
+    await expect(rotated.deleteConversation('sess_synthetic01')).rejects.toMatchObject({ code: 'stale' });
+    let rotatedOwner: RequestFenceV1 = requestFence(HOST, 1);
+    const movedStamp = createDesktopRichPort(client(() => {
+      rotatedOwner = requestFence(hostPart({ ...HOST, custodyStamp: OTHER_STAMP }), 1);
+      return { protocol: 1, fence: HOST, outcome: 'deleted' };
+    }), { key: 'owner', fence: () => rotatedOwner });
+    await expect(movedStamp.deleteConversation('sess_synthetic01')).rejects.toMatchObject({ code: 'stale' });
     const refused = createDesktopRichPort(client(() => Object.assign(new Error('x'), { code: 'turn-busy' })), { key: 'owner', fence: () => requestFence(HOST, 1) });
     await expect(refused.deleteConversation('sess_synthetic01')).rejects.toMatchObject({ code: 'turn-busy' });
     const fenced = createDesktopRichPort(client(() => Object.assign(new Error('x'), { code: 'stale-fence' })), { key: 'owner', fence: () => requestFence(HOST, 1) });

@@ -40,6 +40,7 @@ fn fence(generation: u64) -> NanoCloudHostFenceV1 {
     NanoCloudHostFenceV1 {
         location: LOCATION.to_owned(),
         account_generation: Some(generation),
+        custody_stamp: Some("AAAAAAAAAAAAAAAAAAAAAA".to_owned()),
     }
 }
 
@@ -582,11 +583,17 @@ async fn safe_mode_offers_no_location_and_refuses_every_command_without_a_reques
     let (origin, connections) = counting_listener().await;
     let (host, directory) = host_at(&origin, true);
     for request in [None, Some(json!({}))] {
-        let answer = host.cloud_context(request).await.expect("context");
+        let answer = host.cloud_context(request.clone()).await.expect("context");
         assert_eq!(answer.context, None);
+        // Both context commands answer context protocol 3, also without a location.
         assert_eq!(
             serde_json::to_value(&answer).expect("json"),
-            json!({ "protocol": 1, "context": null })
+            json!({ "protocol": 3, "context": null })
+        );
+        let answer = host.cloud_context_v2(request).await.expect("context v2");
+        assert_eq!(
+            serde_json::to_value(&answer).expect("json"),
+            json!({ "protocol": 3, "context": null })
         );
     }
     let fence = json!({ "location": LOCATION, "accountGeneration": 0 });
@@ -972,6 +979,7 @@ async fn cloud_conversations_reach_the_synthetic_server_through_the_host() {
     let fence = NanoCloudHostFenceV1 {
         location: context.location.key(),
         account_generation: Some(context.account_generation),
+        custody_stamp: context.custody_stamp.clone(),
     };
     let fenced = json!({ "fence": fence });
 
@@ -1262,6 +1270,7 @@ async fn account_and_location_changes_end_open_streams_and_refuse_their_fences()
     let fence_of = |context: &piui_nano::cloud::NanoCloudLocationContextV1| NanoCloudHostFenceV1 {
         location: context.location.key(),
         account_generation: Some(context.account_generation),
+        custody_stamp: context.custody_stamp.clone(),
     };
 
     let first = host
@@ -1472,6 +1481,7 @@ async fn v2_streams_reach_the_synthetic_server_through_the_host_one_read_at_a_ti
     let fence = NanoCloudHostFenceV1 {
         location: context.location.key(),
         account_generation: Some(context.account_generation),
+        custody_stamp: context.custody_stamp.clone(),
     };
 
     // A new conversation: every frame is the answer of one read, in order.

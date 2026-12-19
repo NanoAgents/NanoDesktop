@@ -129,6 +129,22 @@ export interface NanoAccountStatusV1 {
   readonly busy: boolean;
   /** The last failure the person should see, cleared by the next success. */
   readonly lastError: NanoAccountErrorCodeV1 | null;
+  /**
+   * Opaque 128-bit base64url custody stamp for local business commands
+   * (`^[A-Za-z0-9_-]{22}$`). Present in local main-window IPC only when
+   * `state === 'signed-in'`, `selectedWorkspaceId !== null` and `device !== null`;
+   * absent in all other states, in remote access and in legacy fixtures.
+   * Never persisted, logged, exported or sent over the network.
+   */
+  readonly businessCustodyStamp?: string;
+  /**
+   * `NANO_BUSINESS_PROTOCOL` of the local host (nano-business-v1.ts), present
+   * exactly beside `businessCustodyStamp` and absent in remote access. The
+   * WebView calls business and work-text commands only when it equals its own
+   * protocol; a host before protocol 3 sends neither field. Additive within
+   * account protocol 1: an older reader ignores both.
+   */
+  readonly businessProtocol?: number;
 }
 
 export interface NanoAccountEventV1 {

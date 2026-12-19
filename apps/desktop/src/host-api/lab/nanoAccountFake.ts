@@ -7,6 +7,7 @@ import {
   type NanoLinkV1,
   type NanoModeV1,
 } from '../../../../../contracts/nano-account-v1';
+import { NANO_BUSINESS_PROTOCOL } from '../../../../../contracts/nano-business-v1';
 import type { LabEventBus } from './labBus';
 import type { LabClock } from './labClock';
 import type { LabHandlers } from './labHandlers';
@@ -139,9 +140,31 @@ export interface LabNanoAccount {
 
 export function createLabNanoAccount(scenario: LabNanoScenario, bus: LabEventBus, clock: LabClock, safeMode: boolean = false, executionHosts: boolean = false, contextTransfer?: boolean): LabNanoAccount {
   const workspaces = scenario === 'free' || scenario === 'exhausted' ? [PERSONAL] : [PERSONAL, TEAM];
-  // Safe mode restores nothing: the host reports a signed-out account whatever is stored.
-  let status: NanoAccountStatusV1 = initial(safeMode ? 'signed-out' : scenario, workspaces);
   let generation = 0;
+  let businessEpoch = 0;
+  let businessCustodyKey: string | undefined;
+  let businessCustodyStamp: string | undefined;
+  const computeBusinessKey = (next: NanoAccountStatusV1): string | undefined => {
+    if (next.state !== 'signed-in' || next.selectedWorkspaceId === null || next.device === null) return undefined;
+    const role = next.workspaces.find((row) => row.id === next.selectedWorkspaceId)?.role ?? '';
+    return JSON.stringify([generation, next.selectedWorkspaceId, next.device.id, role]);
+  };
+  const withBusinessStamp = (next: NanoAccountStatusV1): NanoAccountStatusV1 => {
+    const key = computeBusinessKey(next);
+    if (key !== businessCustodyKey) {
+      businessCustodyKey = key;
+      if (key !== undefined) {
+        businessEpoch += 1;
+        businessCustodyStamp = `labBiz${businessEpoch.toString(36).padStart(16, '0')}`;
+      } else {
+        businessCustodyStamp = undefined;
+      }
+    }
+    const { businessCustodyStamp: _old, businessProtocol: _protocol, ...clean } = next;
+    return businessCustodyStamp === undefined ? clean : { ...clean, businessProtocol: NANO_BUSINESS_PROTOCOL, businessCustodyStamp };
+  };
+  // Safe mode restores nothing: the host reports a signed-out account whatever is stored.
+  let status: NanoAccountStatusV1 = withBusinessStamp(initial(safeMode ? 'signed-out' : scenario, workspaces));
   let cancelSignIn: (() => void) | undefined;
   const avatar = createLabNanoAvatar(bus, () => status, safeMode);
 
@@ -199,7 +222,7 @@ export function createLabNanoAccount(scenario: LabNanoScenario, bus: LabEventBus
   }
 
   const publish = (next: Partial<NanoAccountStatusV1>): NanoAccountStatusV1 => {
-    status = { ...status, ...next, revision: status.revision + 1 };
+    status = withBusinessStamp({ ...status, ...next, revision: status.revision + 1 });
     avatar.publish();
     bus.emit(NANO_ACCOUNT_EVENT_V1, { type: 'status', status });
     return status;
@@ -234,7 +257,7 @@ export function createLabNanoAccount(scenario: LabNanoScenario, bus: LabEventBus
       cancelSignIn = clock.after(LAB_NANO_SIGN_IN_MS, () => {
         cancelSignIn = undefined;
         const base = { ...status, revision: status.revision + 1 };
-        status = signedIn(base, workspaces, signedInVariant);
+        status = withBusinessStamp(signedIn(base, workspaces, signedInVariant));
         avatar.publish();
         bus.emit(NANO_ACCOUNT_EVENT_V1, { type: 'status', status });
       });

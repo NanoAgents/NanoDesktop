@@ -166,9 +166,9 @@ const MAX_INT32 = 2_147_483_647;
 /** `.` and lower-case letters or digits, as the policy writes an extension. */
 const EXTENSION = /^\.[a-z0-9]+$/;
 
-/** A cloud host fence: exactly its two fields, a canonical cloud key and a generation. */
+/** A cloud host fence: canonical cloud key, account generation and custody stamp. */
 function decodeFence(value: unknown): HostFenceV1 | undefined {
-  const fields = exact(value, ['location', 'accountGeneration']);
+  const fields = exact(value, ['location', 'accountGeneration', 'custodyStamp']);
   if (fields === undefined || fields.accountGeneration === null) return undefined;
   try {
     return hostPart(fields as unknown as HostFenceV1);

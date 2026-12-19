@@ -1,0 +1,1411 @@
+{
+  "$comment": "Synthetic vectors for contracts/nano-cloud-graphs-v1.ts (D35 shape: host answers are graph-execution-v1.ts forms, contractVersion 1, createdAtUtc, features.executors, optional run usage; only the cancel action; no delete command). Each exchange is one WebView request (the fence below is added to it), the one facade request the host must make for it (path segments under .../workspaces/{workspaceId}/cloud/), the server reply (status and either a System.Text.Json web-default body of the existing graph owner's DTOs, unknown members included on purpose, or, for a stored document (http.expects = document), its text and headers) and the host answer (without protocol and fence) or error code. endsLocation: the server's refusal ends the location (exactly profile_changed, profile_unavailable and workspace_not_found, as nano-cloud-v1's fenced requests); every such refusal is marked. failure: the account boundary failed instead of a reply. hostRefuses: requests the host refuses with invalid before any request. webViewRejects: host answers the WebView decoder refuses as a whole. webViewDropsUsage: host answers whose run summary the WebView decoder drops while keeping the run (answer in, expected out). No real account data. Once the contract ships, entries may be appended, never changed.",
+  "fence": {
+    "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_synthetic01\"]",
+    "accountGeneration": 3
+  },
+  "ids": {
+    "valid": [
+      "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+      "00000000-0000-0000-0000-000000000001",
+      "ffffffff-ffff-ffff-ffff-ffffffffffff"
+    ],
+    "invalid": [
+      "",
+      "00000000-0000-0000-0000-000000000000",
+      "6F0B6C1E-2A4D-4C55-9A51-2F6A3D8E7B10",
+      "{6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10}",
+      "6f0b6c1e2a4d4c559a512f6a3d8e7b10",
+      " 6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+      "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10\n",
+      "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b1g"
+    ]
+  },
+  "exchanges": [
+    {
+      "name": "capabilities of a protocol 2 location",
+      "command": "capabilities",
+      "request": {},
+      "http": { "method": "GET", "path": ["graph-capabilities"], "query": [], "body": null },
+      "reply": {
+        "status": 200,
+        "body": {
+          "contractVersion": 1,
+          "kind": "available",
+          "profiles": [{ "harness": "hermes", "permissionModes": ["native"], "models": ["auto", "fast", "smart"] }],
+          "code": null,
+          "defaultProfile": { "harness": "hermes", "permissionMode": "native", "model": "auto" },
+          "kernelProtocol": 2,
+          "features": { "subpipelines": true, "coordinatorTools": ["orchestration.send", "orchestration.observe"], "executors": ["agent", "llm", "pipeline"] },
+          "supportsSchedules": true,
+          "futureMember": "ignored"
+        }
+      },
+      "answer": {
+        "capabilities": {
+          "contractVersion": 1,
+          "kind": "available",
+          "kernelProtocol": 2,
+          "profiles": [{ "harness": "hermes", "permissionModes": ["native"], "models": ["auto", "fast", "smart"] }],
+          "defaultProfile": { "harness": "hermes", "permissionMode": "native", "model": "auto" },
+          "features": { "subpipelines": true, "coordinatorTools": ["orchestration.send", "orchestration.observe"], "executors": ["agent", "llm", "pipeline"] }
+        }
+      }
+    },
+    {
+      "name": "capabilities of a protocol 1 location",
+      "command": "capabilities",
+      "request": {},
+      "http": { "method": "GET", "path": ["graph-capabilities"], "query": [], "body": null },
+      "reply": {
+        "status": 200,
+        "body": {
+          "contractVersion": 1,
+          "kind": "available",
+          "profiles": [{ "harness": "hermes", "permissionModes": ["native"], "models": ["auto"] }],
+          "code": null,
+          "defaultProfile": null,
+          "kernelProtocol": 1,
+          "features": null,
+          "supportsSchedules": false
+        }
+      },
+      "answer": {
+        "capabilities": {
+          "contractVersion": 1,
+          "kind": "available",
+          "kernelProtocol": 1,
+          "profiles": [{ "harness": "hermes", "permissionModes": ["native"], "models": ["auto"] }],
+          "defaultProfile": null,
+          "features": null
+        }
+      }
+    },
+    {
+      "name": "an unavailable location is a structured answer",
+      "command": "capabilities",
+      "request": {},
+      "http": { "method": "GET", "path": ["graph-capabilities"], "query": [], "body": null },
+      "reply": {
+        "status": 200,
+        "body": { "contractVersion": 1, "kind": "unavailable", "profiles": [], "code": "graph_worker_unconfigured", "defaultProfile": null, "kernelProtocol": 1, "features": null, "supportsSchedules": false }
+      },
+      "answer": { "capabilities": { "contractVersion": 1, "kind": "unavailable", "code": "graph_worker_unconfigured" } }
+    },
+    {
+      "name": "an unknown capability kind is outside the contract",
+      "command": "capabilities",
+      "request": {},
+      "http": { "method": "GET", "path": ["graph-capabilities"], "query": [], "body": null },
+      "reply": { "status": 200, "body": { "contractVersion": 1, "kind": "partial", "profiles": [] } },
+      "error": "unsupported-server"
+    },
+    {
+      "name": "another contract version is outside the contract",
+      "command": "capabilities",
+      "request": {},
+      "http": { "method": "GET", "path": ["graph-capabilities"], "query": [], "body": null },
+      "reply": { "status": 200, "body": { "contractVersion": 2, "kind": "unavailable", "profiles": [], "code": "graph_worker_unconfigured" } },
+      "error": "unsupported-server"
+    },
+    {
+      "name": "features without their executors are never read as no executors",
+      "command": "capabilities",
+      "request": {},
+      "http": { "method": "GET", "path": ["graph-capabilities"], "query": [], "body": null },
+      "reply": {
+        "status": 200,
+        "body": { "contractVersion": 1, "kind": "available", "profiles": [], "code": null, "defaultProfile": null, "kernelProtocol": 2, "features": { "subpipelines": false, "coordinatorTools": [] } }
+      },
+      "error": "unsupported-server"
+    },
+    {
+      "name": "a kernel protocol this version does not carry is outside the contract",
+      "command": "capabilities",
+      "request": {},
+      "http": { "method": "GET", "path": ["graph-capabilities"], "query": [], "body": null },
+      "reply": {
+        "status": 200,
+        "body": { "contractVersion": 1, "kind": "available", "profiles": [], "code": null, "defaultProfile": null, "kernelProtocol": 3, "features": null }
+      },
+      "error": "unsupported-server"
+    },
+    {
+      "name": "the drafts of the profile",
+      "command": "list",
+      "request": {},
+      "http": { "method": "GET", "path": ["graphs"], "query": [], "body": null },
+      "reply": {
+        "status": 200,
+        "body": [
+          { "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "name": "Research", "revision": 2 },
+          { "id": "1c8e0f3a-7d2b-4e9f-8a6c-5b4d3e2f1a09", "name": "Research", "revision": 1 }
+        ]
+      },
+      "answer": {
+        "drafts": [
+          { "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "name": "Research", "revision": 2 },
+          { "id": "1c8e0f3a-7d2b-4e9f-8a6c-5b4d3e2f1a09", "name": "Research", "revision": 1 }
+        ]
+      }
+    },
+    {
+      "name": "a draft id the server spells otherwise is outside the contract",
+      "command": "list",
+      "request": {},
+      "http": { "method": "GET", "path": ["graphs"], "query": [], "body": null },
+      "reply": { "status": 200, "body": [{ "id": "6F0B6C1E-2A4D-4C55-9A51-2F6A3D8E7B10", "name": "Research", "revision": 2 }] },
+      "error": "unsupported-server"
+    },
+    {
+      "name": "a draft listed twice is ambiguous",
+      "command": "list",
+      "request": {},
+      "http": { "method": "GET", "path": ["graphs"], "query": [], "body": null },
+      "reply": {
+        "status": 200,
+        "body": [
+          { "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "name": "Research", "revision": 2 },
+          { "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "name": "Research", "revision": 3 }
+        ]
+      },
+      "error": "unsupported-server"
+    },
+    {
+      "name": "a draft is read exactly: the body is the stored text, the revision its header",
+      "command": "read",
+      "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10" },
+      "http": { "method": "GET", "path": ["graphs", "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10"], "query": [], "body": null, "expects": "document" },
+      "reply": {
+        "status": 200,
+        "headers": { "x-nano-graph-revision": "2" },
+        "text": "{\"format\":\"piui-system\",\"version\":5,\"name\":\"Research\",\"agents\":[{\"id\":\"one\",\"task\":\"Read the project\",\"profile\":{\"name\":\"Analyst\",\"harness\":\"codex\",\"model\":\"native-model\",\"permissionMode\":\"read-only\",\"instructions\":\"Preserve my instructions.\",\"toolPolicy\":{\"rules\":[]}}}],\"connections\":[]}"
+      },
+      "answer": {
+        "draft": {
+          "contractVersion": 1,
+          "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+          "revision": 2,
+          "document": "{\"format\":\"piui-system\",\"version\":5,\"name\":\"Research\",\"agents\":[{\"id\":\"one\",\"task\":\"Read the project\",\"profile\":{\"name\":\"Analyst\",\"harness\":\"codex\",\"model\":\"native-model\",\"permissionMode\":\"read-only\",\"instructions\":\"Preserve my instructions.\",\"toolPolicy\":{\"rules\":[]}}}],\"connections\":[]}"
+        }
+      }
+    },
+    {
+      "name": "a draft of another profile is no draft",
+      "command": "read",
+      "request": { "draftId": "1c8e0f3a-7d2b-4e9f-8a6c-5b4d3e2f1a09" },
+      "http": { "method": "GET", "path": ["graphs", "1c8e0f3a-7d2b-4e9f-8a6c-5b4d3e2f1a09"], "query": [], "body": null, "expects": "document" },
+      "reply": { "status": 404, "body": { "error": { "code": "graph_draft_not_found", "message": "Unknown graph draft.", "retryable": false } } },
+      "answer": { "draft": null }
+    },
+    {
+      "name": "a 404 outside the envelope is a server without the family",
+      "command": "read",
+      "request": { "draftId": "1c8e0f3a-7d2b-4e9f-8a6c-5b4d3e2f1a09" },
+      "http": { "method": "GET", "path": ["graphs", "1c8e0f3a-7d2b-4e9f-8a6c-5b4d3e2f1a09"], "query": [], "body": null, "expects": "document" },
+      "reply": { "status": 404, "text": "Not Found" },
+      "error": "unsupported-server"
+    },
+    {
+      "name": "a document without its revision is outside the contract",
+      "command": "read",
+      "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10" },
+      "http": { "method": "GET", "path": ["graphs", "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10"], "query": [], "body": null, "expects": "document" },
+      "reply": { "status": 200, "text": "{}" },
+      "error": "unsupported-server"
+    },
+    {
+      "name": "a revision header that is not a canonical positive number is outside the contract",
+      "command": "read",
+      "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10" },
+      "http": { "method": "GET", "path": ["graphs", "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10"], "query": [], "body": null, "expects": "document" },
+      "reply": { "status": 200, "headers": { "x-nano-graph-revision": "02" }, "text": "{}" },
+      "error": "unsupported-server"
+    },
+    {
+      "name": "a read while the server is unreachable",
+      "command": "list",
+      "request": {},
+      "http": { "method": "GET", "path": ["graphs"], "query": [], "body": null },
+      "failure": "offline",
+      "error": "offline"
+    },
+    {
+      "name": "a new draft is created with the exact document",
+      "command": "save",
+      "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "expectedRevision": null, "document": "{\"format\":\"piui-system\",\"version\":5,\"name\":\"Research\",\"agents\":[],\"connections\":[]}" },
+      "http": {
+        "method": "PUT",
+        "path": ["graphs", "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10"],
+        "query": [],
+        "body": { "contractVersion": 1, "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "expectedRevision": null, "document": "{\"format\":\"piui-system\",\"version\":5,\"name\":\"Research\",\"agents\":[],\"connections\":[]}" }
+      },
+      "reply": {
+        "status": 200,
+        "body": { "kind": "saved", "snapshot": { "contractVersion": 1, "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "revision": 1 }, "code": null }
+      },
+      "answer": {
+        "outcome": "saved",
+        "snapshot": { "contractVersion": 1, "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "revision": 1, "document": "{\"format\":\"piui-system\",\"version\":5,\"name\":\"Research\",\"agents\":[],\"connections\":[]}" }
+      }
+    },
+    {
+      "name": "an acknowledgement of a revision this save cannot have made is unconfirmed",
+      "command": "save",
+      "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "expectedRevision": 2, "document": "{}" },
+      "http": {
+        "method": "PUT",
+        "path": ["graphs", "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10"],
+        "query": [],
+        "body": { "contractVersion": 1, "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "expectedRevision": 2, "document": "{}" }
+      },
+      "reply": { "status": 200, "body": { "kind": "saved", "snapshot": { "contractVersion": 1, "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "revision": 5 }, "code": null } },
+      "answer": { "outcome": "unconfirmed" }
+    },
+    {
+      "name": "a stale revision conflicts and changes nothing",
+      "command": "save",
+      "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "expectedRevision": 1, "document": "{\"format\":\"piui-system\",\"version\":5,\"name\":\"Mine\",\"agents\":[],\"connections\":[]}" },
+      "http": {
+        "method": "PUT",
+        "path": ["graphs", "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10"],
+        "query": [],
+        "body": { "contractVersion": 1, "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "expectedRevision": 1, "document": "{\"format\":\"piui-system\",\"version\":5,\"name\":\"Mine\",\"agents\":[],\"connections\":[]}" }
+      },
+      "reply": { "status": 200, "body": { "kind": "conflict", "snapshot": null, "code": null } },
+      "answer": { "outcome": "conflict" }
+    },
+    {
+      "name": "the server's document check refuses it without text",
+      "command": "save",
+      "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "expectedRevision": 2, "document": "{\"format\":\"piui-system\",\"version\":6}" },
+      "http": {
+        "method": "PUT",
+        "path": ["graphs", "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10"],
+        "query": [],
+        "body": { "contractVersion": 1, "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "expectedRevision": 2, "document": "{\"format\":\"piui-system\",\"version\":6}" }
+      },
+      "reply": { "status": 200, "body": { "kind": "rejected", "snapshot": null, "code": "invalid_document" } },
+      "answer": { "outcome": "rejected", "reason": "invalid-document" }
+    },
+    {
+      "name": "a save refused with an unknown code is unconfirmed",
+      "command": "save",
+      "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "expectedRevision": 2, "document": "{}" },
+      "http": {
+        "method": "PUT",
+        "path": ["graphs", "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10"],
+        "query": [],
+        "body": { "contractVersion": 1, "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "expectedRevision": 2, "document": "{}" }
+      },
+      "reply": { "status": 200, "body": { "kind": "rejected", "snapshot": null, "code": "future_rule" } },
+      "answer": { "outcome": "unconfirmed" }
+    },
+    {
+      "name": "a save the runtime failed is unconfirmed",
+      "command": "save",
+      "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "expectedRevision": 2, "document": "{}" },
+      "http": {
+        "method": "PUT",
+        "path": ["graphs", "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10"],
+        "query": [],
+        "body": { "contractVersion": 1, "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "expectedRevision": 2, "document": "{}" }
+      },
+      "reply": { "status": 502, "body": { "error": { "code": "upstream_unavailable", "message": "The cloud graph runtime is unavailable.", "retryable": true } } },
+      "answer": { "outcome": "unconfirmed" }
+    },
+    {
+      "name": "a save answered internal is unconfirmed",
+      "command": "save",
+      "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "expectedRevision": 2, "document": "{}" },
+      "http": {
+        "method": "PUT",
+        "path": ["graphs", "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10"],
+        "query": [],
+        "body": { "contractVersion": 1, "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "expectedRevision": 2, "document": "{}" }
+      },
+      "reply": { "status": 500, "body": { "error": { "code": "internal", "message": "Internal error.", "retryable": true } } },
+      "answer": { "outcome": "unconfirmed" }
+    },
+    {
+      "name": "a save whose connection broke is unconfirmed",
+      "command": "save",
+      "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "expectedRevision": 2, "document": "{}" },
+      "http": {
+        "method": "PUT",
+        "path": ["graphs", "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10"],
+        "query": [],
+        "body": { "contractVersion": 1, "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "expectedRevision": 2, "document": "{}" }
+      },
+      "failure": "offline",
+      "answer": { "outcome": "unconfirmed" }
+    },
+    {
+      "name": "a changed profile refuses the save and ends the location",
+      "command": "save",
+      "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "expectedRevision": 2, "document": "{}" },
+      "http": {
+        "method": "PUT",
+        "path": ["graphs", "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10"],
+        "query": [],
+        "body": { "contractVersion": 1, "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "expectedRevision": 2, "document": "{}" }
+      },
+      "reply": { "status": 409, "body": { "error": { "code": "profile_changed", "message": "The profile of this workspace changed.", "retryable": false } } },
+      "error": "stale-fence",
+      "endsLocation": true
+    },
+    {
+      "name": "an invalid request is a certain refusal",
+      "command": "save",
+      "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "expectedRevision": 2, "document": "{}" },
+      "http": {
+        "method": "PUT",
+        "path": ["graphs", "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10"],
+        "query": [],
+        "body": { "contractVersion": 1, "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "expectedRevision": 2, "document": "{}" }
+      },
+      "reply": { "status": 400, "body": { "error": { "code": "invalid_request", "message": "Name the draft, its expected revision and the document.", "retryable": false } } },
+      "error": "invalid"
+    },
+    {
+      "name": "a known code at another status is unconfirmed",
+      "command": "save",
+      "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "expectedRevision": 2, "document": "{}" },
+      "http": {
+        "method": "PUT",
+        "path": ["graphs", "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10"],
+        "query": [],
+        "body": { "contractVersion": 1, "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "expectedRevision": 2, "document": "{}" }
+      },
+      "reply": { "status": 500, "body": { "error": { "code": "invalid_request", "message": "Proxy rewrote it.", "retryable": false } } },
+      "answer": { "outcome": "unconfirmed" }
+    },
+    {
+      "name": "admission lists every unsupported part before a launch",
+      "command": "preflight",
+      "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2 },
+      "http": {
+        "method": "POST",
+        "path": ["graphs", "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "preflight"],
+        "query": [],
+        "body": { "contractVersion": 1, "draftRevision": 2 }
+      },
+      "reply": {
+        "status": 200,
+        "body": {
+          "contractVersion": 1,
+          "kind": "refused",
+          "kernelProtocol": 2,
+          "refusals": [
+            { "code": "unsupported_cloud_profile", "subject": { "kind": "profile", "id": "one", "fromMemberId": null, "toMemberId": null }, "pipelineId": null },
+            { "code": "unsupportedExecutor", "subject": { "kind": "step", "id": "script", "fromMemberId": null, "toMemberId": null }, "pipelineId": null },
+            { "code": "unsupportedCapability", "subject": { "kind": "sendEdge", "id": null, "fromMemberId": "one", "toMemberId": "two" }, "pipelineId": null },
+            { "code": "unsupportedCapability", "subject": { "kind": "observeEdge", "id": null, "fromMemberId": "two", "toMemberId": "one" }, "pipelineId": null },
+            { "code": "unsupportedCapability", "subject": { "kind": "team", "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "fromMemberId": null, "toMemberId": null }, "pipelineId": null },
+            { "code": "subpipeline-unavailable", "subject": { "kind": "pipeline", "id": "missing-launch", "fromMemberId": null, "toMemberId": null }, "pipelineId": null },
+            { "code": "unsupported_cloud_profile", "subject": { "kind": "profile", "id": "child-agent", "fromMemberId": null, "toMemberId": null }, "pipelineId": "9a7b6c5d-4e3f-4a1b-8c2d-0e1f2a3b4c5d" },
+            { "code": "futureRefusal", "subject": { "kind": "futureSubject", "id": "x" }, "pipelineId": null }
+          ],
+          "code": "admission_refused"
+        }
+      },
+      "answer": {
+        "preflight": {
+          "contractVersion": 1,
+          "kind": "refused",
+          "kernelProtocol": 2,
+          "refusals": [
+            { "code": "unsupported_cloud_profile", "subject": { "kind": "profile", "id": "one" }, "pipelineId": null },
+            { "code": "unsupportedExecutor", "subject": { "kind": "step", "id": "script" }, "pipelineId": null },
+            { "code": "unsupportedCapability", "subject": { "kind": "sendEdge", "fromMemberId": "one", "toMemberId": "two" }, "pipelineId": null },
+            { "code": "unsupportedCapability", "subject": { "kind": "observeEdge", "fromMemberId": "two", "toMemberId": "one" }, "pipelineId": null },
+            { "code": "unsupportedCapability", "subject": { "kind": "team", "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10" }, "pipelineId": null },
+            { "code": "subpipeline-unavailable", "subject": { "kind": "pipeline", "id": "missing-launch" }, "pipelineId": null },
+            { "code": "unsupported_cloud_profile", "subject": { "kind": "profile", "id": "child-agent" }, "pipelineId": "9a7b6c5d-4e3f-4a1b-8c2d-0e1f2a3b4c5d" },
+            { "code": "futureRefusal", "subject": { "kind": "other", "name": "futureSubject", "id": "x" }, "pipelineId": null }
+          ],
+          "code": "admission_refused"
+        }
+      }
+    },
+    {
+      "name": "protocol 1 has no structured admission",
+      "command": "preflight",
+      "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2 },
+      "http": {
+        "method": "POST",
+        "path": ["graphs", "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "preflight"],
+        "query": [],
+        "body": { "contractVersion": 1, "draftRevision": 2 }
+      },
+      "reply": { "status": 200, "body": { "contractVersion": 1, "kind": "unavailable", "kernelProtocol": 1, "refusals": [], "code": "kernel_protocol_2_disabled" } },
+      "answer": { "preflight": { "contractVersion": 1, "kind": "unavailable", "kernelProtocol": 1, "refusals": [], "code": "kernel_protocol_2_disabled" } }
+    },
+    {
+      "name": "a refusal of a known subject without its id is outside the contract",
+      "command": "preflight",
+      "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2 },
+      "http": {
+        "method": "POST",
+        "path": ["graphs", "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "preflight"],
+        "query": [],
+        "body": { "contractVersion": 1, "draftRevision": 2 }
+      },
+      "reply": { "status": 200, "body": { "contractVersion": 1, "kind": "refused", "kernelProtocol": 2, "refusals": [{ "code": "unsupportedExecutor", "subject": { "kind": "step", "id": null } }], "code": "admission_refused" } },
+      "error": "unsupported-server"
+    },
+    {
+      "name": "an admission that names refusals is outside the contract",
+      "command": "preflight",
+      "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2 },
+      "http": {
+        "method": "POST",
+        "path": ["graphs", "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "preflight"],
+        "query": [],
+        "body": { "contractVersion": 1, "draftRevision": 2 }
+      },
+      "reply": { "status": 200, "body": { "contractVersion": 1, "kind": "admitted", "kernelProtocol": 2, "refusals": [{ "code": "unsupportedExecutor", "subject": { "kind": "step", "id": "one" }, "pipelineId": null }], "code": null } },
+      "error": "unsupported-server"
+    },
+    {
+      "name": "the runs of a draft, without summaries",
+      "command": "runs",
+      "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10" },
+      "http": { "method": "GET", "path": ["graphs", "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "runs"], "query": [], "body": null },
+      "reply": {
+        "status": 200,
+        "body": [
+          {
+            "contractVersion": 1,
+            "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a",
+            "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+            "draftRevision": 2,
+            "revision": 5,
+            "status": "running",
+            "cancelRequested": false,
+            "createdAtUtc": "2026-11-15T10:00:00Z",
+            "paused": true,
+            "tasks": [
+              { "stepId": "one", "name": "Analyst", "revision": 3, "status": "succeeded", "failureCode": null, "resultAvailable": true, "executor": "agent", "childRunId": null },
+              { "stepId": "two", "name": "Nested", "revision": 1, "status": "running", "failureCode": null, "resultAvailable": false, "executor": "pipeline", "childRunId": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b" },
+              { "stepId": "three", "name": "Writer", "revision": 0, "status": "ready", "failureCode": null, "resultAvailable": false, "executor": "llm", "childRunId": null }
+            ],
+            "kernelProtocol": 2,
+            "pauseCode": "coordinator_tools_unavailable",
+            "parentRunId": null,
+            "parentStepId": null,
+            "futureMember": { "ignored": true }
+          },
+          {
+            "contractVersion": 1,
+            "id": "4c3b2a19-0f8e-4d7c-a6b5-3f2e1d0c9b8a",
+            "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+            "draftRevision": 1,
+            "revision": 9,
+            "status": "cancelled",
+            "cancelRequested": true,
+            "createdAtUtc": "2026-11-14T08:30:00.1234567Z",
+            "paused": false,
+            "tasks": [{ "stepId": "one", "name": "Analyst", "revision": 2, "status": "cancelled", "failureCode": null }],
+            "usage": { "kind": "recorded", "attempts": 1, "unpriced": 1, "confirmedCredits": null, "inputTokens": null, "outputTokens": null, "withoutTokens": 1 }
+          }
+        ]
+      },
+      "answer": {
+        "runs": [
+          {
+            "contractVersion": 1,
+            "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a",
+            "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+            "draftRevision": 2,
+            "revision": 5,
+            "status": "running",
+            "cancelRequested": false,
+            "createdAtUtc": "2026-11-15T10:00:00Z",
+            "paused": true,
+            "tasks": [
+              { "stepId": "one", "name": "Analyst", "revision": 3, "status": "succeeded", "failureCode": null, "resultAvailable": true, "executor": "agent", "childRunId": null },
+              { "stepId": "two", "name": "Nested", "revision": 1, "status": "running", "failureCode": null, "resultAvailable": false, "executor": "pipeline", "childRunId": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b" },
+              { "stepId": "three", "name": "Writer", "revision": 0, "status": "ready", "failureCode": null, "resultAvailable": false, "executor": "llm", "childRunId": null }
+            ],
+            "kernelProtocol": 2,
+            "pauseCode": "coordinator_tools_unavailable",
+            "parentRunId": null,
+            "parentStepId": null
+          },
+          {
+            "contractVersion": 1,
+            "id": "4c3b2a19-0f8e-4d7c-a6b5-3f2e1d0c9b8a",
+            "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+            "draftRevision": 1,
+            "revision": 9,
+            "status": "cancelled",
+            "cancelRequested": true,
+            "createdAtUtc": "2026-11-14T08:30:00.1234567Z",
+            "paused": false,
+            "tasks": [{ "stepId": "one", "name": "Analyst", "revision": 2, "status": "cancelled", "failureCode": null, "resultAvailable": false, "executor": null, "childRunId": null }],
+            "kernelProtocol": 1,
+            "pauseCode": null,
+            "parentRunId": null,
+            "parentStepId": null
+          }
+        ]
+      }
+    },
+    {
+      "name": "a run status outside the kernel's set is outside the contract",
+      "command": "runs",
+      "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10" },
+      "http": { "method": "GET", "path": ["graphs", "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "runs"], "query": [], "body": null },
+      "reply": {
+        "status": 200,
+        "body": [{ "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2, "revision": 5, "status": "hibernating", "cancelRequested": false, "createdAtUtc": "2026-11-15T10:00:00Z", "paused": false, "tasks": [] }]
+      },
+      "error": "unsupported-server"
+    },
+    {
+      "name": "a step listed twice in one run is ambiguous",
+      "command": "runs",
+      "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10" },
+      "http": { "method": "GET", "path": ["graphs", "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "runs"], "query": [], "body": null },
+      "reply": {
+        "status": 200,
+        "body": [{
+          "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2, "revision": 5,
+          "status": "running", "cancelRequested": false, "createdAtUtc": "2026-11-15T10:00:00Z", "paused": false,
+          "tasks": [
+            { "stepId": "one", "name": "Analyst", "revision": 1, "status": "running", "failureCode": null },
+            { "stepId": "one", "name": "Analyst", "revision": 2, "status": "succeeded", "failureCode": null }
+          ]
+        }]
+      },
+      "error": "unsupported-server"
+    },
+    {
+      "name": "a protocol 1 run without the additive members",
+      "command": "run",
+      "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a" },
+      "http": { "method": "GET", "path": ["graph-runs", "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a"], "query": [], "body": null },
+      "reply": {
+        "status": 200,
+        "body": {
+          "contractVersion": 1,
+          "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a",
+          "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+          "draftRevision": 1,
+          "revision": 9,
+          "status": "uncertain",
+          "cancelRequested": true,
+          "createdAtUtc": "2026-11-15T09:00:00Z",
+          "paused": false,
+          "tasks": [{ "stepId": "one", "name": "Analyst", "revision": 2, "status": "uncertain", "failureCode": "native_turn_unknown" }]
+        }
+      },
+      "answer": {
+        "run": {
+          "contractVersion": 1,
+          "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a",
+          "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+          "draftRevision": 1,
+          "revision": 9,
+          "status": "uncertain",
+          "cancelRequested": true,
+          "createdAtUtc": "2026-11-15T09:00:00Z",
+          "paused": false,
+          "tasks": [{ "stepId": "one", "name": "Analyst", "revision": 2, "status": "uncertain", "failureCode": "native_turn_unknown", "resultAvailable": false, "executor": null, "childRunId": null }],
+          "kernelProtocol": 1,
+          "pauseCode": null,
+          "parentRunId": null,
+          "parentStepId": null
+        }
+      }
+    },
+    {
+      "name": "a root read carries its recorded summary with fractional credits exactly",
+      "command": "run",
+      "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a" },
+      "http": { "method": "GET", "path": ["graph-runs", "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a"], "query": [], "body": null },
+      "reply": {
+        "status": 200,
+        "body": {
+          "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2, "revision": 12,
+          "status": "succeeded", "cancelRequested": false, "createdAtUtc": "2026-11-15T10:00:00Z", "paused": false,
+          "tasks": [{ "stepId": "one", "name": "Analyst", "revision": 3, "status": "succeeded", "failureCode": null, "resultAvailable": true, "executor": "agent", "childRunId": null }],
+          "kernelProtocol": 2, "pauseCode": null, "parentRunId": null, "parentStepId": null,
+          "usage": { "kind": "recorded", "attempts": 3, "unpriced": 0, "confirmedCredits": 0.1250, "inputTokens": 1200, "outputTokens": 340, "withoutTokens": 1 }
+        }
+      },
+      "answer": {
+        "run": {
+          "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2, "revision": 12,
+          "status": "succeeded", "cancelRequested": false, "createdAtUtc": "2026-11-15T10:00:00Z", "paused": false,
+          "tasks": [{ "stepId": "one", "name": "Analyst", "revision": 3, "status": "succeeded", "failureCode": null, "resultAvailable": true, "executor": "agent", "childRunId": null }],
+          "kernelProtocol": 2, "pauseCode": null, "parentRunId": null, "parentStepId": null,
+          "usage": { "kind": "recorded", "attempts": 3, "unpriced": 0, "confirmedCredits": 0.125, "inputTokens": 1200, "outputTokens": 340, "withoutTokens": 1 }
+        }
+      }
+    },
+    {
+      "name": "an unpriced attempt keeps the cost unknown, never zero",
+      "command": "run",
+      "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a" },
+      "http": { "method": "GET", "path": ["graph-runs", "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a"], "query": [], "body": null },
+      "reply": {
+        "status": 200,
+        "body": {
+          "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2, "revision": 7,
+          "status": "running", "cancelRequested": false, "createdAtUtc": "2026-11-15T10:00:00Z", "paused": false, "tasks": [],
+          "kernelProtocol": 2, "pauseCode": null, "parentRunId": null, "parentStepId": null,
+          "usage": { "kind": "recorded", "attempts": 2, "unpriced": 1, "confirmedCredits": null, "inputTokens": null, "outputTokens": null, "withoutTokens": 2 }
+        }
+      },
+      "answer": {
+        "run": {
+          "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2, "revision": 7,
+          "status": "running", "cancelRequested": false, "createdAtUtc": "2026-11-15T10:00:00Z", "paused": false, "tasks": [],
+          "kernelProtocol": 2, "pauseCode": null, "parentRunId": null, "parentStepId": null,
+          "usage": { "kind": "recorded", "attempts": 2, "unpriced": 1, "confirmedCredits": null, "inputTokens": null, "outputTokens": null, "withoutTokens": 2 }
+        }
+      }
+    },
+    {
+      "name": "an incomplete record is partial without figures",
+      "command": "run",
+      "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a" },
+      "http": { "method": "GET", "path": ["graph-runs", "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a"], "query": [], "body": null },
+      "reply": {
+        "status": 200,
+        "body": {
+          "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 1, "revision": 4,
+          "status": "failed", "cancelRequested": false, "createdAtUtc": "2026-11-15T10:00:00Z", "paused": false, "tasks": [],
+          "usage": { "kind": "partial", "attempts": null, "unpriced": null, "confirmedCredits": null, "inputTokens": null, "outputTokens": null, "withoutTokens": null }
+        }
+      },
+      "answer": {
+        "run": {
+          "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 1, "revision": 4,
+          "status": "failed", "cancelRequested": false, "createdAtUtc": "2026-11-15T10:00:00Z", "paused": false, "tasks": [],
+          "kernelProtocol": 1, "pauseCode": null, "parentRunId": null, "parentStepId": null,
+          "usage": { "kind": "partial", "attempts": null, "unpriced": null, "confirmedCredits": null, "inputTokens": null, "outputTokens": null, "withoutTokens": null }
+        }
+      }
+    },
+    {
+      "name": "a summary outside its rules is omitted and the run kept",
+      "command": "run",
+      "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a" },
+      "http": { "method": "GET", "path": ["graph-runs", "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a"], "query": [], "body": null },
+      "reply": {
+        "status": 200,
+        "body": {
+          "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2, "revision": 7,
+          "status": "running", "cancelRequested": false, "createdAtUtc": "2026-11-15T10:00:00Z", "paused": false, "tasks": [],
+          "kernelProtocol": 2, "pauseCode": null, "parentRunId": null, "parentStepId": null,
+          "usage": { "kind": "recorded", "attempts": 1, "unpriced": 2, "confirmedCredits": 0, "inputTokens": null, "outputTokens": null, "withoutTokens": 0 }
+        }
+      },
+      "answer": {
+        "run": {
+          "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2, "revision": 7,
+          "status": "running", "cancelRequested": false, "createdAtUtc": "2026-11-15T10:00:00Z", "paused": false, "tasks": [],
+          "kernelProtocol": 2, "pauseCode": null, "parentRunId": null, "parentStepId": null
+        }
+      }
+    },
+    {
+      "name": "credits the host cannot forward exactly omit the summary instead of rounding",
+      "command": "run",
+      "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a" },
+      "http": { "method": "GET", "path": ["graph-runs", "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a"], "query": [], "body": null },
+      "reply": {
+        "status": 200,
+        "body": {
+          "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2, "revision": 7,
+          "status": "succeeded", "cancelRequested": false, "createdAtUtc": "2026-11-15T10:00:00Z", "paused": false, "tasks": [],
+          "kernelProtocol": 2, "pauseCode": null, "parentRunId": null, "parentStepId": null,
+          "usage": { "kind": "recorded", "attempts": 1, "unpriced": 0, "confirmedCredits": 0.12345678901234567891, "inputTokens": 10, "outputTokens": 10, "withoutTokens": 0 }
+        }
+      },
+      "answer": {
+        "run": {
+          "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2, "revision": 7,
+          "status": "succeeded", "cancelRequested": false, "createdAtUtc": "2026-11-15T10:00:00Z", "paused": false, "tasks": [],
+          "kernelProtocol": 2, "pauseCode": null, "parentRunId": null, "parentStepId": null
+        }
+      }
+    },
+    {
+      "name": "a tiny decimal amount is forwarded exactly, never as zero",
+      "command": "run",
+      "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a" },
+      "http": { "method": "GET", "path": ["graph-runs", "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a"], "query": [], "body": null },
+      "reply": {
+        "status": 200,
+        "body": {
+          "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2, "revision": 7,
+          "status": "succeeded", "cancelRequested": false, "createdAtUtc": "2026-11-15T10:00:00Z", "paused": false, "tasks": [],
+          "kernelProtocol": 2, "pauseCode": null, "parentRunId": null, "parentStepId": null,
+          "usage": { "kind": "recorded", "attempts": 1, "unpriced": 0, "confirmedCredits": 0.0000000000000000000001, "inputTokens": 1, "outputTokens": 1, "withoutTokens": 0 }
+        }
+      },
+      "answer": {
+        "run": {
+          "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2, "revision": 7,
+          "status": "succeeded", "cancelRequested": false, "createdAtUtc": "2026-11-15T10:00:00Z", "paused": false, "tasks": [],
+          "kernelProtocol": 2, "pauseCode": null, "parentRunId": null, "parentStepId": null,
+          "usage": { "kind": "recorded", "attempts": 1, "unpriced": 0, "confirmedCredits": 1e-22, "inputTokens": 1, "outputTokens": 1, "withoutTokens": 0 }
+        }
+      }
+    },
+    {
+      "name": "a graph of scripts only has a confirmed zero, which is a figure",
+      "command": "run",
+      "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a" },
+      "http": { "method": "GET", "path": ["graph-runs", "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a"], "query": [], "body": null },
+      "reply": {
+        "status": 200,
+        "body": {
+          "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2, "revision": 7,
+          "status": "succeeded", "cancelRequested": false, "createdAtUtc": "2026-11-15T10:00:00Z", "paused": false, "tasks": [],
+          "kernelProtocol": 2, "pauseCode": null, "parentRunId": null, "parentStepId": null,
+          "usage": { "kind": "recorded", "attempts": 2, "unpriced": 0, "confirmedCredits": 0, "inputTokens": null, "outputTokens": null, "withoutTokens": 2 }
+        }
+      },
+      "answer": {
+        "run": {
+          "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2, "revision": 7,
+          "status": "succeeded", "cancelRequested": false, "createdAtUtc": "2026-11-15T10:00:00Z", "paused": false, "tasks": [],
+          "kernelProtocol": 2, "pauseCode": null, "parentRunId": null, "parentStepId": null,
+          "usage": { "kind": "recorded", "attempts": 2, "unpriced": 0, "confirmedCredits": 0, "inputTokens": null, "outputTokens": null, "withoutTokens": 2 }
+        }
+      }
+    },
+    {
+      "name": "a child run never carries a summary",
+      "command": "run",
+      "request": { "runId": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b" },
+      "http": { "method": "GET", "path": ["graph-runs", "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b"], "query": [], "body": null },
+      "reply": {
+        "status": 200,
+        "body": {
+          "contractVersion": 1, "id": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b", "draftId": "9a7b6c5d-4e3f-4a1b-8c2d-0e1f2a3b4c5d", "draftRevision": 4, "revision": 2,
+          "status": "running", "cancelRequested": false, "createdAtUtc": "2026-11-15T10:01:00Z", "paused": false,
+          "tasks": [{ "stepId": "inner", "name": "Inner", "revision": 1, "status": "succeeded", "failureCode": null, "resultAvailable": true, "executor": "agent", "childRunId": null }],
+          "kernelProtocol": 2, "pauseCode": null, "parentRunId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "parentStepId": "two",
+          "usage": { "kind": "recorded", "attempts": 1, "unpriced": 0, "confirmedCredits": 1, "inputTokens": 1, "outputTokens": 1, "withoutTokens": 0 }
+        }
+      },
+      "answer": {
+        "run": {
+          "contractVersion": 1, "id": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b", "draftId": "9a7b6c5d-4e3f-4a1b-8c2d-0e1f2a3b4c5d", "draftRevision": 4, "revision": 2,
+          "status": "running", "cancelRequested": false, "createdAtUtc": "2026-11-15T10:01:00Z", "paused": false,
+          "tasks": [{ "stepId": "inner", "name": "Inner", "revision": 1, "status": "succeeded", "failureCode": null, "resultAvailable": true, "executor": "agent", "childRunId": null }],
+          "kernelProtocol": 2, "pauseCode": null, "parentRunId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "parentStepId": "two"
+        }
+      }
+    },
+    {
+      "name": "a run of another owner is no run",
+      "command": "run",
+      "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a" },
+      "http": { "method": "GET", "path": ["graph-runs", "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a"], "query": [], "body": null },
+      "reply": { "status": 404, "body": { "error": { "code": "graph_run_not_found", "message": "Unknown run.", "retryable": false } } },
+      "answer": { "run": null }
+    },
+    {
+      "name": "a run read answered with another run is outside the contract",
+      "command": "run",
+      "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a" },
+      "http": { "method": "GET", "path": ["graph-runs", "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a"], "query": [], "body": null },
+      "reply": {
+        "status": 200,
+        "body": { "contractVersion": 1, "id": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 1, "revision": 1, "status": "running", "cancelRequested": false, "createdAtUtc": "2026-11-15T09:00:00Z", "paused": false, "tasks": [] }
+      },
+      "error": "unsupported-server"
+    },
+    {
+      "name": "a lost membership refuses a run read",
+      "command": "run",
+      "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a" },
+      "http": { "method": "GET", "path": ["graph-runs", "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a"], "query": [], "body": null },
+      "reply": { "status": 404, "body": { "error": { "code": "workspace_not_found", "message": "Unknown workspace.", "retryable": false } } },
+      "error": "workspace-not-found",
+      "endsLocation": true
+    },
+    {
+      "name": "a start is accepted with the host's fixed members",
+      "command": "start",
+      "request": {
+        "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a",
+        "commandId": "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2918",
+        "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+        "draftRevision": 2,
+        "inputs": { "count": 3, "strict": true, "topic": "Synthetic topic" }
+      },
+      "http": {
+        "method": "POST",
+        "path": ["graph-runs"],
+        "query": [],
+        "body": {
+          "contractVersion": 1,
+          "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a",
+          "commandId": "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2918",
+          "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+          "draftRevision": 2,
+          "inputs": { "count": 3, "strict": true, "topic": "Synthetic topic" },
+          "usePinnedData": false
+        }
+      },
+      "reply": {
+        "status": 200,
+        "body": {
+          "kind": "accepted",
+          "run": {
+            "contractVersion": 1,
+            "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a",
+            "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+            "draftRevision": 2,
+            "revision": 1,
+            "status": "running",
+            "cancelRequested": false,
+            "createdAtUtc": "2026-11-15T10:00:00Z",
+            "paused": false,
+            "tasks": [{ "stepId": "one", "name": "Analyst", "revision": 0, "status": "ready", "failureCode": null, "resultAvailable": false, "executor": "agent", "childRunId": null }],
+            "kernelProtocol": 2,
+            "pauseCode": null,
+            "parentRunId": null,
+            "parentStepId": null
+          },
+          "code": null,
+          "refusals": null
+        }
+      },
+      "answer": {
+        "outcome": "accepted",
+        "run": {
+          "contractVersion": 1,
+          "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a",
+          "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+          "draftRevision": 2,
+          "revision": 1,
+          "status": "running",
+          "cancelRequested": false,
+          "createdAtUtc": "2026-11-15T10:00:00Z",
+          "paused": false,
+          "tasks": [{ "stepId": "one", "name": "Analyst", "revision": 0, "status": "ready", "failureCode": null, "resultAvailable": false, "executor": "agent", "childRunId": null }],
+          "kernelProtocol": 2,
+          "pauseCode": null,
+          "parentRunId": null,
+          "parentStepId": null
+        }
+      }
+    },
+    {
+      "name": "a receipt never carries a summary",
+      "command": "start",
+      "request": {
+        "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a",
+        "commandId": "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2918",
+        "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+        "draftRevision": 2,
+        "inputs": {}
+      },
+      "http": {
+        "method": "POST",
+        "path": ["graph-runs"],
+        "query": [],
+        "body": {
+          "contractVersion": 1,
+          "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a",
+          "commandId": "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2918",
+          "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+          "draftRevision": 2,
+          "inputs": {},
+          "usePinnedData": false
+        }
+      },
+      "reply": {
+        "status": 200,
+        "body": {
+          "kind": "accepted",
+          "run": {
+            "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2, "revision": 1,
+            "status": "running", "cancelRequested": false, "createdAtUtc": "2026-11-15T10:00:00Z", "paused": false, "tasks": [],
+            "kernelProtocol": 1, "pauseCode": null, "parentRunId": null, "parentStepId": null,
+            "usage": { "kind": "unmetered", "attempts": null, "unpriced": null, "confirmedCredits": null, "inputTokens": null, "outputTokens": null, "withoutTokens": null }
+          },
+          "code": null,
+          "refusals": null
+        }
+      },
+      "answer": {
+        "outcome": "accepted",
+        "run": {
+          "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2, "revision": 1,
+          "status": "running", "cancelRequested": false, "createdAtUtc": "2026-11-15T10:00:00Z", "paused": false, "tasks": [],
+          "kernelProtocol": 1, "pauseCode": null, "parentRunId": null, "parentStepId": null
+        }
+      }
+    },
+    {
+      "name": "admission refuses a start with every unsupported part",
+      "command": "start",
+      "request": {
+        "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a",
+        "commandId": "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2918",
+        "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+        "draftRevision": 2,
+        "inputs": {}
+      },
+      "http": {
+        "method": "POST",
+        "path": ["graph-runs"],
+        "query": [],
+        "body": {
+          "contractVersion": 1,
+          "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a",
+          "commandId": "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2918",
+          "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+          "draftRevision": 2,
+          "inputs": {},
+          "usePinnedData": false
+        }
+      },
+      "reply": {
+        "status": 200,
+        "body": {
+          "kind": "rejected",
+          "run": null,
+          "code": "admission_refused",
+          "refusals": [{ "code": "unsupported_cloud_profile", "subject": { "kind": "profile", "id": "one", "fromMemberId": null, "toMemberId": null }, "pipelineId": null }]
+        }
+      },
+      "answer": {
+        "outcome": "rejected",
+        "code": "admission_refused",
+        "refusals": [{ "code": "unsupported_cloud_profile", "subject": { "kind": "profile", "id": "one" }, "pipelineId": null }]
+      }
+    },
+    {
+      "name": "a refusal without refusals has an empty list",
+      "command": "start",
+      "request": {
+        "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a",
+        "commandId": "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2918",
+        "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+        "draftRevision": 2,
+        "inputs": {}
+      },
+      "http": {
+        "method": "POST",
+        "path": ["graph-runs"],
+        "query": [],
+        "body": {
+          "contractVersion": 1,
+          "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a",
+          "commandId": "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2918",
+          "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+          "draftRevision": 2,
+          "inputs": {},
+          "usePinnedData": false
+        }
+      },
+      "reply": { "status": 200, "body": { "kind": "rejected", "run": null, "code": "graph_metered_route_required", "refusals": null } },
+      "answer": { "outcome": "rejected", "code": "graph_metered_route_required", "refusals": [] }
+    },
+    {
+      "name": "a start of a replaced revision conflicts",
+      "command": "start",
+      "request": {
+        "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a",
+        "commandId": "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2918",
+        "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+        "draftRevision": 1,
+        "inputs": {}
+      },
+      "http": {
+        "method": "POST",
+        "path": ["graph-runs"],
+        "query": [],
+        "body": {
+          "contractVersion": 1,
+          "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a",
+          "commandId": "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2918",
+          "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+          "draftRevision": 1,
+          "inputs": {},
+          "usePinnedData": false
+        }
+      },
+      "reply": { "status": 200, "body": { "kind": "conflict", "run": null, "code": "draft_revision_changed", "refusals": null } },
+      "answer": { "outcome": "conflict", "code": "draft_revision_changed" }
+    },
+    {
+      "name": "an accepted start of another run identity is unconfirmed",
+      "command": "start",
+      "request": {
+        "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a",
+        "commandId": "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2918",
+        "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+        "draftRevision": 2,
+        "inputs": {}
+      },
+      "http": {
+        "method": "POST",
+        "path": ["graph-runs"],
+        "query": [],
+        "body": {
+          "contractVersion": 1,
+          "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a",
+          "commandId": "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2918",
+          "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+          "draftRevision": 2,
+          "inputs": {},
+          "usePinnedData": false
+        }
+      },
+      "reply": {
+        "status": 200,
+        "body": {
+          "kind": "accepted",
+          "run": { "contractVersion": 1, "id": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2, "revision": 1, "status": "running", "cancelRequested": false, "createdAtUtc": "2026-11-15T10:00:00Z", "paused": false, "tasks": [] }
+        }
+      },
+      "answer": { "outcome": "unconfirmed" }
+    },
+    {
+      "name": "a start the gateway timed out is unconfirmed",
+      "command": "start",
+      "request": {
+        "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a",
+        "commandId": "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2918",
+        "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+        "draftRevision": 2,
+        "inputs": {}
+      },
+      "http": {
+        "method": "POST",
+        "path": ["graph-runs"],
+        "query": [],
+        "body": {
+          "contractVersion": 1,
+          "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a",
+          "commandId": "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2918",
+          "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+          "draftRevision": 2,
+          "inputs": {},
+          "usePinnedData": false
+        }
+      },
+      "reply": { "status": 504, "text": "<html>Gateway Timeout</html>" },
+      "answer": { "outcome": "unconfirmed" }
+    },
+    {
+      "name": "a rate-limited start is refused for certain",
+      "command": "start",
+      "request": {
+        "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a",
+        "commandId": "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2918",
+        "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+        "draftRevision": 2,
+        "inputs": {}
+      },
+      "http": {
+        "method": "POST",
+        "path": ["graph-runs"],
+        "query": [],
+        "body": {
+          "contractVersion": 1,
+          "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a",
+          "commandId": "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2918",
+          "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10",
+          "draftRevision": 2,
+          "inputs": {},
+          "usePinnedData": false
+        }
+      },
+      "reply": { "status": 429, "body": { "error": { "code": "rate_limited", "message": "Too many requests.", "retryable": true } } },
+      "error": "rate-limited"
+    },
+    {
+      "name": "a cancel is accepted with the run it produced",
+      "command": "command",
+      "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "commandId": "8a9b0c1d-2e3f-4a5b-9c6d-7e8f9a0b1c2d", "expectedRevision": 5, "action": "cancel" },
+      "http": {
+        "method": "POST",
+        "path": ["graph-runs", "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "commands"],
+        "query": [],
+        "body": { "contractVersion": 1, "commandId": "8a9b0c1d-2e3f-4a5b-9c6d-7e8f9a0b1c2d", "expectedRevision": 5, "action": "cancel" }
+      },
+      "reply": {
+        "status": 200,
+        "body": {
+          "kind": "accepted",
+          "run": { "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2, "revision": 6, "status": "running", "cancelRequested": true, "createdAtUtc": "2026-11-15T10:00:00Z", "paused": false, "tasks": [], "kernelProtocol": 2, "pauseCode": null, "parentRunId": null, "parentStepId": null },
+          "code": null,
+          "refusals": null
+        }
+      },
+      "answer": {
+        "outcome": "accepted",
+        "run": { "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2, "revision": 6, "status": "running", "cancelRequested": true, "createdAtUtc": "2026-11-15T10:00:00Z", "paused": false, "tasks": [], "kernelProtocol": 2, "pauseCode": null, "parentRunId": null, "parentStepId": null }
+      }
+    },
+    {
+      "name": "a cancel of a protocol 1 run is accepted",
+      "command": "command",
+      "request": { "runId": "4c3b2a19-0f8e-4d7c-a6b5-3f2e1d0c9b8a", "commandId": "8a9b0c1d-2e3f-4a5b-9c6d-7e8f9a0b1c2d", "expectedRevision": 3, "action": "cancel" },
+      "http": {
+        "method": "POST",
+        "path": ["graph-runs", "4c3b2a19-0f8e-4d7c-a6b5-3f2e1d0c9b8a", "commands"],
+        "query": [],
+        "body": { "contractVersion": 1, "commandId": "8a9b0c1d-2e3f-4a5b-9c6d-7e8f9a0b1c2d", "expectedRevision": 3, "action": "cancel" }
+      },
+      "reply": {
+        "status": 200,
+        "body": {
+          "kind": "accepted",
+          "run": { "contractVersion": 1, "id": "4c3b2a19-0f8e-4d7c-a6b5-3f2e1d0c9b8a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 1, "revision": 4, "status": "cancelled", "cancelRequested": true, "createdAtUtc": "2026-11-14T08:30:00Z", "paused": false, "tasks": [{ "stepId": "one", "name": "Analyst", "revision": 1, "status": "cancelled", "failureCode": null }] }
+        }
+      },
+      "answer": {
+        "outcome": "accepted",
+        "run": { "contractVersion": 1, "id": "4c3b2a19-0f8e-4d7c-a6b5-3f2e1d0c9b8a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 1, "revision": 4, "status": "cancelled", "cancelRequested": true, "createdAtUtc": "2026-11-14T08:30:00Z", "paused": false, "tasks": [{ "stepId": "one", "name": "Analyst", "revision": 1, "status": "cancelled", "failureCode": null, "resultAvailable": false, "executor": null, "childRunId": null }], "kernelProtocol": 1, "pauseCode": null, "parentRunId": null, "parentStepId": null }
+      }
+    },
+    {
+      "name": "a cancel of a revision someone changed conflicts",
+      "command": "command",
+      "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "commandId": "8a9b0c1d-2e3f-4a5b-9c6d-7e8f9a0b1c2d", "expectedRevision": 4, "action": "cancel" },
+      "http": {
+        "method": "POST",
+        "path": ["graph-runs", "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "commands"],
+        "query": [],
+        "body": { "contractVersion": 1, "commandId": "8a9b0c1d-2e3f-4a5b-9c6d-7e8f9a0b1c2d", "expectedRevision": 4, "action": "cancel" }
+      },
+      "reply": { "status": 200, "body": { "kind": "conflict", "run": null, "code": "run_revision_changed", "refusals": null } },
+      "answer": { "outcome": "conflict", "code": "run_revision_changed" }
+    },
+    {
+      "name": "a reused command identity conflicts",
+      "command": "command",
+      "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "commandId": "8a9b0c1d-2e3f-4a5b-9c6d-7e8f9a0b1c2d", "expectedRevision": 5, "action": "cancel" },
+      "http": {
+        "method": "POST",
+        "path": ["graph-runs", "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "commands"],
+        "query": [],
+        "body": { "contractVersion": 1, "commandId": "8a9b0c1d-2e3f-4a5b-9c6d-7e8f9a0b1c2d", "expectedRevision": 5, "action": "cancel" }
+      },
+      "reply": { "status": 200, "body": { "kind": "conflict", "run": null, "code": "command_identity_reused", "refusals": null } },
+      "answer": { "outcome": "conflict", "code": "command_identity_reused" }
+    },
+    {
+      "name": "a cancel of a finished run is rejected",
+      "command": "command",
+      "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "commandId": "8a9b0c1d-2e3f-4a5b-9c6d-7e8f9a0b1c2d", "expectedRevision": 5, "action": "cancel" },
+      "http": {
+        "method": "POST",
+        "path": ["graph-runs", "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "commands"],
+        "query": [],
+        "body": { "contractVersion": 1, "commandId": "8a9b0c1d-2e3f-4a5b-9c6d-7e8f9a0b1c2d", "expectedRevision": 5, "action": "cancel" }
+      },
+      "reply": { "status": 200, "body": { "kind": "rejected", "run": null, "code": "graph_run_finished", "refusals": null } },
+      "answer": { "outcome": "rejected", "code": "graph_run_finished" }
+    },
+    {
+      "name": "a command for a run of another owner",
+      "command": "command",
+      "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "commandId": "8a9b0c1d-2e3f-4a5b-9c6d-7e8f9a0b1c2d", "expectedRevision": 5, "action": "cancel" },
+      "http": {
+        "method": "POST",
+        "path": ["graph-runs", "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "commands"],
+        "query": [],
+        "body": { "contractVersion": 1, "commandId": "8a9b0c1d-2e3f-4a5b-9c6d-7e8f9a0b1c2d", "expectedRevision": 5, "action": "cancel" }
+      },
+      "reply": { "status": 200, "body": { "kind": "notFound", "run": null, "code": null, "refusals": null } },
+      "answer": { "outcome": "not-found" }
+    },
+    {
+      "name": "a command answer that is not an object is unconfirmed",
+      "command": "command",
+      "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "commandId": "8a9b0c1d-2e3f-4a5b-9c6d-7e8f9a0b1c2d", "expectedRevision": 5, "action": "cancel" },
+      "http": {
+        "method": "POST",
+        "path": ["graph-runs", "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "commands"],
+        "query": [],
+        "body": { "contractVersion": 1, "commandId": "8a9b0c1d-2e3f-4a5b-9c6d-7e8f9a0b1c2d", "expectedRevision": 5, "action": "cancel" }
+      },
+      "reply": { "status": 200, "body": "accepted" },
+      "answer": { "outcome": "unconfirmed" }
+    },
+    {
+      "name": "a task result with its declared outputs",
+      "command": "result",
+      "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "stepId": "one", "taskRevision": 3 },
+      "http": {
+        "method": "GET",
+        "path": ["graph-runs", "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "tasks", "result"],
+        "query": [["stepId", "one"], ["taskRevision", "3"]],
+        "body": null
+      },
+      "reply": {
+        "status": 200,
+        "body": { "contractVersion": 1, "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "stepId": "one", "taskRevision": 3, "kind": "available", "outputs": [{ "name": "summary", "text": "Synthetic summary" }], "text": "Synthetic result text", "code": null }
+      },
+      "answer": {
+        "result": { "contractVersion": 1, "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "stepId": "one", "taskRevision": 3, "kind": "available", "outputs": [{ "name": "summary", "text": "Synthetic summary" }], "text": "Synthetic result text", "code": null }
+      }
+    },
+    {
+      "name": "a stale task revision has no result",
+      "command": "result",
+      "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "stepId": "one", "taskRevision": 2 },
+      "http": {
+        "method": "GET",
+        "path": ["graph-runs", "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "tasks", "result"],
+        "query": [["stepId", "one"], ["taskRevision", "2"]],
+        "body": null
+      },
+      "reply": {
+        "status": 200,
+        "body": { "contractVersion": 1, "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "stepId": "one", "taskRevision": 2, "kind": "unavailable", "outputs": [], "text": null, "code": "task_revision_changed" }
+      },
+      "answer": { "result": { "contractVersion": 1, "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "stepId": "one", "taskRevision": 2, "kind": "unavailable", "outputs": [], "text": null, "code": "task_revision_changed" } }
+    },
+    {
+      "name": "a task without its result yet is unavailable, never empty",
+      "command": "result",
+      "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "stepId": "two", "taskRevision": 1 },
+      "http": {
+        "method": "GET",
+        "path": ["graph-runs", "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "tasks", "result"],
+        "query": [["stepId", "two"], ["taskRevision", "1"]],
+        "body": null
+      },
+      "reply": {
+        "status": 200,
+        "body": { "contractVersion": 1, "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "stepId": "two", "taskRevision": 1, "kind": "unavailable", "outputs": [], "text": null, "code": "native_result_unavailable" }
+      },
+      "answer": { "result": { "contractVersion": 1, "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "stepId": "two", "taskRevision": 1, "kind": "unavailable", "outputs": [], "text": null, "code": "native_result_unavailable" } }
+    },
+    {
+      "name": "a result of an unknown step",
+      "command": "result",
+      "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "stepId": "step with spaces/and slash", "taskRevision": 1 },
+      "http": {
+        "method": "GET",
+        "path": ["graph-runs", "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "tasks", "result"],
+        "query": [["stepId", "step with spaces/and slash"], ["taskRevision", "1"]],
+        "body": null
+      },
+      "reply": { "status": 404, "body": { "error": { "code": "graph_result_not_found", "message": "Unknown task result.", "retryable": false } } },
+      "answer": { "result": null }
+    }
+  ],
+  "hostRefuses": [
+    { "command": "read", "request": { "draftId": "6F0B6C1E-2A4D-4C55-9A51-2F6A3D8E7B10" } },
+    { "command": "read", "request": { "draftId": "00000000-0000-0000-0000-000000000000" } },
+    { "command": "read", "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "extra": true } },
+    { "command": "save", "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "document": "{}" } },
+    { "command": "save", "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "expectedRevision": 0, "document": "{}" } },
+    { "command": "save", "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "expectedRevision": 9007199254740992, "document": "{}" } },
+    { "command": "preflight", "request": { "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 1.5 } },
+    { "command": "start", "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "commandId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2, "inputs": {}, "usePinnedData": true } },
+    { "command": "start", "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "commandId": "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2918", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2, "inputs": { "topic": null } } },
+    { "command": "start", "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "commandId": "7f6e5d4c-3b2a-4190-8f7e-6d5c4b3a2918", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 2, "inputs": { "topic": ["a"] } } },
+    { "command": "command", "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "commandId": "8a9b0c1d-2e3f-4a5b-9c6d-7e8f9a0b1c2d", "expectedRevision": 5, "action": "restart" } },
+    { "command": "command", "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "commandId": "8a9b0c1d-2e3f-4a5b-9c6d-7e8f9a0b1c2d", "expectedRevision": 5, "action": "pause" } },
+    { "command": "command", "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "commandId": "8a9b0c1d-2e3f-4a5b-9c6d-7e8f9a0b1c2d", "expectedRevision": 5, "action": "resume" } },
+    { "command": "command", "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "commandId": "8a9b0c1d-2e3f-4a5b-9c6d-7e8f9a0b1c2d", "expectedRevision": 5, "action": "reconcile" } },
+    { "command": "command", "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "commandId": "8a9b0c1d-2e3f-4a5b-9c6d-7e8f9a0b1c2d", "expectedRevision": 5, "action": "decide", "stepId": "one", "taskRevision": 3, "approved": true } },
+    { "command": "command", "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "commandId": "8a9b0c1d-2e3f-4a5b-9c6d-7e8f9a0b1c2d", "expectedRevision": 5, "action": "repeat", "stepId": "one", "taskRevision": 3 } },
+    { "command": "command", "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "commandId": "8a9b0c1d-2e3f-4a5b-9c6d-7e8f9a0b1c2d", "expectedRevision": 5, "action": "retryUncertain", "stepId": "one", "taskRevision": 2 } },
+    { "command": "command", "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "commandId": "8a9b0c1d-2e3f-4a5b-9c6d-7e8f9a0b1c2d", "expectedRevision": 5, "action": "cancel", "stepId": "one" } },
+    { "command": "command", "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "commandId": "8a9b0c1d-2e3f-4a5b-9c6d-7e8f9a0b1c2d", "expectedRevision": 0, "action": "cancel" } },
+    { "command": "result", "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "stepId": "three", "taskRevision": 0 } },
+    { "command": "result", "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "stepId": "one", "taskRevision": -1 } },
+    { "command": "result", "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "stepId": "one", "taskRevision": 1.5 } },
+    { "command": "result", "request": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "stepId": "", "taskRevision": 1 } }
+  ],
+  "webViewRejects": [
+    { "command": "capabilities", "answer": { "capabilities": { "contractVersion": 1, "kind": "available", "kernelProtocol": 2, "profiles": [], "defaultProfile": null } } },
+    { "command": "capabilities", "answer": { "capabilities": { "contractVersion": 1, "kind": "available", "kernelProtocol": 2, "profiles": [], "defaultProfile": null, "features": { "subpipelines": true, "coordinatorTools": [] } } } },
+    { "command": "capabilities", "answer": { "capabilities": { "kind": "available", "kernelProtocol": 2, "profiles": [], "defaultProfile": null, "features": null } } },
+    { "command": "capabilities", "answer": { "capabilities": { "contractVersion": 1, "kind": "available", "kernelProtocol": 3, "profiles": [], "defaultProfile": null, "features": null } } },
+    { "command": "capabilities", "answer": { "capabilities": { "contractVersion": 1, "kind": "unavailable", "code": "" } } },
+    { "command": "capabilities", "answer": { "capabilities": { "kind": "unavailable", "code": "graph_worker_unconfigured" } } },
+    { "command": "list", "answer": { "drafts": [{ "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "name": "Research", "revision": 0 }] } },
+    { "command": "list", "answer": { "drafts": [{ "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "name": "Research", "revision": 1, "extra": 1 }] } },
+    { "command": "list", "answer": { "drafts": [{ "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "name": "A", "revision": 1 }, { "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "name": "B", "revision": 2 }] } },
+    { "command": "read", "answer": { "draft": { "contractVersion": 2, "id": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "revision": 1, "document": "{}" } } },
+    { "command": "save", "answer": { "outcome": "saved" } },
+    { "command": "save", "answer": { "outcome": "rejected", "reason": "Server text" } },
+    { "command": "delete", "answer": { "outcome": "deleted" } },
+    { "command": "preflight", "answer": { "preflight": { "contractVersion": 1, "kind": "refused", "kernelProtocol": 2, "refusals": [{ "code": "x", "subject": { "kind": "step" }, "pipelineId": null }], "code": null } } },
+    { "command": "preflight", "answer": { "preflight": { "kind": "unavailable", "kernelProtocol": 1, "refusals": [], "code": "kernel_protocol_2_disabled" } } },
+    { "command": "preflight", "answer": { "preflight": { "contractVersion": 1, "kind": "admitted", "kernelProtocol": 2, "refusals": [], "code": "admission_refused" } } },
+    { "command": "run", "answer": { "run": { "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 1, "revision": 1, "status": "", "cancelRequested": false, "createdAtUtc": "2026-11-15T09:00:00Z", "paused": false, "tasks": [], "kernelProtocol": 1, "pauseCode": null, "parentRunId": null, "parentStepId": null } } },
+    { "command": "run", "answer": { "run": { "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 1, "revision": 1, "status": "paused", "cancelRequested": false, "createdAtUtc": "2026-11-15T09:00:00Z", "paused": false, "tasks": [], "kernelProtocol": 1, "pauseCode": null, "parentRunId": null, "parentStepId": null } } },
+    { "command": "run", "answer": { "run": { "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 1, "revision": 1, "status": "running", "cancelRequested": false, "createdAt": "2026-11-15T09:00:00Z", "paused": false, "kernelProtocol": 1, "pauseCode": null, "parentRunId": null, "parentStepId": null, "tasks": [] } } },
+    { "command": "run", "answer": { "run": { "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 1, "revision": 1, "status": "running", "cancelRequested": false, "createdAtUtc": "2026-11-15T09:00:00Z", "paused": false, "tasks": [], "kernelProtocol": 3, "pauseCode": null, "parentRunId": null, "parentStepId": null } } },
+    { "command": "run", "answer": { "run": { "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 1, "revision": 1, "status": "running", "cancelRequested": false, "createdAtUtc": "2026-11-15T09:00:00Z", "paused": false, "tasks": [], "kernelProtocol": 2, "pauseCode": null, "parentRunId": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b", "parentStepId": null } } },
+    { "command": "run", "answer": { "run": { "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 1, "revision": 1, "status": "running", "cancelRequested": false, "createdAtUtc": "2026-11-15T09:00:00Z", "paused": false, "tasks": [{ "stepId": "one", "name": "A", "revision": -1, "status": "ready", "failureCode": null, "resultAvailable": false, "executor": null, "childRunId": null }], "kernelProtocol": 1, "pauseCode": null, "parentRunId": null, "parentStepId": null } } },
+    { "command": "run", "answer": { "run": { "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 1, "revision": 1, "status": "running", "cancelRequested": false, "createdAtUtc": "2026-11-15T09:00:00Z", "paused": false, "tasks": [{ "stepId": "one", "name": "A", "revision": 1, "status": "ready", "failureCode": null, "resultAvailable": false, "executor": null, "childRunId": null }, { "stepId": "one", "name": "B", "revision": 1, "status": "ready", "failureCode": null, "resultAvailable": false, "executor": null, "childRunId": null }], "kernelProtocol": 1, "pauseCode": null, "parentRunId": null, "parentStepId": null } } },
+    { "command": "run", "answer": { "run": { "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 1, "revision": 1, "status": "running", "cancelRequested": false, "createdAtUtc": "2026-11-15T09:00:00Z", "paused": false, "tasks": [{ "stepId": " ", "name": "A", "revision": 1, "status": "ready", "failureCode": null, "resultAvailable": false, "executor": null, "childRunId": null }], "kernelProtocol": 1, "pauseCode": null, "parentRunId": null, "parentStepId": null } } },
+    { "command": "runs", "answer": { "runs": [{ "contractVersion": 1, "id": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 1, "revision": 1, "status": "running", "cancelRequested": false, "createdAtUtc": "2026-11-15T09:00:00Z", "paused": false, "tasks": [], "kernelProtocol": 1, "pauseCode": null, "parentRunId": null, "parentStepId": null, "usage": { "kind": "unmetered", "attempts": null, "unpriced": null, "confirmedCredits": null, "inputTokens": null, "outputTokens": null, "withoutTokens": null } }] } },
+    { "command": "start", "answer": { "outcome": "accepted" } },
+    { "command": "start", "answer": { "outcome": "rejected", "code": "admission_refused" } },
+    { "command": "command", "answer": { "outcome": "notFound" } },
+    { "command": "command", "answer": { "outcome": "accepted", "run": { "contractVersion": 1, "id": "5e4d3c2b-1a0f-4e9d-8c7b-6a5f4e3d2c1b", "draftId": "6f0b6c1e-2a4d-4c55-9a51-2f6a3d8e7b10", "draftRevision": 1, "revision": 1, "status": "running", "cancelRequested": true, "createdAtUtc": "2026-11-15T09:00:00Z", "paused": false, "tasks": [], "kernelProtocol": 2, "pauseCode": null, "parentRunId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "parentStepId": "two" } } },
+    { "command": "result", "answer": { "result": { "contractVersion": 1, "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "stepId": "one", "taskRevision": 3, "kind": "available", "outputs": [] } } },
+    { "command": "result", "answer": { "result": { "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "stepId": "one", "taskRevision": 3, "kind": "unavailable", "code": "task_revision_changed" } } },
+    { "command": "result", "answer": { "result": { "contractVersion": 1, "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "stepId": "one", "taskRevision": 3, "kind": "unavailable", "outputs": [{ "name": "a", "text": "b" }], "text": null, "code": "task_revision_changed" } } },
+    { "command": "result", "answer": { "result": { "contractVersion": 1, "runId": "3d2c1b0a-9f8e-4d7c-b6a5-4f3e2d1c0b9a", "stepId": "three", "taskRevision": 0, "kind": "unavailable", "outputs": [], "text": null, "code": "native_result_unavailable" } } }
+  ],
+  "webViewDropsUsage": [
+    {
+      "name": "more unpriced attempts than attempts",
+      "usage": { "kind": "recorded", "attempts": 1, "unpriced": 2, "confirmedCredits": null, "inputTokens": null, "outputTokens": null, "withoutTokens": 0 }
+    },
+    {
+      "name": "an amount while an attempt is unpriced",
+      "usage": { "kind": "recorded", "attempts": 2, "unpriced": 1, "confirmedCredits": 0, "inputTokens": null, "outputTokens": null, "withoutTokens": 0 }
+    },
+    {
+      "name": "an amount without attempts",
+      "usage": { "kind": "recorded", "attempts": 0, "unpriced": 0, "confirmedCredits": 0, "inputTokens": null, "outputTokens": null, "withoutTokens": 0 }
+    },
+    {
+      "name": "an amount with more significant digits than the host forwards exactly",
+      "usage": { "kind": "recorded", "attempts": 1, "unpriced": 0, "confirmedCredits": 0.12345678901234568, "inputTokens": null, "outputTokens": null, "withoutTokens": 0 }
+    },
+    {
+      "name": "a non-zero amount below binary64's normal range, which no decimal the server writes is",
+      "usage": { "kind": "recorded", "attempts": 1, "unpriced": 0, "confirmedCredits": 5e-324, "inputTokens": null, "outputTokens": null, "withoutTokens": 0 }
+    },
+    {
+      "name": "a negative amount",
+      "usage": { "kind": "recorded", "attempts": 1, "unpriced": 0, "confirmedCredits": -1, "inputTokens": null, "outputTokens": null, "withoutTokens": 0 }
+    },
+    {
+      "name": "a count beyond the safe integers",
+      "usage": { "kind": "recorded", "attempts": 9007199254740992, "unpriced": 0, "confirmedCredits": null, "inputTokens": null, "outputTokens": null, "withoutTokens": 0 }
+    },
+    {
+      "name": "figures on a partial record",
+      "usage": { "kind": "partial", "attempts": 3, "unpriced": null, "confirmedCredits": null, "inputTokens": null, "outputTokens": null, "withoutTokens": null }
+    },
+    {
+      "name": "a record without its token count",
+      "usage": { "kind": "recorded", "attempts": 1, "unpriced": 0, "confirmedCredits": 2, "inputTokens": 1, "outputTokens": 1 }
+    },
+    {
+      "name": "an unknown kind",
+      "usage": { "kind": "estimated", "attempts": null, "unpriced": null, "confirmedCredits": null, "inputTokens": null, "outputTokens": null, "withoutTokens": null }
+    },
+    {
+      "name": "null instead of an omitted summary",
+      "usage": null
+    }
+  ]
+}

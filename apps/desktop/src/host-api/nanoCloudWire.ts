@@ -66,7 +66,7 @@ import {
   type NanoCloudTurnsAnswerV1,
 } from '../../../../contracts/nano-cloud-v1';
 import { NANO_MODE_IDS, type NanoModeIdV1 } from '../../../../contracts/nano-server-v1';
-import type { HostFenceV1, RequestFenceV1 } from '../../../../contracts/work-location-v1';
+import { NANO_CLOUD_CONTEXT_PROTOCOL_V3, type HostFenceV1, type RequestFenceV1 } from '../../../../contracts/work-location-v1';
 import { accepts, hostPart, parseCloudLocationContext } from '../shared/location/workLocation';
 
 export type * from '../../../../contracts/nano-cloud-v1';
@@ -186,9 +186,9 @@ const isCount = (value: unknown): value is number => isInteger(value) && value >
 const isSeq = (value: unknown): value is number => isInteger(value) && value >= 1;
 const isTurnId = (value: unknown): value is string => typeof value === 'string' && isNanoCloudTurnId(value);
 
-/** A cloud host fence: exactly its two fields, a canonical cloud key and a generation. */
+/** A cloud host fence: canonical cloud key, account generation and custody stamp. */
 function decodeFence(value: unknown): HostFenceV1 | undefined {
-  const fields = exact(value, ['location', 'accountGeneration']);
+  const fields = exact(value, ['location', 'accountGeneration', 'custodyStamp']);
   if (fields === undefined || fields.accountGeneration === null) return undefined;
   try {
     return hostPart(fields as unknown as HostFenceV1);
@@ -441,12 +441,14 @@ function decodeBareOutcome<O extends string>(value: unknown, outcomes: readonly 
 
 const DECODERS: { readonly [C in NanoCloudAnswerCommandV1]: (value: unknown) => NanoCloudAnswersV1[C] | undefined } = {
   context(value) {
+    // Context protocol 3 only: a host answering another protocol (1 before
+    // custody stamps) never yields a fence.
     const f = exact(value, ['protocol', 'context']);
-    if (f === undefined || f.protocol !== NANO_CLOUD_PROTOCOL) return undefined;
-    if (f.context === null) return Object.freeze({ protocol: NANO_CLOUD_PROTOCOL, context: null });
+    if (f === undefined || f.protocol !== NANO_CLOUD_CONTEXT_PROTOCOL_V3) return undefined;
+    if (f.context === null) return Object.freeze({ protocol: NANO_CLOUD_CONTEXT_PROTOCOL_V3, context: null });
     const context = parseCloudLocationContext(f.context);
     return context !== undefined && isNanoCloudProfileId(context.location.profileId)
-      ? Object.freeze({ protocol: NANO_CLOUD_PROTOCOL, context })
+      ? Object.freeze({ protocol: NANO_CLOUD_CONTEXT_PROTOCOL_V3, context })
       : undefined;
   },
   conversations(value) {

@@ -103,4 +103,5 @@ export const chatPipelinesRu: Readonly<Record<string, string>> = {
     'Чат создан, но не запомнил этот запуск. Вставьте результат в него сами.',
   'Start with a pipeline': 'Запустить конвейером',
   'More…': 'Ещё…',
+  Add: 'Добавить',
 };

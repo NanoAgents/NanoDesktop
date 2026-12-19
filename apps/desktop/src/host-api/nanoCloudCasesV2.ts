@@ -5,6 +5,7 @@ import {
 } from '../../../../contracts/nano-cloud-cases-v2';
 import type { NanoCloudCaseFileV1 } from '../../../../contracts/nano-cloud-cases-v1';
 import type { RequestFenceV1 } from '../../../../contracts/work-location-v1';
+import { isCustodyStamp } from '../shared/location/workLocation';
 import { cloudFields, nanoCloudFencedRequest, acceptNanoCloudFence } from './nanoCloudWire';
 import { type NanoCloudClientErrorCode, nanoCloudError } from './nanoCloudErrors';
 import * as read from './nanoCloudCaseViews';
@@ -52,7 +53,7 @@ export function cloudCaseActions(current: () => RequestFenceV1 | undefined, invo
   // stays bound to the owner that selected it, through any pending upload.
   const selected = new Map<string, { owner: RequestFenceV1; uploading?: Promise<unknown> }>();
   async function drop(owner: RequestFenceV1, handle: string) {
-    if (hostRemote || owner.accountGeneration === null) return;
+    if (hostRemote || owner.accountGeneration === null || !isCustodyStamp(owner.custodyStamp)) return;
     const { fence } = nanoCloudFencedRequest(owner);
     const response = await invoke<unknown>(commands.release, { request: { fence, handle } });
     const reply = cloudFields(response, ['protocol', 'fence', 'data']);
@@ -61,7 +62,9 @@ export function cloudCaseActions(current: () => RequestFenceV1 | undefined, invo
 
   async function call<K extends keyof CaseRequests>(key: K, fields: CaseRequests[K]): Promise<unknown> {
     const issued = current();
-    if (!issued || issued.accountGeneration === null || hostRemote) throw new CaseFailure('stale-fence');
+    if (!issued || issued.accountGeneration === null || !isCustodyStamp(issued.custodyStamp) || hostRemote) {
+      throw new CaseFailure('stale-fence');
+    }
     const { fence } = nanoCloudFencedRequest(issued);
     let raw;
     try {

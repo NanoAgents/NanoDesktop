@@ -23,6 +23,7 @@ import { nanoBusinessRu } from './nanoBusiness';
 import { cloudRichRu } from './cloudRich';
 import { cloudCasesRu } from './cloudCases';
 import { cloudCatalogRu } from './cloudCatalog';
+import { cloudGraphsRu } from './cloudGraphs';
 import { pluginsRu } from './plugins';
 import { reasoningRu } from './reasoning';
 import { releaseRu } from './release';
@@ -37,6 +38,8 @@ import { workbenchRu } from './workbench';
 
 /** Russian UI copy kept per feature area, so parallel work does not share one file. */
 export const featureRu: Readonly<Record<string, string>> = {
+  // First: it also carries the shared graph surfaces' copy, and an existing feature translation keeps its wording.
+  ...cloudGraphsRu,
   ...acpRu,
   ...activityRu,
   ...attentionRu,

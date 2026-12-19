@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { test, expect } from './browserFixture';
 import { NANO_REMOTE_COMMANDS } from '../../../contracts/nano-remote-v1';
 import { WORK_STOP_COMMAND } from '../../../contracts/work-stop-v1';
+import { WORK_TRANSFER_STATUS_COMMAND } from '../../../contracts/work-transfer-status-v1';
 import { DESKTOP_PROFILE, HEADLESS_PROFILE, HEADLESS_STATUS_COMMAND } from '../../../contracts/nano-headless-status-v1';
 import { DEVICE_ID, DEVICE_NAME, MOUNT, OTHER_DEVICE_ID, seedRemotePipeline, startRemoteLab, type RemoteLab } from './remote-harness';
 
@@ -592,4 +593,43 @@ test('a touch-only phone opens project actions, board cards, teammates and sched
     .map((r) => (r.args as { command: { type: string } }).command.type);
   expect(new Set(types('board_command_v1'))).toEqual(new Set(['get']));
   expect(new Set(types('teammates_command_v1'))).toEqual(new Set(['list']));
+});
+
+test('a chat that can move shows its transfer state only from a desktop that declares the read', async ({ page }) => {
+  // A Claude Code chat in the trusted piui project, among the rows the sidebar shows without Show more.
+  // Route host calls through one transport is behind Show more in this shell, so it cannot be clicked.
+  const MOVABLE = 'Map pipeline editor shortcuts';
+  const reads = (viewer: { requests: readonly { command: string, args: unknown }[] }) =>
+    viewer.requests.filter((request) => request.command === WORK_TRANSFER_STATUS_COMMAND);
+  const status = page.locator('details[data-nano-work-status="paired"]');
+  const chat = navigation(page).getByText(MOVABLE, { exact: true });
+  const history = page.getByText('List the keyboard shortcuts of the pipeline editor').first();
+  lab.options.approval = 'auto';
+
+  // A desktop without the read: the chat stays readable and nothing claims it needs this computer.
+  lab.options.commands = [...NANO_REMOTE_COMMANDS, WORK_STOP_COMMAND];
+  const previous = lab.nextViewer();
+  await page.goto(lab.launch());
+  const old = await previous;
+  await expect(chat).toBeVisible();
+  await chat.click();
+  await expect(history).toBeVisible();
+  await status.locator('summary').click();
+  await expect(status.getByText('It is not known whether this task needs the computer.')).toBeVisible();
+  await expect(status.getByText(/If it turns off, work there stops/)).toHaveCount(0);
+  expect(reads(old)).toEqual([]);
+
+  // A desktop with the read: one session per request and nothing else in it.
+  lab.options.commands = [...NANO_REMOTE_COMMANDS, WORK_STOP_COMMAND, WORK_TRANSFER_STATUS_COMMAND];
+  const current = lab.nextViewer();
+  await page.reload();
+  const viewer = await current;
+  await expect(chat).toBeVisible();
+  await chat.click();
+  await expect(history).toBeVisible();
+  await expect.poll(() => reads(viewer).length).toBeGreaterThan(0);
+  for (const read of reads(viewer)) expect(read.args).toEqual({ request: { sessionId: expect.any(String) } });
+  await status.locator('summary').click();
+  await expect(status.getByText(/If it turns off, work there stops/)).toBeVisible();
+  await expect(page.getByText('Transfer confirmed. Check the run on the destination device.')).toHaveCount(0);
 });

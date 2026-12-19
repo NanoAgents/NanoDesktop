@@ -15,6 +15,31 @@ No changes yet.
 - The first start asks which interface you want. Simple keeps chats, projects and approvals; Full adds pipelines, automations, boards and the rest.
 - Switch at any time in Settings → General → Interface or from the command palette. An updated copy stays on Full.
 
+### Less clutter
+
+- The rows of buttons under a new chat are gone. Attachments, starting with a pipeline and importing a dialog share one + menu.
+- The title and project are no longer repeated above a chat: the tab has the title. The "This computer" line appears only with remote access or while a chat is being moved.
+- The Fusion panel shows the sidekick, what waits for your decision, and one line per brief. Details open on request; rare actions are in the … menu.
+
+### Cloud pipelines
+
+- Open Cloud pipelines in the cloud sidebar to edit, save and run your workspace's pipelines without leaving the app. Pipelines run on the Nano server, not on this computer. The item appears only when your Nano server offers it. If the workspace cannot run pipelines now, you can still edit and save them.
+- While no step is selected, the editor lists every step with its executor and where its result goes. Choose a line to open that step's settings, also from the keyboard.
+- Start in cloud runs the saved version only after you confirm its inputs. Save your changes first. If the pipeline changed elsewhere, reload it or keep your changes as a new draft.
+- If the answer to a start or stop is lost, press Check the run or send the same request again. It never runs twice, and nothing is repeated automatically.
+- Stop a run after confirming. Completed steps stay in history. Decisions, step retries and schedules open in the Nano Cloud window.
+- Steps of this run lists the selected run's steps with their status. Press View result to read a step's result as plain text; it is read only when you ask, and a failed read shows its reason next to the step.
+- The selected run shows attempts, tokens and confirmed credits, including fractions. Before the first attempt it says No attempts yet, not 0 credits. If any attempt has no confirmed price, you see Cost not confirmed instead of a number. 0 credits means the server confirmed zero. A summary that contradicts itself is hidden; the run stays.
+
+### Cloud work
+
+- Create assistant now says what sets it apart: its own role and access. Where it is offered, the start screen also explains that your conversations are not published.
+- Credits used on a case cost card keep every digit and decimal the server sent, with the same digit grouping as pipelines.
+
+### Remote access
+
+- In Nano Web, a chat that can move to another device (Nano, Codex, Claude Code or Antigravity) shows the same transfer state as on this computer. After a move, the message field is hidden. If this computer runs an older version, the chat says it is not known whether the task needs the computer.
+
 ## [0.3.34] - 2026-12-18
 
 ### Company cases
