@@ -38,6 +38,8 @@
   });
 
   const sections = {
+    knowledge: 'Case search',
+    forms: 'Department forms',
     people: 'Company employees',
     usage: 'Usage and costs',
     devices: 'Company devices',

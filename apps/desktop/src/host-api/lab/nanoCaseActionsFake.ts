@@ -49,11 +49,14 @@ function advance(view: CaseView, action: CasePost['action'], note: string | null
   const item = { version, revision, action: action === 'create' ? 'created' : action, note, atUtc: at };
   const report = ['review', 'approved', 'returned'].includes(state);
   const review = state === 'review';
-  return { ...view, card: { ...view.card, version, revision, state, canDecide: review, updatedAtUtc: at },
+  const { question: _oldQuestion, ...baseCard } = view.card;
+  const question = review ? view.question : null;
+  return { ...view, card: { ...baseCard, version, revision, state, canDecide: review, updatedAtUtc: at,
+    ...(question ? { question } : {}) },
     actions: grant(state), files: action === 'create' ? [] : view.files,
     history: action === 'create' ? [item] : [...view.history, item],
     summary: report ? view.summary : null, rows: report ? view.rows : null,
-    decisionId: review ? decision : null, question: review ? view.question : null,
+    decisionId: review ? decision : null, question,
     receiptId: action === 'approve' || action === 'reject' ? crypto.randomUUID() : action === 'comment' ? view.receiptId : null };
 }
 

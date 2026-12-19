@@ -7,6 +7,8 @@ export const cloudCatalogRu: Readonly<Record<string, string>> = {
     'Новый диалог — разговор с выбранным помощником. Для другой роли и доступов создайте помощника: ваша переписка при этом не публикуется.',
   'Department assistants': 'Помощники отдела',
   'Company sections': 'Разделы организации',
+  'Case search': 'Поиск по делам',
+  'Department forms': 'Бланки',
   'Company employees': 'Сотрудники',
   'Usage and costs': 'Расходы',
   'Company devices': 'Устройства',

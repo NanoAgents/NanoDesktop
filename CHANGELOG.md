@@ -8,6 +8,19 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 No changes yet.
 
+## [0.3.37] - 2026-12-19
+
+### Cloud pipelines
+
+- Open cloud graphs in the Nano Cloud window whenever your server advertises cloud graphs (`graphpage@1` with `workcatalog@1`), even if graph schedules are turned off. When schedules are off, the run view mentions only decisions and step retries. On servers that advertise neither graph schedules nor `graphpage@1`, the link stays hidden.
+
+### Company work in the cloud
+
+- The cloud sidebar can open **Case search** and **Department forms** in the Nano Cloud window alongside employees, usage, devices and the audit log when your server declares them and your company grants access.
+- **Company cases** groups cases waiting for your review into **Awaiting your decision** at the top of the list, shows the decision question when the server sends it, and labels whether you are the owner or a temporary replacement.
+- After you open **Company cases**, the cloud sidebar shows the count of pending decisions observed for the current session and a shortcut back to them, without extra requests on startup or when entering the cloud. Counts clear when you leave the cloud, change account or profile, or sign out.
+- Compatible with older Nano servers and both Simple and Full interface modes.
+
 ## [0.3.36] - 2026-12-19
 
 ### Simple and Full interface
@@ -659,7 +672,9 @@ PiUI is now a desktop workbench for native agent harnesses and multi-agent pipel
 - Added cache-first session discovery, bounded transcript rendering, explicit project trust, personal chats, and typed local Pi RPC streaming.
 - Added safe rebuildable indexing, versioned host contracts, extension manifest validation, fake runtime scenarios, and platform/security foundations.
 
-[Unreleased]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.35...HEAD
+[Unreleased]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.37...HEAD
+[0.3.37]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.36...v0.3.37
+[0.3.36]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.35...v0.3.36
 [0.3.35]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.34...v0.3.35
 [0.3.34]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.33...v0.3.34
 [0.3.33]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.32...v0.3.33

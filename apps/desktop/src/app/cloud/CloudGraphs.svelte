@@ -59,7 +59,8 @@
   const awaiting = $derived(root?.tasks.some((task) => task.status === 'awaitingApproval' || task.status === 'uncertain') ?? false);
   const startBlocked = $derived(graphs.startBlocked);
   const canStart = $derived(graphs.runnable && !graphs.busy && startBlocked === null && !graphs.editor.busy);
-  const windowAvailable = $derived(!!cloud.catalog?.open);
+  const windowAvailable = $derived(cloud.catalog?.canOpen?.('graphs') === true);
+  const schedulesAvailable = $derived(!!cloud.catalog?.schedulesV2);
   // The shown run's own steps and their results. This host presents them itself (ADR-089,
   // contracts/graph-execution-v1.ts): the shared view draws nested runs only. A result is read on request only.
   const rootSteps = $derived((root?.tasks ?? []).map((task) => {
@@ -133,14 +134,17 @@
   }
 
   async function openWindow(): Promise<void> {
-    const open = cloud.catalog?.open;
-    if (opening || open === undefined) return;
+    const catalog = cloud.catalog;
+    const open = catalog?.open;
+    if (opening || catalog === undefined || open === undefined || catalog.canOpen?.('graphs') !== true) return;
     opening = true;
     windowIssue = undefined;
     try {
       await open('graphs');
     } catch (error) {
-      windowIssue = cloudErrorCopy(nanoCloudError(error).code);
+      const code = nanoCloudError(error).code;
+      windowIssue = cloudErrorCopy(code);
+      cloud.catalogFailed(catalog, code);
     } finally {
       opening = false;
     }
@@ -350,8 +354,12 @@
     {#if windowAvailable}
       <div class="window">
         <p class="hint">{awaiting
-          ? $t('This run waits for a decision or a step retry. Decisions, retries and schedules are made in the Nano Cloud window.')
-          : $t('Decisions, step retries and schedules are made in the Nano Cloud window.')}</p>
+          ? $t(schedulesAvailable
+            ? 'This run waits for a decision or a step retry. Decisions, retries and schedules are made in the Nano Cloud window.'
+            : 'This run waits for a decision or a step retry. Decisions and retries are made in the Nano Cloud window.')
+          : $t(schedulesAvailable
+            ? 'Decisions, step retries and schedules are made in the Nano Cloud window.'
+            : 'Decisions and step retries are made in the Nano Cloud window.')}</p>
         <Button size="sm" variant="ghost" disabled={opening} title={$t('Opens in a separate cloud window')} onclick={() => void openWindow()}>
           {$t('Open cloud graphs')}
           {#snippet trailing()}<ExternalLink />{/snippet}

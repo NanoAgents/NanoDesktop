@@ -49,7 +49,10 @@ export const cloudGraphsRu: Readonly<Record<string, string>> = {
   'The step changed. Refresh the run.': 'Шаг изменился. Обновите запуск.',
   'This run waits for a decision or a step retry. Decisions, retries and schedules are made in the Nano Cloud window.':
     'Запуск ждёт решения или повтора шага. Решения, повторы и расписания выполняются в окне облака Нано.',
+  'This run waits for a decision or a step retry. Decisions and retries are made in the Nano Cloud window.':
+    'Запуск ждёт решения или повтора шага. Решения и повторы выполняются в окне облака Нано.',
   'Decisions, step retries and schedules are made in the Nano Cloud window.': 'Решения, повторы шагов и расписания выполняются в окне облака Нано.',
+  'Decisions and step retries are made in the Nano Cloud window.': 'Решения и повторы шагов выполняются в окне облака Нано.',
   'Loading cloud pipelines…': 'Загрузка облачных конвейеров…',
   'Save your pipeline changes before leaving?': 'Сохранить правки конвейера перед уходом?',
   'The changes are saved to Nano Cloud as a new version. Nothing is started.': 'Правки сохранятся в облаке Нано новой версией. Ничего не запустится.',

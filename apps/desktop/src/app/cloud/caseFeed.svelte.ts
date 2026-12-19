@@ -35,7 +35,8 @@ export function describeCaseProblem(error: unknown): string {
 
 function sameCard(a: NanoCloudCaseCardV1, b: NanoCloudCaseCardV1): boolean {
   return a.id === b.id && a.revision === b.revision && a.title === b.title && a.state === b.state
-    && a.canDecide === b.canDecide && a.independent === b.independent;
+    && a.canDecide === b.canDecide && a.independent === b.independent
+    && a.responsibility === b.responsibility && a.question === b.question;
 }
 
 function expired(detail: CaseView): boolean {
@@ -74,6 +75,7 @@ export class CaseFeed {
   private navigation = 0;
   private expiry: ReturnType<typeof setTimeout> | undefined;
   private readonly owner: WorkLocationStore;
+  private readonly ownerGeneration: number;
   private readonly journal: ReturnType<typeof caseJournal>;
   private readonly base: ReturnType<typeof cloudCaseClient>;
   readonly client: ReturnType<typeof cloudCaseActions> | undefined;
@@ -82,6 +84,7 @@ export class CaseFeed {
     this.owner = owner;
     this.journal = caseJournal(owner.activeKey);
     const generation = owner.cloudOwnerGeneration;
+    this.ownerGeneration = generation;
     const bound = owner.cloudFence;
     const current = () => {
       const fence = owner.cloudFence;
@@ -111,11 +114,17 @@ export class CaseFeed {
     return this.writing || blockedByPending(this.pending, action, this.detail?.card.id);
   }
 
+  private syncPendingDecisions(cards: readonly NanoCloudCaseCardV1[]) {
+    const waiting = cards.filter((card) => card.canDecide && card.state === 'review');
+    this.owner.reportPendingCaseDecisions(this.ownerGeneration, waiting.length, waiting[0]?.id);
+  }
+
   private clear() {
     this.confirmed = false;
     clearTimeout(this.expiry);
     this.desk = undefined;
     this.cards = [];
+    this.owner.reportPendingCaseDecisions(this.ownerGeneration, 0, undefined);
     this.detail = undefined;
     this.recovered = undefined;
     this.retryRead = undefined;
@@ -202,6 +211,7 @@ export class CaseFeed {
         if (!this.mounted || sequence !== this.sequence) return;
         this.desk = desk;
         this.cards = desk.cases;
+        this.syncPendingDecisions(this.cards);
         // A transient owner refusal may leave the same authenticated pane
         // mounted. Restore its reminders only after another authorized read.
         if (!quiet) this.pending = this.journal.read() ?? this.pending;
@@ -209,8 +219,21 @@ export class CaseFeed {
       } else {
         const result = id ? await this.base.read(id) : await this.base.list();
         if (!this.mounted || sequence !== this.sequence) return;
-        if ('card' in result) this.show(result);
-        else { this.cards = result; this.show(undefined); }
+        if ('card' in result) {
+          this.show(result);
+          if (this.cards.some((card) => card.id === result.card.id)) {
+            this.cards = this.cards.map((card) => (card.id === result.card.id ? result.card : card));
+            this.syncPendingDecisions(this.cards);
+          } else if (result.card.canDecide && result.card.state === 'review') {
+            this.owner.reportPendingCaseDecisions(this.ownerGeneration, 1, result.card.id);
+          } else {
+            this.owner.reportPendingCaseDecisions(this.ownerGeneration, 0, undefined);
+          }
+        } else {
+          this.cards = result;
+          this.syncPendingDecisions(this.cards);
+          this.show(undefined);
+        }
       }
       this.connection = undefined;
       this.confirmed = !!this.live && connection === this.connectivity && navigator.onLine && !document.hidden;
@@ -342,7 +365,8 @@ export class CaseFeed {
       if (this.retryRead) { void this.refresh(this.retryRead.id); return; }
       if (!this.issue) void this.refresh(this.detail?.card.id, !!this.client);
     };
-    void this.refresh();
+    const requested = this.owner.takeRequestedCaseId(this.ownerGeneration);
+    void this.refresh(requested);
     if (this.client) {
       this.pending = this.journal.read() ?? [];
       void (async () => {

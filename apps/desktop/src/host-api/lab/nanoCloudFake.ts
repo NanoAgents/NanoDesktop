@@ -216,7 +216,7 @@ const SCHEMAS = {
   catalog: object({ fence: FENCE }),
   catalogPage: object({ fence: FENCE, destination: enumOf(['skills', 'tasks', 'schedule', 'graphs']) }),
   catalogSkill: object({ fence: FENCE, agentId: u32 }),
-  section: object({ fence: FENCE, destination: enumOf(['people', 'usage', 'devices', 'audit']) }),
+  section: object({ fence: FENCE, destination: enumOf(['knowledge', 'forms', 'people', 'usage', 'devices', 'audit']) }),
   assistant: object({ fence: FENCE, destination: enumOf(['new', 'department']) }),
   cases: object({ fence: FENCE }),
   detail: object({ fence: FENCE, id: string }),
@@ -337,7 +337,8 @@ export function createLabNanoCloud(
   const pages = cloudOptions.schedules === 'catalog';
   const { assistants, sections } = cloudOptions;
   const sectionGrants = sections === 'admin' || sections === 'revoked'
-    ? Object.values(SECTION) : sections === 'member' ? [SECTION.people, SECTION.usage] : [];
+    ? Object.values(SECTION)
+    : sections === 'member' ? [SECTION.knowledge, SECTION.forms, SECTION.people, SECTION.usage] : [];
   const creation = !!assistants && assistants !== 'department';
   const department = !!assistants && assistants !== 'new';
 
@@ -373,9 +374,10 @@ export function createLabNanoCloud(
       ...(caseScenario(cloudOptions.cases) && cloudOptions.bookmarks !== false ? [{ id: 'businessbookmark', version: 1 } as const] : []),
       ...(cloudOptions.schedules ? [{ id: 'automation', version: 1 } as const] : []),
       ...(cloudOptions.schedules === 'graphs' || pages ? [{ id: 'automation', version: 2 } as const] : []),
-      ...(pages ? [{ id: 'workcatalog', version: 1 } as const, { id: 'skills', version: 1 } as const] : []),
+      ...(pages || graphs?.declared() ? [{ id: 'workcatalog', version: 1 } as const] : []),
+      ...(pages ? [{ id: 'skills', version: 1 } as const] : []),
       // Declared only while the synthetic owner admits this person (`revokeMembership` ends it).
-      ...(graphs?.declared() ? [LAB_GRAPHS_FAMILY] : []),
+      ...(graphs?.declared() ? [LAB_GRAPHS_FAMILY, { id: 'graphpage', version: 1 } as const] : []),
     ];
   }
 
@@ -774,6 +776,8 @@ export function createLabNanoCloud(
     title: 'Synthetic reconciliation',
     version: 3, revision: 1, state: 'review', updatedAtUtc: clock.iso(),
     canDecide: true, independent: false,
+    responsibility: 'owner',
+    question: 'Approve this draft?',
   };
   const atUtc = card.updatedAtUtc;
   const caseDetail: NanoCloudCaseDetailV1 = {
@@ -797,8 +801,9 @@ export function createLabNanoCloud(
     ...(graphs?.handlers ?? {}),
     [NANO_CLOUD_OPEN_CATALOG_V1]: async (args) => {
       await gate(NANO_CLOUD_OPEN_CATALOG_V1);
-      const { fence } = admit(args, 'catalogPage');
-      if (!pages) throw refusal('feature-unavailable');
+      const { fence, request } = admit<{ fence: HostFenceV1; destination: string }>(args, 'catalogPage');
+      const allowed = request.destination === 'graphs' ? pages || graphs?.declared() === true : pages;
+      if (!allowed) throw refusal('feature-unavailable');
       return answer(fence, {});
     },
     [catalog.skills]: async (args) => {
