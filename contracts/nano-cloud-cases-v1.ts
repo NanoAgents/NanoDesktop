@@ -14,6 +14,8 @@ export const NANO_CLOUD_CASES_COMMANDS_V1 = {
 export const NANO_CLOUD_CASE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const NANO_CLOUD_TRANSFER_ID = /^ctr_[A-Za-z0-9_-]{22}$/;
 
+export type NanoCloudCaseResponsibilityV1 = 'owner' | 'substitute';
+
 export interface NanoCloudCaseCardV1 {
   readonly id: string;
   readonly title: string;
@@ -23,6 +25,10 @@ export interface NanoCloudCaseCardV1 {
   readonly updatedAtUtc: string;
   readonly canDecide: boolean;
   readonly independent: boolean;
+  /** Factual responsibility of the signed-in employee; never a raw member id or email. */
+  readonly responsibility?: NanoCloudCaseResponsibilityV1;
+  /** Pending decision prompt when this review case awaits this employee's decision. */
+  readonly question?: string;
 }
 
 export interface NanoCloudCaseEventV1 {

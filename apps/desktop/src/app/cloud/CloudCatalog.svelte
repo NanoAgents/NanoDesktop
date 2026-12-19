@@ -69,8 +69,21 @@
     }
   }
 
+  function canOpen(destination: CatalogDestinationV1): boolean {
+    if (!catalog.open) return false;
+    if (catalog.canOpen) return catalog.canOpen(destination);
+    return destination === 'graphs' ? !!catalog.schedulesV2 : true;
+  }
+
+  const hasLaunchAction = $derived(
+    page === 'skills' ? canOpen('skills')
+      : page === 'tasks' ? canOpen('tasks')
+      : page === 'schedules' ? canOpen('schedule') || canOpen('graphs')
+      : false,
+  );
+
   async function open(destination: CatalogDestinationV1): Promise<void> {
-    if (opening || !catalog.open || cloud.catalog !== catalog) return;
+    if (opening || !canOpen(destination) || !catalog.open || cloud.catalog !== catalog) return;
     const ticket = sequence;
     opening = true;
     launchIssue = undefined;
@@ -135,15 +148,17 @@
         <button type="button" onclick={() => openGraphs()}><Workflow size={15} />{$t('Open cloud pipelines here')}</button>
       </div>
     {/if}
-    {#if catalog.open && page !== 'agents'}
+    {#if hasLaunchAction}
       <div class="catalog-actions">
-        {#if page === 'skills'}
+        {#if page === 'skills' && canOpen('skills')}
           <button type="button" title={$t('Opens in a separate cloud window')} disabled={opening} onclick={() => void open('skills')}>{$t('Open skill settings')}</button>
-        {:else if page === 'tasks'}
+        {:else if page === 'tasks' && canOpen('tasks')}
           <button type="button" title={$t('Opens in a separate cloud window')} disabled={opening} onclick={() => void open('tasks')}>{$t('Open task board')}</button>
-        {:else}
-          <button type="button" title={$t('Opens in a separate cloud window')} disabled={opening} onclick={() => void open('schedule')}>{$t('Manage schedules')}</button>
-          {#if catalog.schedulesV2}
+        {:else if page === 'schedules'}
+          {#if canOpen('schedule')}
+            <button type="button" title={$t('Opens in a separate cloud window')} disabled={opening} onclick={() => void open('schedule')}>{$t('Manage schedules')}</button>
+          {/if}
+          {#if canOpen('graphs')}
             <button type="button" title={$t('Opens in a separate cloud window')} disabled={opening} onclick={() => void open('graphs')}>{$t('Open cloud graphs')}</button>
           {/if}
         {/if}

@@ -479,10 +479,33 @@
                   onNavigate={() => { if (location) location.casesShown = false; closeNavigation(); }}>
                   {#snippet destinations()}
                     {#if location?.canReadCases}
-                      <Button variant={location.casesShown ? 'secondary' : 'ghost'} onclick={() => {
-                        if (location?.canReadCases) location.casesShown = true;
-                        closeNavigation();
-                      }}>{$t('Company cases')}</Button>
+                      <div class="cases-nav">
+                        <Button
+                          variant={location.casesShown ? 'secondary' : 'ghost'}
+                          aria-label={location.pendingCaseDecisionsCount > 0
+                            ? `${$t('Company cases')} · ${$t('Awaiting your decision: {0}', [location.pendingCaseDecisionsCount])}`
+                            : undefined}
+                          onclick={() => {
+                            location?.openCases();
+                            closeNavigation();
+                          }}
+                        >
+                          {$t('Company cases')}
+                          {#if location.pendingCaseDecisionsCount > 0}
+                            <span class="cases-badge" aria-hidden="true">
+                              {location.pendingCaseDecisionsCount}
+                            </span>
+                          {/if}
+                        </Button>
+                        {#if !location.casesShown && location.pendingCaseDecisionsCount > 0}
+                          <Button size="sm" variant="ghost" onclick={() => {
+                            location?.openCases(location.pendingCaseDecisionId);
+                            closeNavigation();
+                          }}>
+                            {$t('Awaiting your decision')} · {location.pendingCaseDecisionsCount}
+                          </Button>
+                        {/if}
+                      </div>
                     {/if}
                   {/snippet}
                 </sidebar.default>
@@ -782,5 +805,22 @@
     padding: var(--piui-space-2) var(--piui-space-4);
     border-bottom: 1px solid var(--piui-border);
     color: var(--piui-text-muted);
+  }
+  .cases-nav {
+    display: grid;
+    gap: 2px;
+  }
+  .cases-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: var(--piui-radius-full);
+    background: var(--piui-accent);
+    color: var(--piui-accent-ink);
+    font-size: var(--piui-text-xs);
+    font-weight: var(--piui-weight-semibold);
   }
 </style>

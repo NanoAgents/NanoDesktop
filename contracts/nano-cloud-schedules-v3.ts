@@ -11,6 +11,8 @@ export const CATALOG_PAGE_GRANTS = {
   schedule: { id: 'automation', version: 1 },
   graphs: { id: 'automation', version: 2 },
 } as const satisfies Record<string, CloudFamilyV2>;
+/** Allows opening the cloud graphs page when schedules (`automation@2`) are disabled. */
+export const CATALOG_GRAPHS_FALLBACK_GRANT: CloudFamilyV2 = { id: 'graphpage', version: 1 };
 
 export type CatalogDestinationV1 = keyof typeof CATALOG_PAGE_GRANTS;
 export interface NanoCloudCatalogRequestV1 {

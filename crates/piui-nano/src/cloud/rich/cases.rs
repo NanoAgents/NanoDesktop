@@ -16,7 +16,7 @@ use url::Url;
 
 use super::super::{
     NanoCloudErrorCodeV1 as Code, NanoCloudFencedRequestV1, NanoCloudHostFenceV1,
-    business::{NanoCloudCaseRequestV1, is_guid},
+    business::{NanoCloudCaseRequestV1, is_guid, normalize_card},
     wire::{self, Operation, Refusal},
 };
 use super::{NanoCloud, RichAdmitted, RichReply, json_get, json_post};
@@ -174,11 +174,14 @@ impl NanoCloud {
     ) -> Result<CaseAnswer<CaseDesk>> {
         let scope = self.case_scope(&request.fence)?;
         let url = self.case_url(&scope, &["business", "desk"]);
-        let desk: CaseDesk = self.read_case_json(&scope, url).await?;
+        let mut desk: CaseDesk = self.read_case_json(&scope, url).await?;
         let mut ids = HashSet::new();
         supported(desk.cases.iter().all(|card| {
             is_guid(&card.id) && card.version > 0 && card.revision > 0 && ids.insert(&card.id)
         }))?;
+        for card in &mut desk.cases {
+            normalize_card(card);
+        }
         self.case_answer(scope, desk)
     }
 
@@ -207,6 +210,7 @@ impl NanoCloud {
                         && file.revision <= view.card.revision
                 }),
         )?;
+        normalize_card(&mut view.card);
         // The server remains authoritative. An unknown action or an incomplete
         // decision cannot manufacture a native button.
         view.actions.retain(|action| match action.as_str() {

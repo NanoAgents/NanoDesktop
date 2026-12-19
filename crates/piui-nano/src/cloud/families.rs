@@ -28,6 +28,8 @@ pub(super) const IMPLEMENTED_FAMILIES: &[(&str, u64)] = &[
     ("personas", 1),
     ("assistantcreate", 1),
     ("departmentassistants", 1),
+    ("businessknowledge", 1),
+    ("businessforms", 1),
     ("businesspeople", 1),
     ("businessusage", 1),
     ("businessdevices", 1),
@@ -38,6 +40,7 @@ pub(super) const IMPLEMENTED_FAMILIES: &[(&str, u64)] = &[
     ("automation", 2),
     // `crate::graphs` over `graph_gate`; the ten `nano_cloud_graphs_*_v1` commands.
     ("graphs", 1),
+    ("graphpage", 1),
 ];
 
 /// A declared and implemented family/version pair.
@@ -215,6 +218,54 @@ impl NanoCloud {
                     .iter()
                     .any(|pair| pair.id == id && pair.version == version)
                 {
+                    return refuse(NanoCloudErrorCodeV1::FeatureUnavailable);
+                }
+                Ok(Admitted {
+                    custody: current.spec.custody.clone(),
+                    epoch: state.epoch,
+                    profile: current.spec.profile.clone(),
+                    fence: fence.clone(),
+                })
+            }
+            _ => refuse(NanoCloudErrorCodeV1::StaleFence),
+        }
+    }
+
+    /// Admits a work-catalog destination when `workcatalog@1` and at least one
+    /// pair from `choices` are declared in the same custody snapshot.
+    pub(super) fn admit_work_catalog_any(
+        &self,
+        fence: &NanoCloudHostFenceV1,
+        choices: &[(&str, u64)],
+    ) -> Answer<Admitted> {
+        if self.shared.safe_mode {
+            return refuse(NanoCloudErrorCodeV1::SafeMode);
+        }
+        let account = self.account().cloud_custody();
+        let state = self.shared.lock();
+        match &state.current {
+            Some(current)
+                if current.spec.custody.holds(account)
+                    && fence.account_generation == Some(current.spec.custody.generation)
+                    && fence.location == current.spec.key
+                    && fence
+                        .custody_stamp
+                        .as_deref()
+                        .is_some_and(|stamp| custody_stamp_eq(stamp, &current.custody_stamp)) =>
+            {
+                let has_catalog = current
+                    .spec
+                    .families
+                    .iter()
+                    .any(|pair| pair.id == "workcatalog" && pair.version == 1);
+                let has_choice = choices.iter().any(|(id, version)| {
+                    current
+                        .spec
+                        .families
+                        .iter()
+                        .any(|pair| pair.id == *id && pair.version == *version)
+                });
+                if !has_catalog || !has_choice {
                     return refuse(NanoCloudErrorCodeV1::FeatureUnavailable);
                 }
                 Ok(Admitted {

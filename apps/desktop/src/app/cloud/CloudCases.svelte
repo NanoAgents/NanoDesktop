@@ -4,6 +4,7 @@
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+  import type { NanoCloudCaseCardV1 } from '../../../../../contracts/nano-cloud-cases-v1';
   import type { WorkStatusV1 } from '../../../../../contracts/work-status-v1';
   import { language, t } from '../../features/locale/language';
   import { Button, EmptyState, IconButton, Skeleton } from '../../lib/ui';
@@ -22,7 +23,16 @@
   const detail = $derived(feed.detail);
   const live = $derived(feed.live);
   const locked = $derived(feed.opening || feed.writing);
+  const needsDecision = (item: NanoCloudCaseCardV1) => item.canDecide && item.state === 'review';
+  const decisionCards = $derived(feed.cards.filter(needsDecision));
+  const otherCards = $derived(feed.cards.filter((item) => !needsDecision(item)));
   let heading = $state<HTMLElement>();
+
+  function responsibility(item: NanoCloudCaseCardV1, untilUtc: string | null | undefined = undefined): string {
+    return item.responsibility === 'substitute' || untilUtc != null
+      ? 'Responsible: you (temporary replacement)'
+      : 'Responsible: you';
+  }
 
   function restoreFocus() {
     const active = document.activeElement;
@@ -128,7 +138,7 @@
       {:else}
         <WorkStatus status={status(current.card.state)} />
       {/if}
-      <p>{$t('Revision {0}', [current.card.revision])} · {$t(label(current.card.state))}</p>
+      <p>{$t('Revision {0}', [current.card.revision])} · {$t(label(current.card.state))} · {$t(responsibility(current.card, live?.untilUtc))}</p>
       {#if live}<CaseDecision {feed} view={live} kind="control" />{/if}
       <Button variant={!live && current.card.canDecide ? 'primary' : 'secondary'} loading={feed.opening}
         disabled={feed.writing} onclick={() => void feed.openInCloud(current.card.id)}>
@@ -198,16 +208,46 @@
     {#if feed.cards.length === 0}
       <EmptyState title={$t('No company cases available')} />
     {:else}
-      <ul>
-        {#each feed.cards as item (item.id)}
-          <li>
-            <button type="button" onclick={() => void navigate(item.id)} disabled={locked}>
-              <span><strong>{item.title}</strong><small>{$t(label(item.state))} · {date(item.updatedAtUtc)}</small></span>
-              <ChevronRight size={16} />
-            </button>
-          </li>
-        {/each}
-      </ul>
+      {#if decisionCards.length > 0}
+        <section class="group group--decision" aria-labelledby="cases-decision-heading">
+          <h2 id="cases-decision-heading">{$t('Awaiting your decision')} · {decisionCards.length}</h2>
+          <ul>
+            {#each decisionCards as item (item.id)}
+              <li>
+                <button type="button" onclick={() => void navigate(item.id)} disabled={locked}>
+                  <span class="card-info">
+                    <strong>{item.title}</strong>
+                    {#if item.question}<small class="question">{item.question}</small>{/if}
+                    <small>{$t(responsibility(item))} · {$t(label(item.state))} · {date(item.updatedAtUtc)}</small>
+                  </span>
+                  <span class="decision-action">{$t('Review decision')}</span>
+                  <ChevronRight size={16} />
+                </button>
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+      {#if otherCards.length > 0}
+        <section class="group" aria-labelledby={decisionCards.length > 0 ? 'cases-other-heading' : undefined}>
+          {#if decisionCards.length > 0}
+            <h2 id="cases-other-heading">{$t('My cases')} · {otherCards.length}</h2>
+          {/if}
+          <ul>
+            {#each otherCards as item (item.id)}
+              <li>
+                <button type="button" onclick={() => void navigate(item.id)} disabled={locked}>
+                  <span class="card-info">
+                    <strong>{item.title}</strong>
+                    <small>{$t(responsibility(item))} · {$t(label(item.state))} · {date(item.updatedAtUtc)}</small>
+                  </span>
+                  <ChevronRight size={16} />
+                </button>
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
     {/if}
   {/if}
 </section>
@@ -224,11 +264,27 @@
   }
   header, .facts, li, button { display: flex; align-items: center; gap: var(--piui-space-3); }
   header { margin-bottom: var(--piui-space-4); }
-  header div, span { flex: 1; min-width: 0; }
+  header div, li > span, .card-info { flex: 1; min-width: 0; }
   h1, h2, p { margin: 0; }
   h1 { font-size: var(--piui-text-xl); }
   h2 { margin-top: var(--piui-space-6); font-size: var(--piui-text-md); }
   small, p { display: block; color: var(--piui-text-muted); font-size: var(--piui-text-sm); }
+  .group--decision {
+    padding: var(--piui-space-3);
+    margin-top: var(--piui-space-3);
+    border: 1px solid var(--piui-warning-border);
+    border-radius: var(--piui-radius-md);
+    background: var(--piui-warning-surface);
+  }
+  .group--decision h2 { margin-top: 0; color: var(--piui-warning-text); }
+  .question { color: var(--piui-text); margin-top: var(--piui-space-1); }
+  .decision-action {
+    flex: none;
+    color: var(--piui-accent);
+    font-size: var(--piui-text-sm);
+    font-weight: var(--piui-weight-medium);
+    white-space: nowrap;
+  }
   .note { display: block; white-space: pre-wrap; margin-top: var(--piui-space-1); }
   .facts, li { flex-wrap: wrap; }
   .facts > p { margin-right: auto; }

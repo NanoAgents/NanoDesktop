@@ -35,6 +35,36 @@ pub struct NanoCloudCaseRequestV1 {
     pub id: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NanoCloudCaseResponsibilityV1 {
+    Owner,
+    Substitute,
+}
+
+fn responsibility_opt<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<NanoCloudCaseResponsibilityV1>, D::Error> {
+    let value = Option::<String>::deserialize(deserializer)?;
+    Ok(match value.as_deref() {
+        Some("owner") => Some(NanoCloudCaseResponsibilityV1::Owner),
+        Some("substitute") => Some(NanoCloudCaseResponsibilityV1::Substitute),
+        _ => None,
+    })
+}
+
+pub(super) fn normalize_card(card: &mut NanoCloudCaseCardV1) {
+    if !card.can_decide
+        || card.state != "review"
+        || card
+            .question
+            .as_deref()
+            .is_none_or(|value| value.trim().is_empty())
+    {
+        card.question = None;
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NanoCloudCaseCardV1 {
@@ -46,6 +76,14 @@ pub struct NanoCloudCaseCardV1 {
     pub updated_at_utc: String,
     pub can_decide: bool,
     pub independent: bool,
+    #[serde(
+        default,
+        deserialize_with = "responsibility_opt",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub responsibility: Option<NanoCloudCaseResponsibilityV1>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -160,6 +198,8 @@ pub struct NanoCloudAssistantRequestV1 {
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum NanoCloudBusinessSectionV1 {
+    Knowledge,
+    Forms,
     People,
     Usage,
     Devices,
@@ -269,7 +309,7 @@ impl NanoCloud {
     /// A stale owner, missing entitlement or invalid server response.
     pub async fn cases(&self, request: NanoCloudFencedRequestV1) -> Answer<NanoCloudCasesAnswerV1> {
         let admitted = self.admit_family(&request.fence, "business", 1)?;
-        let result: Cases = self
+        let mut result: Cases = self
             .read_business(&admitted, &["business", "cases"])
             .await?;
         let mut unique = std::collections::HashSet::new();
@@ -279,6 +319,9 @@ impl NanoCloud {
             .any(|card| !is_guid(&card.id) || !unique.insert(&card.id))
         {
             return refuse(Code::UnsupportedServer);
+        }
+        for card in &mut result.cases {
+            normalize_card(card);
         }
         Ok(NanoCloudCasesAnswerV1 {
             protocol: NanoCloudProtocolV1,
@@ -299,7 +342,7 @@ impl NanoCloud {
         if !is_guid(&request.id) {
             return refuse(Code::Invalid);
         }
-        let detail: NanoCloudCaseDetailV1 = self
+        let mut detail: NanoCloudCaseDetailV1 = self
             .read_business(&admitted, &["business", "cases", &request.id])
             .await?;
         if detail.card.id != request.id
@@ -312,6 +355,7 @@ impl NanoCloud {
         {
             return refuse(Code::UnsupportedServer);
         }
+        normalize_card(&mut detail.card);
         Ok(NanoCloudCaseAnswerV1 {
             protocol: NanoCloudProtocolV1,
             fence: admitted.fence,
@@ -369,6 +413,8 @@ impl NanoCloud {
     ) -> Answer<NanoCloudTargetTicket> {
         use NanoCloudBusinessSectionV1 as Section;
         let (grant, target) = match request.destination {
+            Section::Knowledge => ("businessknowledge", "business/knowledge"),
+            Section::Forms => ("businessforms", "business/forms"),
             Section::People => ("businesspeople", "business/people"),
             Section::Usage => ("businessusage", "business/usage"),
             Section::Devices => ("businessdevices", "business/devices"),
@@ -388,13 +434,27 @@ impl NanoCloud {
         request: NanoCloudCatalogRequestV1,
     ) -> Answer<NanoCloudTargetTicket> {
         use NanoCloudCatalogDestinationV1 as Page;
-        let (family, version, target) = match request.destination {
-            Page::Skills => ("skills", 1, "skills"),
-            Page::Tasks => ("automation", 1, "tasks"),
-            Page::Schedule => ("automation", 1, "schedule"),
-            Page::Graphs => ("automation", 2, "graphs"),
+        let (admitted, target) = match request.destination {
+            Page::Skills => (
+                self.admit_work_catalog(&request.fence, "skills", 1)?,
+                "skills",
+            ),
+            Page::Tasks => (
+                self.admit_work_catalog(&request.fence, "automation", 1)?,
+                "tasks",
+            ),
+            Page::Schedule => (
+                self.admit_work_catalog(&request.fence, "automation", 1)?,
+                "schedule",
+            ),
+            Page::Graphs => (
+                self.admit_work_catalog_any(
+                    &request.fence,
+                    &[("automation", 2), ("graphpage", 1)],
+                )?,
+                "graphs",
+            ),
         };
-        let admitted = self.admit_work_catalog(&request.fence, family, version)?;
         self.issue_target(admitted, target).await
     }
 

@@ -70,6 +70,8 @@ export class WorkLocationStore {
   /** The cloud conversations owner, once its chunk loaded (after the first offered context). */
   cloud = $state.raw<CloudConversations | undefined>();
   casesShown = $state(false);
+  private pendingDecisions = $state.raw<{ readonly generation: number; readonly count: number; readonly caseId: string | undefined } | undefined>(undefined);
+  private requestedCaseId: string | undefined;
   private verifiedOwner: { deviceId: string; origin: string; accountId: string } | undefined;
 
   private safe = $state(true);
@@ -116,6 +118,39 @@ export class WorkLocationStore {
 
   get canReadCases(): boolean {
     return this.view === 'cloud' && this.offered?.families.some(pair => pair.id === 'business' && pair.version === 1) === true;
+  }
+
+  /** Observed count of cases awaiting this employee's decision in the current cloud custody (memory only; never fetched at startup). */
+  get pendingCaseDecisionsCount(): number {
+    return this.canReadCases && this.pendingDecisions?.generation === this.cloudOwnerGeneration
+      ? this.pendingDecisions.count : 0;
+  }
+
+  /** Direct jump target when exactly one observed case awaits this employee's decision. */
+  get pendingCaseDecisionId(): string | undefined {
+    return this.canReadCases && this.pendingDecisions?.generation === this.cloudOwnerGeneration && this.pendingDecisions.count === 1
+      ? this.pendingDecisions.caseId : undefined;
+  }
+
+  /** Records pending decisions observed by an explicit Company cases load for this owner generation only. */
+  reportPendingCaseDecisions(generation: number, count: number, caseId: string | undefined = undefined): void {
+    if (generation !== this.cloudOwnerGeneration || !this.canReadCases) return;
+    this.pendingDecisions = count > 0 ? { generation, count, caseId } : undefined;
+  }
+
+  /** Explicitly opens Company cases, optionally targeting one case awaiting a decision. */
+  openCases(caseId: string | undefined = undefined): void {
+    if (!this.canReadCases) return;
+    this.requestedCaseId = caseId;
+    this.casesShown = true;
+  }
+
+  /** Consumes a one-shot explicit target case requested before mounting Company cases. */
+  takeRequestedCaseId(generation: number): string | undefined {
+    if (generation !== this.cloudOwnerGeneration) return undefined;
+    const id = this.requestedCaseId;
+    this.requestedCaseId = undefined;
+    return id;
   }
 
   /** The host part of every request of the offered cloud location. */
@@ -279,6 +314,8 @@ export class WorkLocationStore {
       && before.families.every((pair) => after.families.some((candidate) => candidate.id === pair.id && candidate.version === pair.version));
     if (!same && (before !== null || after !== null)) {
       this.casesShown = false;
+      this.pendingDecisions = undefined;
+      this.requestedCaseId = undefined;
       this.ownerGeneration += 1;
       this.cloudOwnerGeneration += 1;
     }
@@ -303,6 +340,8 @@ export class WorkLocationStore {
   /** Shows this computer (exactly its own route). */
   showLocal(): void {
     this.casesShown = false;
+    this.pendingDecisions = undefined;
+    this.requestedCaseId = undefined;
     this.restoreKey = undefined;
     this.pending = false;
     this.choose(LOCAL_LOCATION_KEY_V1, true);
@@ -321,6 +360,9 @@ export class WorkLocationStore {
    * owner's stored cloud values in observe().
    */
   private signedOut(): void {
+    this.casesShown = false;
+    this.pendingDecisions = undefined;
+    this.requestedCaseId = undefined;
     this.restoreKey = undefined;
     this.pending = false;
     this.cloud?.forgetAll();
