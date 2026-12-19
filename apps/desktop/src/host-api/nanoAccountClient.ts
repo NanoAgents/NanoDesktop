@@ -1,5 +1,7 @@
 import { hostInvoke, hostListen, hostRemote, type HostInvoke, type HostListen } from './transport';
-import { isCustodyStamp } from '../shared/location/workLocation';
+// The stamp's wire shape only: the work-location guards stay in the cloud chunks,
+// out of the first-paint bundle (`isCustodyStamp` tests the same expression).
+import { CUSTODY_STAMP_RE_V1 } from '../../../../contracts/work-location-v1';
 import {
   NANO_ACCOUNT_EVENT_V1,
   NANO_ACCOUNT_PROTOCOL,
@@ -193,7 +195,8 @@ export function decodeNanoAccountStatus(value: unknown): NanoAccountStatusV1 | u
       || value.state !== 'signed-in'
       || value.selectedWorkspaceId === null
       || value.device === null
-      || !isCustodyStamp(value.businessCustodyStamp)
+      || typeof value.businessCustodyStamp !== 'string'
+      || !CUSTODY_STAMP_RE_V1.test(value.businessCustodyStamp)
     ) {
       return undefined;
     }
