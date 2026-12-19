@@ -104,9 +104,15 @@
           action: $t('Reset sidekick'),
         },
   );
+
+  /** The first control can be "Stop sidekick": a second Enter on the badge must not press it. */
+  function focusPanel(event: Event): void {
+    event.preventDefault();
+    document.querySelector<HTMLElement>('.piui-popover')?.focus();
+  }
 </script>
 
-<Popover bind:open align="start" width={440} padded={false} label={$t('Fusion pair')}>
+<Popover bind:open align="start" width={440} padded={false} label={$t('Fusion pair')} onOpenAutoFocus={focusPanel}>
   {#snippet trigger(props)}
     <button type="button" class="badge" bind:this={triggerEl} {...props} aria-label={label}>
       <Swords size={13} aria-hidden="true" />
