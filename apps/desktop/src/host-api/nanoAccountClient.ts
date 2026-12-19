@@ -198,6 +198,13 @@ export function decodeNanoAccountStatus(value: unknown): NanoAccountStatusV1 | u
       return undefined;
     }
   }
+  // `businessProtocol` comes only beside the stamp. Any positive version
+  // decodes, so the account stays readable; `businessScopeOf` admits business
+  // commands only for this client's `NANO_BUSINESS_PROTOCOL`.
+  if (Object.hasOwn(value, 'businessProtocol')
+    && (!Object.hasOwn(value, 'businessCustodyStamp') || !Number.isSafeInteger(value.businessProtocol) || (value.businessProtocol as number) < 1)) {
+    return undefined;
+  }
   return value as unknown as NanoAccountStatusV1;
 }
 

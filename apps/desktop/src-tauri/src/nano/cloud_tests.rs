@@ -583,11 +583,17 @@ async fn safe_mode_offers_no_location_and_refuses_every_command_without_a_reques
     let (origin, connections) = counting_listener().await;
     let (host, directory) = host_at(&origin, true);
     for request in [None, Some(json!({}))] {
-        let answer = host.cloud_context(request).await.expect("context");
+        let answer = host.cloud_context(request.clone()).await.expect("context");
         assert_eq!(answer.context, None);
+        // Both context commands answer context protocol 3, also without a location.
         assert_eq!(
             serde_json::to_value(&answer).expect("json"),
-            json!({ "protocol": 1, "context": null })
+            json!({ "protocol": 3, "context": null })
+        );
+        let answer = host.cloud_context_v2(request).await.expect("context v2");
+        assert_eq!(
+            serde_json::to_value(&answer).expect("json"),
+            json!({ "protocol": 3, "context": null })
         );
     }
     let fence = json!({ "location": LOCATION, "accountGeneration": 0 });

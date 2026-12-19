@@ -20,6 +20,26 @@ async fn additive_context_keeps_v1_bytes_and_custody_tracks_pairs_not_order() {
         account_generation: Some(old_ctx.account_generation),
         custody_stamp: old_ctx.custody_stamp.clone(),
     };
+    assert_eq!(
+        to_value(&old)["protocol"],
+        3,
+        "context v1 answers context protocol 3"
+    );
+    // A WebView before context protocol 3 sends its fence without a stamp. It
+    // still decodes (no `invalid`) and is refused like any stale fence, before
+    // admission and any request; the current fence is admitted.
+    let legacy = json!({
+        "location": old_ctx.location.key(),
+        "accountGeneration": old_ctx.account_generation,
+    });
+    let legacy_fence: NanoCloudHostFenceV1 =
+        serde_json::from_value(legacy).expect("a fence without a stamp decodes");
+    assert_eq!(legacy_fence.custody_stamp, None);
+    assert_eq!(
+        cloud.admit_family(&legacy_fence, "conversations", 1).err(),
+        Some(NanoCloudErrorCodeV1::StaleFence.into())
+    );
+    assert!(cloud.admit_family(&old_fence, "conversations", 1).is_ok());
     families(&server, both());
     let legacy = cloud.context().await.expect("v1 with rich server");
     let context = legacy.context.clone().expect("location");
@@ -36,7 +56,7 @@ async fn additive_context_keeps_v1_bytes_and_custody_tracks_pairs_not_order() {
         "prior UI fence cannot silently gain widened families"
     );
     let offered = cloud.context_v2().await.expect("v2");
-    assert_eq!(to_value(&offered)["protocol"], 2);
+    assert_eq!(to_value(&offered)["protocol"], 3);
     let offered_ctx = offered.context.as_ref().expect("location");
     assert_eq!(offered_ctx.families.len(), 2);
     assert_eq!(offered_ctx.custody_stamp, context.custody_stamp);

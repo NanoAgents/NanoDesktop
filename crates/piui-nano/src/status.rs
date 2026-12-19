@@ -45,6 +45,33 @@ impl From<NanoAccountProtocolV1> for u8 {
     }
 }
 
+/// `NANO_BUSINESS_PROTOCOL` of `contracts/nano-business-v1.ts`.
+pub const NANO_BUSINESS_PROTOCOL: u8 = 3;
+
+/// The literal `businessProtocol: 3`: business protocol 3 binds every scope of
+/// the business and work-text commands to `businessCustodyStamp`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(try_from = "u8", into = "u8")]
+pub struct NanoBusinessProtocolV3;
+
+impl TryFrom<u8> for NanoBusinessProtocolV3 {
+    type Error = String;
+
+    fn try_from(value: u8) -> Result<Self, Self::Error> {
+        if value == NANO_BUSINESS_PROTOCOL {
+            Ok(Self)
+        } else {
+            Err(format!("unsupported Nano business protocol {value}"))
+        }
+    }
+}
+
+impl From<NanoBusinessProtocolV3> for u8 {
+    fn from(_: NanoBusinessProtocolV3) -> Self {
+        NANO_BUSINESS_PROTOCOL
+    }
+}
+
 /// `NanoAccountStateV1`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -127,6 +154,12 @@ pub struct NanoAccountStatusV1 {
     pub credential_store: Option<NanoCredentialStoreV1>,
     pub busy: bool,
     pub last_error: Option<NanoError>,
+    /// `NANO_BUSINESS_PROTOCOL`, present exactly when `business_custody_stamp`
+    /// is. The WebView calls business commands only for its own protocol, so a
+    /// host of another version is recognised before any request. Local IPC
+    /// only, like the stamp.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub business_protocol: Option<NanoBusinessProtocolV3>,
     /// Opaque host-issued stamp of the active business ownership boundary.
     /// Local IPC only; never persisted, logged or forwarded over the network.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -150,6 +183,7 @@ impl fmt::Debug for NanoAccountStatusV1 {
             .field("credential_store", &self.credential_store)
             .field("busy", &self.busy)
             .field("last_error", &self.last_error)
+            .field("business_protocol", &self.business_protocol)
             .field(
                 "business_custody_stamp",
                 &self.business_custody_stamp.as_ref().map(|_| "<redacted>"),
@@ -159,6 +193,13 @@ impl fmt::Debug for NanoAccountStatusV1 {
 }
 
 impl NanoAccountStatusV1 {
+    /// The status a remote viewer receives: without the local-IPC-only
+    /// business protocol and custody stamp. Every other field is unchanged.
+    pub fn strip_local_custody(&mut self) {
+        self.business_protocol = None;
+        self.business_custody_stamp = None;
+    }
+
     /// `nanoModeAvailable`: whether a mode can start a turn now.
     pub fn mode_available(&self, mode: NanoModeIdV1) -> bool {
         self.state == NanoAccountStateV1::SignedIn
@@ -253,12 +294,25 @@ pub(crate) mod tests {
         let mut stamped: NanoAccountStatusV1 =
             serde_json::from_value(fixtures()["signedIn"].clone()).expect("signedIn");
         let stamp = "AbCdEfGhIjKlMnOpQrStUv".to_owned();
+        stamped.business_protocol = Some(NanoBusinessProtocolV3);
         stamped.business_custody_stamp = Some(stamp.clone());
         assert!(!format!("{stamped:?}").contains(&stamp));
+        let json = serde_json::to_value(&stamped).expect("json");
+        assert_eq!(json["businessCustodyStamp"], Value::from(stamp));
         assert_eq!(
-            serde_json::to_value(&stamped).expect("json")["businessCustodyStamp"],
-            Value::from(stamp)
+            json["businessProtocol"],
+            Value::from(NANO_BUSINESS_PROTOCOL)
         );
+        // Only business protocol 3 is this host's; another version does not decode.
+        let mut other = json;
+        other["businessProtocol"] = Value::from(2);
+        assert!(serde_json::from_value::<NanoAccountStatusV1>(other).is_err());
+        // A remote viewer sees neither local-IPC-only field.
+        stamped.strip_local_custody();
+        let remote = serde_json::to_value(&stamped).expect("json");
+        assert!(remote.get("businessCustodyStamp").is_none());
+        assert!(remote.get("businessProtocol").is_none());
+        assert_eq!(remote, fixtures()["signedIn"]);
     }
 
     #[test]

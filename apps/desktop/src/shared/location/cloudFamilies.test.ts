@@ -9,7 +9,7 @@ const context = { location, accountGeneration: 7, families: [family, { id: 'conv
 
 describe('cloud family context v2', () => {
   it('accepts the implemented family pairs, keeping both conversation versions', () => {
-    const decoded = parseNanoCloudContextAnswerV2({ protocol: 2, context });
+    const decoded = parseNanoCloudContextAnswerV2({ protocol: 3, context });
     expect(decoded?.context).toEqual(context);
     expect(hasCloudFamily(decoded?.context, { id: 'graphs', version: 1 })).toBe(true);
     expect(hasCloudFamily(decoded?.context, { id: 'voice', version: 1 })).toBe(false);
@@ -19,7 +19,7 @@ describe('cloud family context v2', () => {
   it('keeps v1 strict and accepts absence without offering any family', () => {
     expect(parseCloudLocationContext(context)).toBeUndefined();
     expect(parseCloudLocationContext({ ...context, families: [family] })).toBeDefined();
-    expect(parseNanoCloudContextAnswerV2({ protocol: 2, context: null })).toEqual({ protocol: 2, context: null });
+    expect(parseNanoCloudContextAnswerV2({ protocol: 3, context: null })).toEqual({ protocol: 3, context: null });
     expect(hasCloudFamily(null, { id: 'graphs', version: 1 })).toBe(false);
   });
 
@@ -41,8 +41,9 @@ describe('cloud family context v2', () => {
     expect(parseCloudLocationContextV2({ ...context, families: [family, bad] })).toBeUndefined();
     expect(called).toBe(false);
     expect(parseCloudLocationContextV2({ ...context, families: [family, , { id: 'graphs', version: 1 }] })).toBeUndefined();
-    expect(parseNanoCloudContextAnswerV2({ protocol: 2, context, token: 'forbidden' })).toBeUndefined();
-    expect(parseNanoCloudContextAnswerV2({ protocol: 1, context })).toBeUndefined();
+    expect(parseNanoCloudContextAnswerV2({ protocol: 3, context, token: 'forbidden' })).toBeUndefined();
+    // Another context protocol is another host: 1 and 2 (before custody stamps), even with a stamp, and a newer one.
+    for (const protocol of [1, 2, 4]) expect(parseNanoCloudContextAnswerV2({ protocol, context })).toBeUndefined();
   });
 
   it('requires a cloud identity and valid account generation', () => {

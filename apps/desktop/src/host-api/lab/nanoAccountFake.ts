@@ -7,6 +7,7 @@ import {
   type NanoLinkV1,
   type NanoModeV1,
 } from '../../../../../contracts/nano-account-v1';
+import { NANO_BUSINESS_PROTOCOL } from '../../../../../contracts/nano-business-v1';
 import type { LabEventBus } from './labBus';
 import type { LabClock } from './labClock';
 import type { LabHandlers } from './labHandlers';
@@ -159,8 +160,8 @@ export function createLabNanoAccount(scenario: LabNanoScenario, bus: LabEventBus
         businessCustodyStamp = undefined;
       }
     }
-    const { businessCustodyStamp: _old, ...clean } = next;
-    return businessCustodyStamp === undefined ? clean : { ...clean, businessCustodyStamp };
+    const { businessCustodyStamp: _old, businessProtocol: _protocol, ...clean } = next;
+    return businessCustodyStamp === undefined ? clean : { ...clean, businessProtocol: NANO_BUSINESS_PROTOCOL, businessCustodyStamp };
   };
   // Safe mode restores nothing: the host reports a signed-out account whatever is stored.
   let status: NanoAccountStatusV1 = withBusinessStamp(initial(safeMode ? 'signed-out' : scenario, workspaces));

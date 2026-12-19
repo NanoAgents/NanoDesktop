@@ -44,7 +44,7 @@ use piui_nano::NanoAccount;
 use piui_nano::cloud::{
     NANO_CLOUD_EVENT_V1, NanoCloud, NanoCloudApprovalRequestV1, NanoCloudCloseStreamAnswerV1,
     NanoCloudCloseStreamAnswerV2, NanoCloudCloseStreamRequestV1, NanoCloudContextAnswerV1,
-    NanoCloudContextAnswerV2, NanoCloudContextProtocolV2, NanoCloudConversationsAnswerV1,
+    NanoCloudContextAnswerV2, NanoCloudContextProtocolV3, NanoCloudConversationsAnswerV1,
     NanoCloudErrorCodeV1, NanoCloudErrorV1, NanoCloudErrorV2, NanoCloudFencedRequestV1,
     NanoCloudHistoryAnswerV1, NanoCloudHistoryRequestV1, NanoCloudHostFenceV1, NanoCloudProtocolV1,
     NanoCloudReadStreamAnswerV2, NanoCloudReadStreamRequestV2, NanoCloudSendAnswerV1,
@@ -86,7 +86,7 @@ fn context_request(request: Option<Value>) -> Answer<()> {
 
 const fn no_context() -> NanoCloudContextAnswerV1 {
     NanoCloudContextAnswerV1 {
-        protocol: NanoCloudProtocolV1,
+        protocol: NanoCloudContextProtocolV3,
         context: None,
     }
 }
@@ -229,7 +229,7 @@ impl NanoHost {
         match &self.cloud {
             Some(cloud) => cloud.context_v2().await,
             None => Ok(NanoCloudContextAnswerV2 {
-                protocol: NanoCloudContextProtocolV2,
+                protocol: NanoCloudContextProtocolV3,
                 context: None,
             }),
         }

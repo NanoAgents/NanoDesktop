@@ -1,3 +1,4 @@
+import { NANO_CLOUD_CONTEXT_PROTOCOL_V3 } from '../../../../../contracts/work-location-v1';
 import {
   CLOUD_FAMILY_VERSIONS_V2,
   type CloudFamilyIdV2,
@@ -65,12 +66,13 @@ export function parseCloudLocationContextV2(value: unknown): CloudLocationContex
   });
 }
 
+/** Context protocol 3 only: an answer of another protocol is another host's and offers no location. */
 export function parseNanoCloudContextAnswerV2(value: unknown): NanoCloudContextAnswerV2 | undefined {
   const data = fields(value, ['protocol', 'context']);
-  if (data?.protocol !== 2) return undefined;
-  if (data.context === null) return Object.freeze({ protocol: 2, context: null });
+  if (data?.protocol !== NANO_CLOUD_CONTEXT_PROTOCOL_V3) return undefined;
+  if (data.context === null) return Object.freeze({ protocol: NANO_CLOUD_CONTEXT_PROTOCOL_V3, context: null });
   const context = parseCloudLocationContextV2(data.context);
-  return context === undefined ? undefined : Object.freeze({ protocol: 2, context });
+  return context === undefined ? undefined : Object.freeze({ protocol: NANO_CLOUD_CONTEXT_PROTOCOL_V3, context });
 }
 
 /** A declaration for presentation only; callers still go through their owner-bound port. */

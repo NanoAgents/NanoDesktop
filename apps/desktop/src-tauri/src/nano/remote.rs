@@ -432,15 +432,18 @@ impl Actor {
 // Installation
 // ---------------------------------------------------------------------------
 
-/// Removes local-IPC-only ownership stamps before any account status event
-/// can leave the host over the remote-access link.
-fn sanitize_remote_event(channel: &str, payload: &str) -> Option<String> {
+/// Removes the local-IPC-only business protocol and ownership stamp before
+/// any account status event can leave the host over the remote-access link.
+/// Every other field, including an absent or present `contextTransfer`
+/// offer, reaches the viewer unchanged; an account payload that does not
+/// decode is dropped, never forwarded as it came.
+pub(super) fn sanitize_remote_event(channel: &str, payload: &str) -> Option<String> {
     if channel != piui_nano::NANO_ACCOUNT_EVENT_V1 {
         return Some(payload.to_owned());
     }
     let mut event: piui_nano::NanoAccountEventV1 = serde_json::from_str(payload).ok()?;
     let piui_nano::NanoAccountEventV1::Status { status } = &mut event;
-    status.business_custody_stamp = None;
+    status.strip_local_custody();
     serde_json::to_string(&event).ok()
 }
 

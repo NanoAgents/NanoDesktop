@@ -69,6 +69,37 @@ fn the_allowlist_equals_the_fixture() {
 }
 
 #[test]
+fn account_events_reach_the_viewer_without_local_custody() {
+    const STAMP: &str = "AbCdEfGhIjKlMnOpQrStUv";
+    let channel = piui_nano::NANO_ACCOUNT_EVENT_V1;
+    for offer in [None, Some(true), Some(false)] {
+        let mut viewer = super::tests::fixture_status("signedIn");
+        if let Some(capabilities) = viewer.capabilities.as_mut() {
+            capabilities.context_transfer = offer;
+        }
+        let mut local = viewer.clone();
+        local.business_protocol = Some(piui_nano::status::NanoBusinessProtocolV3);
+        local.business_custody_stamp = Some(STAMP.to_owned());
+        let event = piui_nano::NanoAccountEventV1::Status { status: local };
+        let payload = serde_json::to_string(&event).expect("event");
+        let sent = super::remote::sanitize_remote_event(channel, &payload);
+        let sent = sent.expect("a valid account event reaches the viewer");
+        assert!(!sent.contains(STAMP), "{offer:?}");
+        let sent: Value = serde_json::from_str(&sent).expect("json");
+        assert!(sent["status"].get("businessCustodyStamp").is_none());
+        assert!(sent["status"].get("businessProtocol").is_none());
+        let offered = sent["status"]["capabilities"].get("contextTransfer");
+        assert_eq!(offered.and_then(Value::as_bool), offer);
+        let expected = piui_nano::NanoAccountEventV1::Status { status: viewer };
+        assert_eq!(sent, serde_json::to_value(expected).expect("json"));
+    }
+    // Other channels pass unchanged; an account payload outside the contract is dropped.
+    let other = super::remote::sanitize_remote_event("piui://synthetic", "{\"x\":1}");
+    assert_eq!(other.as_deref(), Some("{\"x\":1}"));
+    assert_eq!(super::remote::sanitize_remote_event(channel, "{}"), None);
+}
+
+#[test]
 fn everything_else_is_refused() {
     let fixture = fixture();
     let mut refused = names(&fixture, "refusedExamples");

@@ -137,6 +137,14 @@ export interface NanoAccountStatusV1 {
    * Never persisted, logged, exported or sent over the network.
    */
   readonly businessCustodyStamp?: string;
+  /**
+   * `NANO_BUSINESS_PROTOCOL` of the local host (nano-business-v1.ts), present
+   * exactly beside `businessCustodyStamp` and absent in remote access. The
+   * WebView calls business and work-text commands only when it equals its own
+   * protocol; a host before protocol 3 sends neither field. Additive within
+   * account protocol 1: an older reader ignores both.
+   */
+  readonly businessProtocol?: number;
 }
 
 export interface NanoAccountEventV1 {

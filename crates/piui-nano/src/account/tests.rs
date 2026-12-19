@@ -565,24 +565,25 @@ async fn business_custody_stamp_rotates_on_round_trip_and_refuses_stale_scope() 
     };
     assert!(account.admit_business(&a1_scope).is_ok());
 
-    // Missing custody stamp is refused before any network or token request.
-    let missing_scope = business::BoundBusinessScope {
-        workspace_id: "ws_synthetic01".to_owned(),
-        device_id: device_id.clone(),
-        custody_stamp: None,
-    };
+    // The status names business protocol 3 exactly beside the stamp.
+    assert_eq!(
+        a1_status.business_protocol,
+        Some(crate::status::NanoBusinessProtocolV3)
+    );
+    // A business protocol 2 client (0.3.34) sends its scope without a stamp:
+    // it still decodes, and is refused before any network or token request.
+    let legacy = serde_json::json!({
+        "scope": { "workspaceId": "ws_synthetic01", "deviceId": device_id.clone() },
+        "source": "codex",
+        "version": "v1",
+        "enabled": true,
+    });
+    let legacy: business::Consent = serde_json::from_value(legacy).expect("protocol 2 consent");
+    assert!(legacy.scope.custody_stamp.is_none());
     let reqs_before = fake.state().clients.len();
     let tokens_before = fake.state().token_requests;
     assert_eq!(
-        account
-            .business_consent(&business::Consent {
-                scope: missing_scope,
-                source: business::Source::Codex,
-                version: "v1".to_owned(),
-                enabled: true,
-            })
-            .await
-            .err(),
+        account.business_consent(&legacy).await.err(),
         Some(NanoError::SignInRequired)
     );
     assert_eq!(fake.state().clients.len(), reqs_before);
@@ -644,6 +645,7 @@ async fn business_custody_stamp_rotates_on_round_trip_and_refuses_stale_scope() 
     // Sign-out clears the stamp and refuses the A2 scope.
     account.sign_out(false).await.expect("signed out");
     assert_eq!(account.status().business_custody_stamp, None);
+    assert_eq!(account.status().business_protocol, None);
     assert_eq!(
         account.admit_business(&a2_scope).err(),
         Some(NanoError::SignInRequired)

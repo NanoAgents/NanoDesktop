@@ -45,6 +45,17 @@ the location.
   workspace intact. A decision still needs the signed-in web flow and its
   current version check.
 
+Context protocol 3 binds every cloud fence to the host's custody. Both
+context commands answer `protocol: 3` with an opaque 128-bit `custodyStamp`
+that the host replaces whenever the custody, the location or the offered
+families change. A cloud fence must repeat it; a missing or stale stamp is
+`stale-fence` before admission, authorization and any request. The WebView
+accepts only context protocol 3, so it offers no cloud location on a host that
+issues no stamp, and an older WebView refuses protocol 3. Command names, the
+local fence and the HTTP API are unchanged. The stamp is local IPC only: it is
+never persisted, logged, exported, sent to the server or forwarded to a remote
+viewer.
+
 The isolated window can request the server to open an eligible business case
 or the original of a context transfer. The main window supplies a kind and an
 opaque id. Native code builds `X-Nano-Cloud-Target` and requires a response
@@ -99,4 +110,7 @@ projection, streaming and rich requests. Rust tests use an in-process
 synthetic service and exercise stale profiles, workspace removal, offline
 recovery, upload conflicts, cross-owner handles and SSO mismatch. This proves
 the client boundary. A running server and real device remain separate release
-checks.
+checks. `family_context.rs`, `cloud_tests.rs`, `nanoCloudWire.test.ts`,
+`cloudFamilies.test.ts` and `nanoCloudContextClient.test.ts` cover context
+protocol 3 against answers of protocols 1, 2 and 4 and a fence without a
+stamp.

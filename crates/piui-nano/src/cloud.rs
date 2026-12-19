@@ -105,7 +105,7 @@ use crate::status::NanoAccountStatusV1;
 use crate::wire::NanoModeIdV1;
 
 pub use families::{
-    NanoCloudContextAnswerV2, NanoCloudContextProtocolV2, NanoCloudFamilyV2,
+    NanoCloudContextAnswerV2, NanoCloudContextProtocolV3, NanoCloudFamilyV2,
     NanoCloudLocationContextV2,
 };
 pub use rich::{
@@ -191,8 +191,10 @@ pub struct NanoCloudHostFenceV1 {
     pub location: String,
     #[serde(deserialize_with = "required")]
     pub account_generation: Option<u64>,
-    /// Opaque host-issued custody stamp from `nano_cloud_context_v1`/`v2`.
-    /// Absent on local fences; required and verified on every cloud admission.
+    /// Opaque host-issued custody stamp of context protocol 3
+    /// (`nano_cloud_context_v1`/`v2`). Absent on local fences; a cloud fence
+    /// without the current one (a WebView before protocol 3) still decodes and
+    /// is refused with `stale-fence` before admission and any request.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custody_stamp: Option<String>,
 }
@@ -312,10 +314,12 @@ const MAX_QUERY_INT: u64 = i32::MAX as u64;
 // Answers (host -> WebView)
 // ---------------------------------------------------------------------------
 
-/// `NanoCloudContextAnswerV1`.
+/// `NanoCloudContextAnswerV1`: context protocol 3, like `nano_cloud_context_v2`
+/// ([`NanoCloudContextProtocolV3`]); every other answer of this family keeps
+/// `protocol: 1`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct NanoCloudContextAnswerV1 {
-    pub protocol: NanoCloudProtocolV1,
+    pub protocol: NanoCloudContextProtocolV3,
     pub context: Option<NanoCloudLocationContextV1>,
 }
 
@@ -677,7 +681,7 @@ impl NanoCloud {
     /// left as it was.
     pub async fn context(&self) -> Answer<NanoCloudContextAnswerV1> {
         Ok(NanoCloudContextAnswerV1 {
-            protocol: NanoCloudProtocolV1,
+            protocol: NanoCloudContextProtocolV3,
             context: self.paired_context().await?.map(|(legacy, _)| legacy),
         })
     }

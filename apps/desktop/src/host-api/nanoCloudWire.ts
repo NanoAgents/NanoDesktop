@@ -66,7 +66,7 @@ import {
   type NanoCloudTurnsAnswerV1,
 } from '../../../../contracts/nano-cloud-v1';
 import { NANO_MODE_IDS, type NanoModeIdV1 } from '../../../../contracts/nano-server-v1';
-import type { HostFenceV1, RequestFenceV1 } from '../../../../contracts/work-location-v1';
+import { NANO_CLOUD_CONTEXT_PROTOCOL_V3, type HostFenceV1, type RequestFenceV1 } from '../../../../contracts/work-location-v1';
 import { accepts, hostPart, parseCloudLocationContext } from '../shared/location/workLocation';
 
 export type * from '../../../../contracts/nano-cloud-v1';
@@ -441,12 +441,14 @@ function decodeBareOutcome<O extends string>(value: unknown, outcomes: readonly 
 
 const DECODERS: { readonly [C in NanoCloudAnswerCommandV1]: (value: unknown) => NanoCloudAnswersV1[C] | undefined } = {
   context(value) {
+    // Context protocol 3 only: a host answering another protocol (1 before
+    // custody stamps) never yields a fence.
     const f = exact(value, ['protocol', 'context']);
-    if (f === undefined || f.protocol !== NANO_CLOUD_PROTOCOL) return undefined;
-    if (f.context === null) return Object.freeze({ protocol: NANO_CLOUD_PROTOCOL, context: null });
+    if (f === undefined || f.protocol !== NANO_CLOUD_CONTEXT_PROTOCOL_V3) return undefined;
+    if (f.context === null) return Object.freeze({ protocol: NANO_CLOUD_CONTEXT_PROTOCOL_V3, context: null });
     const context = parseCloudLocationContext(f.context);
     return context !== undefined && isNanoCloudProfileId(context.location.profileId)
-      ? Object.freeze({ protocol: NANO_CLOUD_PROTOCOL, context })
+      ? Object.freeze({ protocol: NANO_CLOUD_CONTEXT_PROTOCOL_V3, context })
       : undefined;
   },
   conversations(value) {

@@ -23,7 +23,7 @@ function source(answer: unknown) {
 
 describe('additive cloud family discovery', () => {
   it('constructs without I/O and reads only the named v2 context command', async () => {
-    const { calls, client } = source({ protocol: 2, context });
+    const { calls, client } = source({ protocol: 3, context });
     expect(calls).toEqual([]);
     expect(await client.context()).toEqual(context);
     expect(calls).toEqual([{ command: NANO_CLOUD_CONTEXT_COMMAND_V2, args: undefined }]);
@@ -31,12 +31,15 @@ describe('additive cloud family discovery', () => {
 
   it('offers no location for a refused, old, malformed or unsupported host answer', async () => {
     const { custodyStamp: _omitted, ...unstamped } = context;
-    const answers = [new Error('synthetic refused'), null, { protocol: 2, context: null },
-      { protocol: 1, context }, { protocol: 2, context: unstamped },
-      { protocol: 2, context: { ...context, custodyStamp: 'too-short' } },
-      { protocol: 2, context: { ...context, families: [{ id: 'graphs', version: 1 }] } },
-      { protocol: 2, context: { ...context, families: [...context.families, { id: 'future', version: 1 }] } },
-      { protocol: 2, context, secret: 'unexpected' }];
+    const answers = [new Error('synthetic refused'), null, { protocol: 3, context: null },
+      // Hosts of another context protocol: before custody stamps (1 and 2, with
+      // or without a stamp) and a newer one. None of them yields a fence.
+      { protocol: 1, context }, { protocol: 2, context: unstamped }, { protocol: 2, context }, { protocol: 4, context },
+      { protocol: 3, context: unstamped },
+      { protocol: 3, context: { ...context, custodyStamp: 'too-short' } },
+      { protocol: 3, context: { ...context, families: [{ id: 'graphs', version: 1 }] } },
+      { protocol: 3, context: { ...context, families: [...context.families, { id: 'future', version: 1 }] } },
+      { protocol: 3, context, secret: 'unexpected' }];
     for (const answer of answers) {
       const { calls, client } = source(answer);
       expect(await client.context()).toBeNull();

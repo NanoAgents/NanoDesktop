@@ -777,14 +777,14 @@ fn host_events_and_answers_have_the_fixture_shape() {
         (
             "context",
             to_value(NanoCloudContextAnswerV1 {
-                protocol: NanoCloudProtocolV1,
+                protocol: NanoCloudContextProtocolV3,
                 context: Some(host_context),
             }),
         ),
         (
             "context",
             to_value(NanoCloudContextAnswerV1 {
-                protocol: NanoCloudProtocolV1,
+                protocol: NanoCloudContextProtocolV3,
                 context: None,
             }),
         ),

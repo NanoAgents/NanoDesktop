@@ -574,8 +574,8 @@ pub(crate) async fn run(app: &AppHandle, admitted: Admitted) -> Result<Value, Va
                 return Err(not_ready());
             };
             let mut status = commands::nano_account_status_v1(host);
-            // Local-IPC-only ownership stamp must never cross the network.
-            status.business_custody_stamp = None;
+            // Local-IPC-only business protocol and ownership stamp never cross the network.
+            status.strip_local_custody();
             to_json(Ok::<_, Value>(status))
         }
     }

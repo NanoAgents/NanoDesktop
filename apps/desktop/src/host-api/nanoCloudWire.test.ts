@@ -151,10 +151,13 @@ describe('host answers', () => {
   });
 
   it('refuses a context whose profile id is not canonical', () => {
-    const answer = { protocol: 1, context: CONTEXT_HOST };
+    const answer = { protocol: 3, context: CONTEXT_HOST };
     expect(decodeNanoCloudAnswer('context', answer)).toEqual(answer);
+    // A host before context protocol 3 answered 1: refused with or without a stamp.
+    expect(decodeNanoCloudAnswer('context', { ...answer, protocol: 1 })).toBeUndefined();
+    expect(decodeNanoCloudAnswer('context', { protocol: 1, context: fixture.context.host })).toBeUndefined();
     for (const profileId of fixture.profileIds.invalid) {
-      const other = { protocol: 1, context: { ...CONTEXT_HOST, location: { ...location, profileId } } };
+      const other = { protocol: 3, context: { ...CONTEXT_HOST, location: { ...location, profileId } } };
       expect(decodeNanoCloudAnswer('context', other), profileId).toBeUndefined();
     }
   });
@@ -371,7 +374,7 @@ describe('requests', () => {
       expect(() => nanoCloudSendRequest(issued, { clientMessageId: client, sessionId: null, message: 'Привет', model: null }), label)
         .toThrow(TypeError);
       expect(() => nanoCloudTurnEventsRequest(issued, `${TURN}${end}`, 0), label).toThrow(TypeError);
-      const context = { protocol: 1, context: { ...CONTEXT_HOST, location: { ...location, profileId: `prf_101${end}` } } };
+      const context = { protocol: 3, context: { ...CONTEXT_HOST, location: { ...location, profileId: `prf_101${end}` } } };
       expect(decodeNanoCloudAnswer('context', context), label).toBeUndefined();
       expect(decodeNanoCloudAnswer('send', { ...(stampAnswer('send', streaming?.value) as object), turnId: `${TURN}${end}` }), label).toBeUndefined();
       expect(decodeNanoCloudStreamEvent({ ...stampEvent(fixture.hostEvents[0] as unknown as Record<string, unknown>), turnId: `${TURN}${end}` }), label).toBeUndefined();

@@ -42,7 +42,8 @@ use crate::pkce::{PkcePair, random_custody_stamp, random_token};
 use crate::secret::SecretString;
 use crate::status::{
     NanoAccountDeviceV1, NanoAccountProtocolV1, NanoAccountStateV1, NanoAccountStatusV1,
-    NanoAccountUserV1, NanoAccountWorkspaceV1, NanoCredentialStoreV1, NanoLinkV1,
+    NanoAccountUserV1, NanoAccountWorkspaceV1, NanoBusinessProtocolV3, NanoCredentialStoreV1,
+    NanoLinkV1,
 };
 use crate::store::{CredentialStore, NanoPrefs, PrefsFile, TokenVault, default_os_store};
 use crate::wire::{
@@ -251,6 +252,10 @@ impl Inner {
             credential_store: s.credential_store,
             busy: s.busy > 0 || s.phase == NanoAccountStateV1::SigningIn,
             last_error: s.last_error,
+            business_protocol: s
+                .business_custody_stamp
+                .is_some()
+                .then_some(NanoBusinessProtocolV3),
             business_custody_stamp: s.business_custody_stamp.clone(),
         }
     }
@@ -386,6 +391,7 @@ impl NanoAccount {
             credential_store: None,
             busy: false,
             last_error: None,
+            business_protocol: None,
             business_custody_stamp: None,
         };
         let (status_tx, _) = watch::channel(initial);

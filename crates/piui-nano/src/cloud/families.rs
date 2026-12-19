@@ -74,20 +74,27 @@ impl fmt::Debug for NanoCloudLocationContextV2 {
     }
 }
 
-/// Serializes only the new context command's version, independently of streams.
+/// Context protocol 3 (`NANO_CLOUD_CONTEXT_PROTOCOL_V3` of
+/// `contracts/work-location-v1.ts`): the `protocol` of both context answers.
+/// `nano_cloud_context_v1` answered 1 and `nano_cloud_context_v2` answered 2
+/// before the host issued custody stamps; 3 adds the required opaque
+/// `custodyStamp` that every cloud fence repeats. A WebView of protocol 3
+/// refuses any other value (an older host) and an older WebView refuses 3, so
+/// no cloud fence is built across the two. Independent of the stream protocol.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct NanoCloudContextProtocolV2;
+pub struct NanoCloudContextProtocolV3;
 
-impl Serialize for NanoCloudContextProtocolV2 {
+impl Serialize for NanoCloudContextProtocolV3 {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.serialize_u8(2)
+        serializer.serialize_u8(3)
     }
 }
 
-/// `nano_cloud_context_v2`; no new cloud identity or credential authority.
+/// `nano_cloud_context_v2` (context protocol 3); no new cloud identity or
+/// credential authority.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct NanoCloudContextAnswerV2 {
-    pub protocol: NanoCloudContextProtocolV2,
+    pub protocol: NanoCloudContextProtocolV3,
     pub context: Option<NanoCloudLocationContextV2>,
 }
 
@@ -174,7 +181,7 @@ impl NanoCloud {
     /// v1. Safe mode and a signed-out account return no location without I/O.
     pub async fn context_v2(&self) -> Answer<NanoCloudContextAnswerV2> {
         Ok(NanoCloudContextAnswerV2 {
-            protocol: NanoCloudContextProtocolV2,
+            protocol: NanoCloudContextProtocolV3,
             context: self.paired_context().await?.map(|(_, offered)| offered),
         })
     }

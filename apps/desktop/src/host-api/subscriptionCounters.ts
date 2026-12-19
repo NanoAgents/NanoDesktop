@@ -3,9 +3,10 @@ import { nanoAccountError } from './nanoAccountClient';
 import { isCustodyStamp } from '../shared/location/workLocation';
 import type { NanoAccountStatusV1 } from '../../../../contracts/nano-account-v1';
 import type { NanoWorkTextAnswerV1, NanoWorkTextOfferV1, NanoWorkTextRequestV1 } from '../../../../contracts/nano-work-text-v1';
-import type {
-  NanoBusinessScopeV1, NanoCodexWindowV1, NanoConsentV1, NanoCounterV1, NanoCounterViewV1,
-  NanoPracticeOfferV1, NanoPracticeRequestV1, NanoPublishCounterV1, NanoShareCodexWindowV1,
+import {
+  NANO_BUSINESS_PROTOCOL,
+  type NanoBusinessScopeV1, type NanoCodexWindowV1, type NanoConsentV1, type NanoCounterV1, type NanoCounterViewV1,
+  type NanoPracticeOfferV1, type NanoPracticeRequestV1, type NanoPublishCounterV1, type NanoShareCodexWindowV1,
 } from '../../../../contracts/nano-business-v1';
 
 export type * from '../../../../contracts/nano-business-v1';
@@ -13,9 +14,10 @@ export type * from '../../../../contracts/nano-work-text-v1';
 
 /**
  * Captures a bound business scope atomically from one `NanoAccountStatusV1`
- * snapshot. Returns `undefined` outside local `signed-in` custody or when the
- * host did not issue a valid custody stamp; callers never substitute a newer
- * status when executing an already-captured action.
+ * snapshot. Returns `undefined` outside local `signed-in` custody, when the
+ * host did not issue a valid custody stamp, or when the host names another
+ * business protocol than this client's (an older host names none); callers
+ * never substitute a newer status when executing an already-captured action.
  */
 export function businessScopeOf(status: NanoAccountStatusV1 | undefined): NanoBusinessScopeV1 | undefined {
   if (
@@ -24,6 +26,7 @@ export function businessScopeOf(status: NanoAccountStatusV1 | undefined): NanoBu
     || status.state !== 'signed-in'
     || status.selectedWorkspaceId === null
     || status.device === null
+    || status.businessProtocol !== NANO_BUSINESS_PROTOCOL
     || !isCustodyStamp(status.businessCustodyStamp)
   ) {
     return undefined;

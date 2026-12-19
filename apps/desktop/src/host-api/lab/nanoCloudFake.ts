@@ -32,7 +32,7 @@ import { NANO_CLOUD_CATALOG_COMMANDS_V1 as catalog, type NanoCloudScheduleV1 } f
 import { NANO_CLOUD_SCHEDULES_V2, type NanoCloudSchedulesAnswerV2 } from '../../../../../contracts/nano-cloud-schedules-v2';
 import { NANO_CLOUD_SCHEDULES_V3, NANO_CLOUD_OPEN_CATALOG_V1, type NanoCloudSchedulesAnswerV3 } from '../../../../../contracts/nano-cloud-schedules-v3';
 import { NANO_MODE_IDS, type NanoModeIdV1 } from '../../../../../contracts/nano-server-v1';
-import { workLocationKeyV1, type CloudLocationContextV1, type HostFenceV1 } from '../../../../../contracts/work-location-v1';
+import { NANO_CLOUD_CONTEXT_PROTOCOL_V3, workLocationKeyV1, type CloudLocationContextV1, type HostFenceV1 } from '../../../../../contracts/work-location-v1';
 import { NANO_CLOUD_CONTEXT_COMMAND_V2, type CloudFamilyV2, type CloudLocationContextV2 } from '../../../../../contracts/work-location-v2';
 import { isCustodyStamp } from '../../shared/location/workLocation';
 import type { LabEventBus } from './labBus';
@@ -880,11 +880,11 @@ export function createLabNanoCloud(
     },
     [NANO_CLOUD_CONTEXT_COMMAND_V2]: async () => {
       await gate(NANO_CLOUD_CONTEXT_COMMAND_V2);
-      return { protocol: 2, context: contextV2() };
+      return { protocol: NANO_CLOUD_CONTEXT_PROTOCOL_V3, context: contextV2() };
     },
     [C.context]: async () => {
       await gate(C.context);
-      return { protocol: 1, context: context() };
+      return { protocol: NANO_CLOUD_CONTEXT_PROTOCOL_V3, context: context() };
     },
     [C.conversations]: async (args) => {
       await gate(C.conversations);
