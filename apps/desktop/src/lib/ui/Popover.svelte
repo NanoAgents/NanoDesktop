@@ -12,6 +12,8 @@
     trigger: Snippet<[Record<string, unknown>]>;
     children: Snippet;
     onOpenChange?: (open: boolean) => void;
+    /** Takes the first focus; prevent the event to place it yourself. */
+    onOpenAutoFocus?: (event: Event) => void;
   }
   let {
     open = $bindable(false),
@@ -23,6 +25,7 @@
     trigger,
     children,
     onOpenChange,
+    onOpenAutoFocus,
   }: Props = $props();
 </script>
 
@@ -39,6 +42,7 @@
       {side}
       sideOffset={6}
       collisionPadding={8}
+      {onOpenAutoFocus}
       role="dialog"
       aria-label={label}
       style="width: {typeof width === 'number' ? `${width}px` : width}"

@@ -65,8 +65,8 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--piui-space-4);
-    padding: var(--piui-space-3) 0;
-    border-bottom: 1px solid var(--piui-border-subtle);
+    padding: var(--piui-space-3) var(--piui-space-4);
+    border-block: 1px solid var(--piui-border-subtle);
   }
   .select {
     height: var(--piui-control-md);

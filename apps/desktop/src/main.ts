@@ -1,3 +1,5 @@
+// First: it recognizes a new installation before anything else stores a key.
+import './app/shell/interfaceMode.svelte';
 import { mount } from 'svelte';
 import { get } from 'svelte/store';
 import App from './app/DesktopRoot.svelte';

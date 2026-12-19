@@ -21,6 +21,7 @@
   import { desktopAvailable, hostInvoke, hostRemote } from '../../host-api/transport';
   import { SITE_BROWSER_OPEN } from '../../../../../contracts/site-browser-v1';
   import { useWorkspace } from './context';
+  import { interfaceMode } from './interfaceMode.svelte';
   import { railCurrent, type RailItem } from './navRail';
 
   interface Props {
@@ -60,6 +61,8 @@
     else store.goHome();
   }
   const running = $derived(store.runningSessions.some((session) => session.runId));
+  /** A paused run or a step that waits for a decision has no running agent, so any run keeps Runs in Simple. */
+  const hasRuns = $derived(store.catalog.sessions.some((session) => session.runId));
   /** Session history of the current project, else the first available folder (same rule as the palette). */
   const historyWorkspaceId = $derived(store.selectedWorkspaceId || (store.catalog.workspaces.find((item) => !item.missing)?.id ?? ''));
 
@@ -100,6 +103,8 @@
     { id: 'automations', label: $t('Automations'), icon: Clock, shortcut: undefined, run: () => go(() => store.navigate({ name: 'pipelines', section: 'schedules' })) },
   ]);
   const items = $derived(allItems.filter(({ id }) => {
+    // Simple keeps the entry of the open screen, and Runs once a pipeline has run.
+    if (id !== current && (id === 'pipelines' || id === 'automations' || (id === 'runs' && !hasRuns)) && interfaceMode.hides(id)) return false;
     if (id === 'pipelines') return pipelineSectionAvailable('systems');
     if (id === 'runs') return pipelineSectionAvailable('runs');
     if (id === 'automations') return pipelineSectionAvailable('schedules');
@@ -114,7 +119,7 @@
     : store.route.name === 'pipelines' && store.route.section === 'systems' ? 'pipelines' : 'more');
 
   const more = $derived.by<MenuEntry[]>(() => {
-    const entries: MenuEntry[] = (['agents', 'teams', 'pipelines'] as const).filter(pipelineSectionAvailable).map((section) => ({
+    const entries: MenuEntry[] = (interfaceMode.hides('library') ? [] : (['agents', 'teams', 'pipelines'] as const)).filter(pipelineSectionAvailable).map((section) => ({
       label: $t({ agents: 'Agents', teams: 'Teams', pipelines: 'Step lists' }[section]),
       onSelect: () => go(() => store.navigate({ name: 'pipelines', section })),
     }));
@@ -125,7 +130,7 @@
       );
     }
     const workspaceId = historyWorkspaceId;
-    if (workspaceId) {
+    if (workspaceId && !interfaceMode.hides('history')) {
       if (entries.length) entries.push({ type: 'separator' });
       entries.push({ label: $t('Session history'), onSelect: () => go(() => store.navigate({ name: 'history', workspaceId })) });
     }
@@ -197,7 +202,7 @@
       {/if}
     </span>
   {/each}
-  {#if siteBrowserAvailable && !store.safeMode}
+  {#if siteBrowserAvailable && !store.safeMode && !interfaceMode.hides('browser')}
     <span class="rail__cell">
       <IconButton size="lg" label={$t('Browser')} tooltipSide="right" onclick={openBrowser}><Globe /></IconButton>
     </span>

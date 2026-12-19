@@ -278,7 +278,6 @@ test.describe('chat header', () => {
     const message = page.getByRole('textbox', { name: 'Message' });
     await expect(message).toHaveAttribute('placeholder', 'Queue a follow-up…');
     // Stop stands where Send is, until there is something to send.
-    await expect(lab.main.locator('details[data-nano-work-status="local"] summary')).toContainText('Waiting for input');
     const stops = page.getByRole('button', { name: /^Stop/ });
     await expect(stops).toHaveCount(1);
     await expect(stops).toHaveAccessibleName(/^Stop turn/);
@@ -290,7 +289,6 @@ test.describe('chat header', () => {
     // A draft hides the toolbar stop. The keyboard command still targets
     // the same active turn and leaves the unsubmitted text in place.
     await page.keyboard.press('Control+.');
-    await expect(lab.main.locator('details[data-nano-work-status="local"] summary')).toContainText('Stopped');
     await expect(message).toHaveValue('One more thing');
     await expect(page.getByRole('article', { name: 'Permission request' })).toHaveCount(0);
   });

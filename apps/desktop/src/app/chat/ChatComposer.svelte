@@ -46,6 +46,7 @@
   import { rankTeammates } from '../team/handle';
   import { teammates } from '../team/teammatesStore.svelte';
   import { remoteMode } from '../nano/remoteMode';
+  import { interfaceMode } from '../shell/interfaceMode.svelte';
   import { btwQuestion, startBranch } from '../branch/branchChat';
   import { announceBranch } from '../branch/branchFeedback';
   import { useWorkspace } from '../shell/context';
@@ -197,8 +198,11 @@
       };
     }
     if (mention.trigger === '/') {
+      // Simple does not suggest `/run`, so Enter must send it as typed and not pick a similar command.
+      if (mention.query === 'run' && interfaceMode.hides('pipelines') && !remoteMode) return undefined;
       const own = commands
-        .filter((command) => command.name.startsWith(mention.query))
+        // Simple does not suggest `/run`; typed in full, it still works.
+        .filter((command) => command.name.startsWith(mention.query) && !(command.name === 'run' && interfaceMode.hides('pipelines')))
         .map((command): ComposerMenuItem => ({
           key: `piui:${command.name}`,
           title: `/${command.name}`,
@@ -218,7 +222,7 @@
     }
     if (mention.trigger === '@') {
       // Teammates of a project with a board come first, as their own group (ADR-041).
-      const team = teamMentions ? rankTeammates(teammates.list(workspaceId), mention.query) : [];
+      const team = teamMentions && !interfaceMode.hides('board') ? rankTeammates(teammates.list(workspaceId), mention.query) : [];
       const paths = rankFiles(fileMentions.files, mention.query);
       const people = team.map((teammate): ComposerMenuItem => ({
         key: `teammate:${teammate.id}`,
@@ -299,6 +303,12 @@
     return () => {
       cancelled = true;
     };
+  });
+
+  /** Simple shows who answers once a pipeline, or the agent's choice of one, is in play in this chat; it then stays, to cancel or change it. */
+  let pipelineUsed = $state(false);
+  $effect(() => {
+    if (pipelineId || automatic || automaticStatus) pipelineUsed = true;
   });
 
   async function chooseExecutor(next: Executor): Promise<void> {
@@ -943,6 +953,7 @@
              While dictating, only Cancel, Stop and Send are left in the bar. -->
         {#if !remoteMode && !dictating}
           <AttachButton images={imageState} busy={attachments.busy} disabled={busy || Boolean(pipelineId) || automatic} onPick={() => void attachments.pick(workspaceId, imageState)} />
+          {#if !interfaceMode.hides('pipelines') || pipelineId || pipelineUsed}
           <ExecutorPicker
             {workspaceId}
             value={executor}
@@ -952,6 +963,7 @@
             onAutomatic={canChooseAutomatically ? () => void chooseAutomatic() : undefined}
             onChange={(next) => void chooseExecutor(next)}
           />
+          {/if}
         {/if}
         {#if !pipelineId && !dictating}
           <RuntimeChip

@@ -14,6 +14,7 @@
   import { ContextMenu, type MenuEntry } from '../../lib/ui';
   import type { WorkspaceSession, WorkspaceSummary } from '../../../../../contracts/workspace-v15';
   import { useWorkspace } from './context';
+  import { interfaceMode } from './interfaceMode.svelte';
   import { fusionMembership } from '../fusion/fusionMembership.svelte';
   import { nanoAccount } from '../nano/nanoAccount.svelte';
   import { isNativeWorkHarness, nanoWorkRecovery } from '../nano/nanoWorkRecovery.svelte';
@@ -52,8 +53,10 @@
       && project?.trust === 'trusted' && !project.missing;
     const personal = session.harness === 'nano' && (session.model?.provider === undefined || session.model.provider === 'nano');
     const capabilities = nanoAccount.status?.capabilities;
-    const canMove = transferable && capabilities?.executionHosts === true && (isNativeWorkHarness(session.harness) || personal);
-    const canCopy = transferable && personal && capabilities?.contextTransfer === true && !nanoWorkRecovery.get(session.id);
+    // A move that has started can always be finished: its chat is paused until then.
+    const moving = nanoWorkRecovery.get(session.id);
+    const canMove = transferable && (moving || !interfaceMode.hides('transfer')) && capabilities?.executionHosts === true && (isNativeWorkHarness(session.harness) || personal);
+    const canCopy = transferable && !interfaceMode.hides('transfer') && personal && capabilities?.contextTransfer === true && !moving;
     return [
       { label: $t('Rename…'), icon: Pencil, onSelect: () => onRename(session) },
       ...(archived
@@ -72,8 +75,8 @@
               onSelect: () => store.toggleChatArchive(session.id),
             },
           ]),
-      { label: $t('Mark…'), icon: SmilePlus, onSelect: () => onMark({ kind: 'session', id: session.id }) },
-      ...(onOpenBeside ? [{ label: $t('Open to the side'), icon: Columns2, onSelect: () => onOpenBeside?.(session.id) }] : []),
+      ...(interfaceMode.hides('marks') ? [] : [{ label: $t('Mark…'), icon: SmilePlus, onSelect: () => onMark({ kind: 'session', id: session.id }) }]),
+      ...(onOpenBeside && !interfaceMode.hides('split') ? [{ label: $t('Open to the side'), icon: Columns2, onSelect: () => onOpenBeside?.(session.id) }] : []),
       ...(canCopy ? [{ label: $t('Continue in Nano Web'), icon: MessageSquareShare,
         disabled: session.status !== 'idle' && session.status !== 'running' && session.status !== 'closed',
         onSelect: () => go(() => onMoveWork(session.id, 'web')) }] : []),

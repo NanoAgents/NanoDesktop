@@ -13,6 +13,7 @@
   import { harnessMeta } from '../harnessMeta';
   import HarnessMark from '../shell/HarnessMark.svelte';
   import { useWorkspace } from '../shell/context';
+  import { interfaceMode } from '../shell/interfaceMode.svelte';
   import { liveChats } from './liveChats';
   import { sessionLinks } from './sessionLinks.svelte';
 
@@ -75,7 +76,7 @@
   function items(chat: LinkedChatV1): MenuEntry[] {
     return [
       { label: $t('Open'), icon: SquareArrowOutUpRight, onSelect: () => void store.openSession(chat.sessionId) },
-      { label: $t('Open to the side'), icon: Columns2, onSelect: () => openBeside(chat) },
+      ...(interfaceMode.hides('split') ? [] : [{ label: $t('Open to the side'), icon: Columns2, onSelect: () => openBeside(chat) }]),
       ...(chat.kind === 'peer' ? [{ label: $t('Unlink'), icon: Unlink, disabled: store.safeMode, onSelect: () => void unlink(chat) }] : []),
     ];
   }

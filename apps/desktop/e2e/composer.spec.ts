@@ -262,7 +262,8 @@ test.describe('attachments', () => {
     const composer = home(page);
     const message = composer.getByRole('textbox', { name: 'Message' });
     await message.fill('What is wrong on this screen?');
-    await composer.getByRole('button', { name: 'Attach images or files' }).click();
+    await composer.getByRole('button', { name: 'Add', exact: true }).click();
+    await page.getByRole('menuitem', { name: 'Attach images or files' }).click();
     const dialog = page.getByRole('dialog', { name: 'Reference this file by its path?' });
     await expect(dialog).toBeVisible();
     await expect(dialog).toContainText('The agent reads referenced files with its own tools.');
@@ -289,13 +290,12 @@ test.describe('attachments', () => {
     const composer = home(page);
     await composer.getByRole('button', { name: 'Pi', exact: true }).click();
     await lab.option(/^Prime Agent/).click();
-    const attach = composer.getByRole('button', { name: 'Attach images or files' });
-    await expect(attach).toHaveAttribute('aria-disabled', 'true');
-    await expect(attach).toHaveAccessibleDescription('Prime Agent accepts text only in Nano Desktop.');
-    // Still focusable, so the reason can be read; activating it opens nothing.
-    await attach.focus();
+    // The rest of the menu still works, so it opens and says why this entry does not.
+    await composer.getByRole('button', { name: 'Add', exact: true }).focus();
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.getByRole('menuitem', { name: 'Attach images or files' })).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.getByRole('menu').getByText('Prime Agent accepts text only in Nano Desktop.')).toBeVisible();
+    await page.keyboard.press('Escape');
     // A dropped image is refused with the reason instead of being dropped silently.
     await deliverImage(page, 'drop', 'dropped.png');
     await expect(composer.getByRole('alert')).toContainText('dropped.png was not attached. Prime Agent accepts text only in Nano Desktop.');

@@ -425,10 +425,13 @@ the project folder.
 
 - New chat: a Fusion mode in the composer picks both roles, modes and
   options, checks the pair as it changes and explains refusals.
-- A lead chat shows a Fusion badge with the sidekick's state; its panel lists
-  briefs and rounds with outcome, report status and delivery, and offers
-  stop, reset (confirmed), reconcile and abandon (confirmed), and a link to
-  the sidekick's chat.
+- A lead chat shows a Fusion badge with the sidekick's state. Its panel shows
+  the sidekick, what waits for the person, and one line per brief; a brief
+  opens to its rounds with outcome, report status and delivery, and is open
+  already when a round needs a decision (reconcile, abandon (confirmed),
+  deliver again). Stop is a button while the sidekick works; the sidekick's
+  chat, model, replacement, detach, stop pair and reset (confirmed) are in
+  the panel's menu.
 - Sidekick tool blocks render as a compact brief card with a generic
   fallback; a sidekick chat shows whose sidekick it is and has no composer.
 - The chat list nests a sidekick's chat under its lead. A lead opens itself

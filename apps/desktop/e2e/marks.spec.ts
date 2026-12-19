@@ -72,11 +72,11 @@ test.describe('chat menu and marks in the sidebar', () => {
     await expect(lab.chat(CHAT).locator('[data-mark="star"][data-mark-color="green"]')).toBeVisible();
     await expect(project).toContainText('🚀');
 
-    // The chat header shows the mark too, and the picker removes it.
+    // The chat's tab shows the mark too, and the picker removes it.
     await lab.chat(CHAT).click();
     const header = page.getByRole('heading', { level: 1, name: CHAT });
     await expect(header).toBeVisible();
-    await expect(page.locator('header [data-mark="star"]')).toBeVisible();
+    await expect(page.getByRole('tab', { name: CHAT }).locator('[data-mark="star"]')).toBeVisible();
     await page.getByRole('button', { name: 'Chat actions' }).click();
     await page.getByRole('menuitem', { name: 'Mark…' }).click();
     await picker.getByRole('button', { name: 'Remove mark' }).click();

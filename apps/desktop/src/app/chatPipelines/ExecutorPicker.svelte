@@ -30,6 +30,7 @@
   import { teammates } from '../team/teammatesStore.svelte';
   import TeammateAvatar from '../team/TeammateAvatar.svelte';
   import { remoteMode } from '../nano/remoteMode';
+  import { interfaceMode } from '../shell/interfaceMode.svelte';
 
   interface Props {
     workspaceId: string;
@@ -47,6 +48,9 @@
   let { workspaceId, value, harnesses, templates = false, disabled = false, onChange, onManage, automatic = false, onAutomatic }: Props = $props();
 
   type Row = PickerItem & { section: Section };
+
+  /** A remote browser and the Simple interface choose the agent only; a pipeline already chosen can still be changed. */
+  const agentsOnly = $derived(remoteMode || (interfaceMode.hides('pipelines') && value.kind === 'direct' && !automatic));
 
   let open = $state(false);
   let tab = $state<Tab>('direct');
@@ -110,8 +114,7 @@
         label: item.name,
       });
     }
-    // A remote browser chooses the agent only: no teammates, pipelines or templates, which live on the desktop.
-    if (remoteMode) return list;
+    if (agentsOnly) return list;
     if (onAutomatic) {
       list.push({
         section: 'pipelines',
@@ -223,7 +226,7 @@
   /** Left and right switch the tab while the search is empty. */
   function searchKeydown(event: KeyboardEvent): void {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || search !== '') return;
-    if (remoteMode || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+    if (agentsOnly || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
     event.preventDefault();
     tab = tab === 'direct' ? 'pipelines' : 'direct';
   }
@@ -235,7 +238,7 @@
   {items}
   value={current}
   label={$t('Who answers')}
-  searchPlaceholder={remoteMode ? $t('Search') : $t('Search teammates, harnesses and pipelines')}
+  searchPlaceholder={agentsOnly ? $t('Search') : $t('Search teammates, harnesses and pipelines')}
   emptyText={waiting ? $t('Loading pipelines…') : $t('Nothing found')}
   width={360}
   onSelect={select}
@@ -261,7 +264,7 @@
     </button>
   {/snippet}
   {#snippet header({ focusSearch })}
-    {#if !remoteMode}
+    {#if !agentsOnly}
       <Segmented
         size="sm"
         label={$t('Executor type')}

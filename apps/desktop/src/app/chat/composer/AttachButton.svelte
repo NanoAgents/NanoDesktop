@@ -1,5 +1,6 @@
 <script lang="ts">
   import Paperclip from '@lucide/svelte/icons/paperclip';
+  import Plus from '@lucide/svelte/icons/plus';
   import { t } from '../../../features/locale/language';
   import type { ImageSupport } from '../../../harness-adapters/composer';
   import { Spinner, Tooltip } from '../../../lib/ui';
@@ -9,15 +10,22 @@
     busy?: boolean;
     /** The composer cannot take input at all (safe mode, sending). */
     disabled?: boolean;
-    onPick: () => void;
+    onPick?: () => void;
+    /** Trigger props of a menu: the button then opens what can be added, files among it. */
+    menu?: Record<string, unknown>;
   }
-  let { images, busy = false, disabled = false, onPick }: Props = $props();
+  let { images, busy = false, disabled = false, onPick, menu }: Props = $props();
   const reasonId = `attach-reason-${Math.random().toString(36).slice(2)}`;
   // Unsupported stays focusable (aria-disabled) so its reason can be read.
   const unavailable = $derived(!images.supported);
   const hint = $derived(unavailable ? $t(images.reason ?? 'This harness does not accept images in Nano Desktop.') : $t('Attach images or files'));
 </script>
 
+{#if menu}
+  <button {...menu} type="button" class="attach" aria-label={$t('Add')} title={$t('Add')} {disabled}>
+    {#if busy}<Spinner size={14} />{:else}<Plus size={16} />{/if}
+  </button>
+{:else}
 <Tooltip content={hint}>
   {#snippet trigger(props)}
     <button
@@ -29,7 +37,7 @@
       aria-describedby={unavailable ? reasonId : undefined}
       disabled={disabled || busy}
       onclick={() => {
-        if (!unavailable) onPick();
+        if (!unavailable) onPick?.();
       }}
     >
       {#if busy}<Spinner size={14} />{:else}<Paperclip size={16} />{/if}
@@ -37,6 +45,7 @@
   {/snippet}
 </Tooltip>
 {#if unavailable}<span id={reasonId} class="visually-hidden">{hint}</span>{/if}
+{/if}
 
 <style>
   .attach {

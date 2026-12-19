@@ -8,6 +8,7 @@
   import type { PermissionMode, WorkspaceSummary } from '../../../../../contracts/workspace-v15';
   import { Input, Popover } from '../../lib/ui';
   import { newChatPlacement } from '../worktrees/newChatPlacement.svelte';
+  import { interfaceMode } from './interfaceMode.svelte';
 
   /**
    * Where a new chat works and what it may do, in one chip: project,
@@ -47,6 +48,14 @@
   const chosen = $derived(worktrees && workspace && newChatPlacement.worktree?.workspaceId === workspace.id ? newChatPlacement.worktree : undefined);
   const handoff = $derived(worktrees && workspace && newChatPlacement.handoff?.workspaceId === workspace.id ? newChatPlacement.handoff : undefined);
   const shared = $derived(chosen === undefined && handoff?.shareWorktree === true && handoff.worktreeBranch !== undefined);
+  /** Simple offers no worktrees, but one already chosen can be seen and changed; the section then stays until the popover closes. */
+  const placeUsed = $derived(chosen !== undefined || handoff?.worktreeBranch !== undefined);
+  let placeShown = $state(false);
+  $effect(() => {
+    if (!open) placeShown = false;
+    else if (placeUsed) placeShown = true;
+  });
+  const placeOffered = $derived(worktrees && (!interfaceMode.hides('worktrees') || placeUsed || placeShown));
   const place = $derived(chosen ? $t('Worktree · {0}', [chosen.branch]) : shared ? $t('Same worktree · {0}', [handoff?.worktreeBranch ?? '']) : '');
   const summary = $derived([projectName(workspace), permissionsApply ? permission?.label : undefined, place].filter(Boolean).join(' · '));
   const shown = $derived(
@@ -106,7 +115,7 @@
     {:else}
       <p class="fusion-note">{$t('Fusion roles take their permissions from the pair picker, not from this menu.')}</p>
     {/if}
-    {#if worktrees}
+    {#if placeOffered}
       <fieldset {disabled}>
         <legend>{$t('Where the chat works')}</legend>
         <div class="options">

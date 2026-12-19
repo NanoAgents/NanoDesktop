@@ -4,10 +4,8 @@
   import NewChatComposer from './NewChatComposer.svelte';
   import { newChatPlacement } from '../worktrees/newChatPlacement.svelte';
   import { useWorkspace } from './context';
-  import RemoteAccessDetails from '../nano/RemoteAccessDetails.svelte';
   import { remoteMode, remoteChatOnly } from '../nano/remoteMode';
   import { pairedDeviceName, workspaceWorkStatus } from '../nano/sessionWorkStatus';
-  import WorkStatus from '../../shared/work/WorkStatus.svelte';
 
   import { remotePhone } from '../nano/remotePhone.svelte';
   import { harnessMeta } from '../harnessMeta';
@@ -46,7 +44,9 @@
       {/if}
       {#if remoteMode && !remotePhone?.current}
         <button type="button" class="link" onclick={() => (accessOpen = true)}>{$t('Remote access details')}</button>
-        <RemoteAccessDetails bind:open={accessOpen} />
+        {#if accessOpen}
+          {#await import('../nano/RemoteAccessDetails.svelte') then details}<details.default bind:open={accessOpen} />{/await}
+        {/if}
       {/if}
       {#if noHarness}
         <p class="hero__hint">
@@ -67,8 +67,8 @@
       <NewChatComposer bind:this={composer} {onTrust} />
     {/key}
     <!-- Keep chat type and message entry first in the keyboard reading order. -->
-    {#if !store.safeMode && !store.catalogLoading && !noHarness}
-      <WorkStatus status={workspaceWorkStatus('idle', remoteMode, $pairedDeviceName)} />
+    {#if remoteMode && !store.safeMode && !store.catalogLoading && !noHarness}
+      {#await import('../../shared/work/WorkStatus.svelte') then { default: WorkStatus }}<WorkStatus status={workspaceWorkStatus('idle', remoteMode, $pairedDeviceName)} />{/await}
     {/if}
   </div>
 </section>

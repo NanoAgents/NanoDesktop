@@ -23,6 +23,7 @@
   import { harnessMeta } from '../harnessMeta';
   import ApprovalCard from './ApprovalCard.svelte';
   import HarnessMark from './HarnessMark.svelte';
+  import { remotePhone } from '../nano/remotePhone.svelte';
   import ChatDetails from './ChatDetails.svelte';
   import ChatComposer from '../chat/ChatComposer.svelte';
   import { macros } from '../macros/macros.svelte';
@@ -51,6 +52,7 @@
   import { branchCutAfter, buildMessageControls, editDraft } from '../branch/messageActions';
   import { CopyFeedback } from '../branch/copyFeedback.svelte';
   import { useWorkspace } from './context';
+  import { interfaceMode } from './interfaceMode.svelte';
   import ChatRunCard from '../chatPipelines/ChatRunCard.svelte';
   import { chatPipelines } from '../chatPipelines/chatPipelines.svelte';
   import ActiveCardChip from '../board/ActiveCardChip.svelte';
@@ -165,6 +167,8 @@
   let mainWidth = $state(0);
   const roomy = $derived(width === 0 || width >= 720);
   const compact = $derived(mainWidth !== 0 && mainWidth < 560);
+  /** The tab names the only chat on screen; side by side, or on a phone without tabs, the header has to. */
+  const titled = $derived(onClosePane !== undefined || Boolean(remotePhone?.current));
   const turnActive = $derived(snapshot?.session.status === 'running' || snapshot?.session.status === 'stopping');
   const turnTerminal = $derived(snapshot?.session.status === 'closed' || snapshot?.session.status === 'failed');
   const echoes = $derived(snapshot ? visibleEchoes(steerEchoes.list(sessionId), snapshot.blocks, turnActive, turnTerminal) : []);
@@ -398,9 +402,11 @@
 {#if session}
   <div class="chat" class:chat--details={roomy && detailsOpen && !reviewOpen} class:chat--review={roomy && reviewOpen} bind:clientWidth={width}>
     <section class="chat__main" class:chat__main--computer-use={computerUseActive} aria-labelledby={active ? 'chat-title' : undefined} aria-label={active ? undefined : session.title} bind:clientWidth={mainWidth}>
-      <header class="chat__head">
-        <HarnessMark kind={session.harness} size={20} decorative={false} />
-        {#if sessionMark}<Mark mark={sessionMark} size={18} />{/if}
+      <header class="chat__head" class:chat__head--titled={titled}>
+        {#if titled}
+          <HarnessMark kind={session.harness} size={20} decorative={false} />
+          {#if sessionMark}<Mark mark={sessionMark} size={18} />{/if}
+        {/if}
         {#if renaming}
           <input
             bind:this={titleInput}
@@ -414,15 +420,12 @@
             }}
           />
         {:else}
-          <h1 id={active ? 'chat-title' : undefined} ondblclick={beginRename} title={session.title}>{session.title}</h1>
+          <h1 id={active ? 'chat-title' : undefined} class:visually-hidden={!titled} ondblclick={beginRename} title={session.title}>{session.title}</h1>
         {/if}
         {#if statusTone && !compact}
           <Badge tone={statusTone}>
             {$t(statusLabel(session.status))}
           </Badge>
-        {/if}
-        {#if workspace && !compact}
-          <span class="chat__meta">{workspace.personal ? $t('Personal chats') : workspace.name}</span>
         {/if}
         {#if boardProject}
           <ActiveCardChip workspaceId={boardProject} sessionId={session.id} harness={session.harness} {notices} />
@@ -485,17 +488,17 @@
                         },
                       ])
                 : []),
-              { label: $t('Mark…'), icon: SmilePlus, onSelect: () => (marking = true) },
-              ...((computerUse?.available || computerUse?.enabled) && !isSidekick
+              ...(interfaceMode.hides('marks') ? [] : [{ label: $t('Mark…'), icon: SmilePlus, onSelect: () => (marking = true) }]),
+              ...(((computerUse?.available && !interfaceMode.hides('computerUse')) || computerUse?.enabled) && !isSidekick
                 ? [{ label: computerUse.enabled ? $t('Turn off Computer Use') : $t('Allow Computer Use in this chat'), icon: Monitor, disabled: computerUseBusy, onSelect: () => void toggleComputerUse() }]
                 : []),
               { label: $t('Refresh from history'), icon: RefreshCw, onSelect: () => void store.reconcileSession(session.id) },
-              ...(snapshot && !workRecovery && !session.runId && !remoteMode
+              ...(snapshot && !workRecovery && !session.runId && !remoteMode && !interfaceMode.hides('transfer')
                 ? [{ label: $t('Continue in another harness…'), icon: ArrowRightLeft, disabled: store.safeMode, onSelect: () => void startHandoff(store, snapshot, $t) }]
                 : []),
               ...(!session.runId && !isSidekick && !remoteMode
                 ? [
-                    { label: $t('Link chat…'), icon: Link2, disabled: store.safeMode, onSelect: () => (linkDialog = 'link') },
+                    ...(interfaceMode.hides('links') ? [] : [{ label: $t('Link chat…'), icon: Link2, disabled: store.safeMode, onSelect: () => (linkDialog = 'link') }]),
                     ...(hasLinks ? [{ label: $t('Send to chat…'), icon: Send, disabled: store.safeMode, onSelect: () => (linkDialog = 'send') }] : []),
                   ]
                 : []),
@@ -532,7 +535,8 @@
         </div>
       </header>
 
-      {#key sessionId}<WorkStatus status={workStatus} />{/key}
+      <!-- This computer is the ordinary place; only a paired one, or a chat being moved, is named. -->
+      {#if (remoteMode || workRecovery) && workStatus.host !== 'local'}{#key sessionId}<WorkStatus status={workStatus} />{/key}{/if}
       {#if !remoteMode && !store.safeMode && session.harness === 'nano' && !session.runId && !isSidekick && !workRecovery
         && workspace?.trust === 'trusted' && !workspace.missing && nanoAccount.signedIn && nanoAccount.status?.capabilities?.contextTransfer !== false}
         {#await import('./WebChatOrigin.svelte') then link}
@@ -750,10 +754,14 @@
     display: flex;
     align-items: center;
     gap: var(--piui-space-2);
-    height: var(--piui-header-height);
-    padding: 0 var(--piui-space-3) 0 var(--piui-space-4);
-    border-bottom: 1px solid var(--piui-border-subtle);
+    min-height: var(--piui-control-lg);
+    padding: var(--piui-space-1) var(--piui-space-3) 0 var(--piui-space-4);
     flex: none;
+  }
+  .chat__head--titled {
+    height: var(--piui-header-height);
+    padding-block: 0;
+    border-bottom: 1px solid var(--piui-border-subtle);
   }
   h1 {
     min-width: 0;
@@ -776,14 +784,6 @@
     font-size: var(--piui-text-lg);
     font-weight: var(--piui-weight-semibold);
     outline: none;
-  }
-  .chat__meta {
-    min-width: 0;
-    overflow: hidden;
-    color: var(--piui-text-muted);
-    font-size: var(--piui-text-sm);
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
   .chat__actions {
     display: flex;

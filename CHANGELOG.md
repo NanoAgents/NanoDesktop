@@ -8,6 +8,19 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 No changes yet.
 
+## [0.3.36] - 2026-12-19
+
+### Simple and Full interface
+
+- The first start asks which interface you want. Simple keeps chats, projects and approvals; Full adds pipelines, automations, boards and the rest.
+- Switch at any time in Settings → General → Interface or from the command palette. An updated copy stays on Full.
+
+### Less clutter
+
+- The rows of buttons under a new chat are gone. Attachments, starting with a pipeline and importing a dialog share one + menu.
+- The title and project are no longer repeated above a chat: the tab has the title. The "This computer" line appears only with remote access or while a chat is being moved.
+- The Fusion panel shows the sidekick, what waits for your decision, and one line per brief. Details open on request; rare actions are in the … menu.
+
 ## [0.3.35] - 2026-12-18
 
 ### Cloud pipelines

@@ -22,6 +22,7 @@
   import UserPlus from '@lucide/svelte/icons/user-plus';
   import UserRound from '@lucide/svelte/icons/user-round';
   import Cloud from '@lucide/svelte/icons/cloud';
+  import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
   import { boardIntents } from '../board/intents.svelte';
   import { t } from '../../features/locale/language';
   import { runLauncher } from '../triggers/runLauncher.svelte';
@@ -34,6 +35,7 @@
   import { workLocationKeyV1 } from '../../../../../contracts/work-location-v1';
   import { useLocation } from '../location/context';
   import { useWorkspace } from './context';
+  import { interfaceMode } from './interfaceMode.svelte';
 
   interface Props {
     open: boolean;
@@ -94,6 +96,10 @@
     void Promise.all([store.loadCatalog(), store.loadProjects()]);
   }
 
+  const hasRuns = $derived(store.catalog.sessions.some((session) => session.runId));
+  const otherMode = $derived(interfaceMode.value === 'simple' ? 'full' : 'simple');
+  const modeLabel = $derived(otherMode === 'full' ? $t('Switch to Full interface') : $t('Switch to Simple interface'));
+
   function run(action: () => void): void {
     open = false;
     action();
@@ -142,27 +148,27 @@
                 <Command.Item class="palette__item" value="action:inbox" keywords={[$t('Open inbox'), 'inbox', 'approvals']} onSelect={() => run(() => store.navigate({ name: 'inbox' }))}>
                   <InboxIcon size={15} /><span>{$t('Open inbox')}</span>
                 </Command.Item>
-                {#if pipelineSectionAvailable('systems')}
+                {#if pipelineSectionAvailable('systems') && !interfaceMode.hides('pipelines')}
                 <Command.Item class="palette__item" value="action:pipelines" keywords={[$t('Open pipelines'), 'pipeline', 'graph', 'agents']} onSelect={() => run(() => store.navigate({ name: 'pipelines', section: 'systems' }))}>
                   <Workflow size={15} /><span>{$t('Open pipelines')}</span>
                 </Command.Item>
                 {/if}
-                {#if pipelineSectionAvailable('runs')}
+                {#if pipelineSectionAvailable('runs') && (hasRuns || !interfaceMode.hides('runs'))}
                 <Command.Item class="palette__item" value="action:runs" keywords={[$t('Open runs'), 'runs', 'history']} onSelect={() => run(() => store.navigate({ name: 'pipelines', section: 'runs' }))}>
                   <History size={15} /><span>{$t('Open runs')}</span>
                 </Command.Item>
                 {/if}
-                {#if pipelineSectionAvailable('schedules')}
+                {#if pipelineSectionAvailable('schedules') && !interfaceMode.hides('automations')}
                 <Command.Item class="palette__item" value="action:automations" keywords={[$t('Open automations'), 'automations', 'automation', 'schedules', 'triggers']} onSelect={() => run(() => store.navigate({ name: 'pipelines', section: 'schedules' }))}>
                   <Clock size={15} /><span>{$t('Open automations')}</span>
                 </Command.Item>
                 {/if}
-                {#if historyWorkspaceId}
+                {#if historyWorkspaceId && !interfaceMode.hides('history')}
                   <Command.Item class="palette__item" value="action:history" keywords={[$t('Open session history'), 'history', 'sessions', 'branches', 'pi']} onSelect={() => run(() => store.navigate({ name: 'history', workspaceId: historyWorkspaceId }))}>
                     <ScrollText size={15} /><span>{$t('Open session history')}</span>
                   </Command.Item>
                 {/if}
-                {#if boardWorkspaceId && hostSupports('board_command_v1', 'teammates_command_v1')}
+                {#if boardWorkspaceId && !interfaceMode.hides('board') && hostSupports('board_command_v1', 'teammates_command_v1')}
                   <Command.Item class="palette__item" value="action:board" keywords={[$t('Open board'), 'board', 'kanban', 'cards', 'доска']} onSelect={() => run(() => openBoard(false))}>
                     <KanbanSquare size={15} /><span>{$t('Open board')}</span>
                   </Command.Item>
@@ -181,6 +187,7 @@
                   {/if}
                 {/if}
                 {#if !remoteMode}
+                {#if !interfaceMode.hides('pipelines')}
                 <Command.Item
                   class="palette__item"
                   value="action:run-pipeline"
@@ -189,6 +196,7 @@
                 >
                   <Play size={15} /><span>{$t('Run pipeline…')}</span>
                 </Command.Item>
+                {/if}
                 <Command.Item class="palette__item" value="action:harnesses" keywords={[$t('Manage harnesses'), 'harness', 'codex', 'claude', 'pi']} onSelect={() => run(() => store.navigate({ name: 'settings', section: 'harnesses' }))}>
                   <Bot size={15} /><span>{$t('Manage harnesses')}</span>
                 </Command.Item>
@@ -206,12 +214,19 @@
                 >
                   <Moon size={15} /><span>{$t('Toggle dark theme')}</span>
                 </Command.Item>
+                <Command.Item class="palette__item" value="action:interface-mode" keywords={[modeLabel, 'interface', 'mode', 'simple', 'full', 'режим', 'простой', 'полный']} onSelect={() => run(() => interfaceMode.set(otherMode))}>
+                  <LayoutDashboard size={15} /><span>{modeLabel}</span>
+                </Command.Item>
+                {#if !interfaceMode.hides('worktrees')}
                 <Command.Item class="palette__item" value="action:worktrees" keywords={[$t('Manage worktrees'), 'worktree', 'branch', 'orphan']} onSelect={() => run(() => store.navigate({ name: 'settings', section: 'worktrees' }))}>
                   <GitBranch size={15} /><span>{$t('Manage worktrees')}</span>
                 </Command.Item>
+                {/if}
+                {#if !interfaceMode.hides('macros')}
                 <Command.Item class="palette__item" value="action:macros" keywords={[$t('Manage macros'), 'macro', 'macros', 'prompt', 'макрос']} onSelect={() => run(() => store.navigate({ name: 'settings', section: 'macros' }))}>
                   <SquareSlash size={15} /><span>{$t('Manage macros')}</span>
                 </Command.Item>
+                {/if}
                 {/if}
                 <Command.Item class="palette__item" value="action:refresh-projects" keywords={[$t('Refresh projects'), 'refresh', 'reload', 'projects', 'folders']} onSelect={() => run(refreshProjects)}>
                   <RefreshCw size={15} /><span>{$t('Refresh projects')}</span>
