@@ -129,6 +129,14 @@ export interface NanoAccountStatusV1 {
   readonly busy: boolean;
   /** The last failure the person should see, cleared by the next success. */
   readonly lastError: NanoAccountErrorCodeV1 | null;
+  /**
+   * Opaque 128-bit base64url custody stamp for local business commands
+   * (`^[A-Za-z0-9_-]{22}$`). Present in local main-window IPC only when
+   * `state === 'signed-in'`, `selectedWorkspaceId !== null` and `device !== null`;
+   * absent in all other states, in remote access and in legacy fixtures.
+   * Never persisted, logged, exported or sent over the network.
+   */
+  readonly businessCustodyStamp?: string;
 }
 
 export interface NanoAccountEventV1 {

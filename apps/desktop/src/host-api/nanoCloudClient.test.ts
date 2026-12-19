@@ -60,7 +60,7 @@ function setup(nano: LabNanoScenario = 'signed-in', cloud: LabCloudScenario = 'r
 async function fenceOf(client: ReturnType<typeof setup>['client'], ownerGeneration = 7): Promise<RequestFenceV1> {
   const context = await client.context();
   if (context === null) throw new Error('The Lab offers no cloud context.');
-  return requestFence(hostFence(context.location, context.accountGeneration), ownerGeneration);
+  return requestFence(hostFence(context.location, context.accountGeneration, context.custodyStamp), ownerGeneration);
 }
 
 describe('nano cloud client', () => {
@@ -74,6 +74,7 @@ describe('nano cloud client', () => {
       location: { kind: 'cloud', accountId: 'usr_synthetic01', workspaceId: 'ws_synthetic01', profileId: 'prf_101' },
       accountGeneration: 0,
       families: [{ id: 'conversations', version: 1 }],
+      custodyStamp: expect.stringMatching(/^[A-Za-z0-9_-]{22}$/),
     });
     expect(calls).toEqual([{ command: NANO_CLOUD_COMMANDS_V1.context, args: undefined }]);
   });
@@ -93,10 +94,10 @@ describe('nano cloud client', () => {
     const answer = await client.conversations(fence);
     expect(calls.at(-1)).toEqual({
       command: NANO_CLOUD_COMMANDS_V1.conversations,
-      args: { request: { fence: { location: fence.location, accountGeneration: 0 } } },
+      args: { request: { fence: { location: fence.location, accountGeneration: 0, custodyStamp: fence.custodyStamp } } },
     });
     expect(JSON.stringify(calls)).not.toContain('ownerGeneration');
-    expect(answer.fence).toEqual({ location: fence.location, accountGeneration: 0 });
+    expect(answer.fence).toEqual({ location: fence.location, accountGeneration: 0, custodyStamp: fence.custodyStamp });
     expect(answer.conversations.map((item) => item.id)).toEqual(['cs-porto-01', 'cs-meals-02']);
   });
 
@@ -104,7 +105,7 @@ describe('nano cloud client', () => {
     const { client, calls } = setup();
     const fence = await fenceOf(client);
     const answer = await client.history(fence, 'cs-meals-02', { offset: 1, limit: 2 });
-    expect(calls.at(-1)?.args).toEqual({ request: { fence: { location: fence.location, accountGeneration: 0 }, sessionId: 'cs-meals-02', offset: 1, limit: 2 } });
+    expect(calls.at(-1)?.args).toEqual({ request: { fence: { location: fence.location, accountGeneration: 0, custodyStamp: fence.custodyStamp }, sessionId: 'cs-meals-02', offset: 1, limit: 2 } });
     expect(answer.page).toMatchObject({ sessionId: 'cs-meals-02', offset: 1, hasOlder: true });
     expect(answer.page.messages.map((message) => message.id)).toEqual([22, 23]);
   });
@@ -122,7 +123,7 @@ describe('nano cloud client', () => {
 
   it('refuses an answer outside the contract and a request outside its rules without a host call', async () => {
     const foreign = createNanoCloudClient(<T,>() => Promise.resolve({ protocol: 1, conversations: [] } as T), () => Promise.resolve(() => undefined));
-    const fence = requestFence({ location: '["cloud","usr_synthetic01","ws_synthetic01","prf_101"]', accountGeneration: 0 }, 1);
+    const fence = requestFence({ location: '["cloud","usr_synthetic01","ws_synthetic01","prf_101"]', accountGeneration: 0, custodyStamp: 'AAAAAAAAAAAAAAAAAAAAAA' }, 1);
     await expect(foreign.conversations(fence)).rejects.toMatchObject({ code: 'invalid-answer' });
 
     const { client, calls } = setup();
@@ -141,7 +142,7 @@ describe('nano cloud client', () => {
     expect(sent.outcome).toBe('streaming');
     await vi.advanceTimersByTimeAsync(2_000);
     expect(frames.length).toBeGreaterThan(3);
-    expect(frames.every((frame) => frame.fence.location === fence.location && frame.fence.accountGeneration === 0)).toBe(true);
+    expect(frames.every((frame) => frame.fence.location === fence.location && frame.fence.accountGeneration === 0 && frame.fence.custodyStamp === fence.custodyStamp)).toBe(true);
     expect(frames.at(-1)?.frame).toEqual({ type: 'end', end: { reason: 'complete' }, cursor: expect.any(Number) });
     stop();
   });
@@ -156,7 +157,7 @@ describe('nano cloud client', () => {
     const client = createNanoCloudClient(() => Promise.reject(new Error('unused')), listen);
     const frames: NanoCloudStreamEventV1[] = [];
     await client.subscribe((event) => frames.push(event));
-    const fence = { location: '["cloud","usr_synthetic01","ws_synthetic01","prf_101"]', accountGeneration: 0 };
+    const fence = { location: '["cloud","usr_synthetic01","ws_synthetic01","prf_101"]', accountGeneration: 0, custodyStamp: 'AAAAAAAAAAAAAAAAAAAAAA' };
     const valid = { protocol: 1, fence, streamId: 'str_1', turnId: '0'.repeat(31) + '1', frame: { type: 'end', end: { reason: 'closed' }, cursor: 0 } };
     raw?.({ ...valid, token: 'secret' });
     raw?.({ ...valid, frame: { type: 'event', event: { seq: 0, name: 'complete' } } });
@@ -185,11 +186,12 @@ describe('nano cloud graphs client (graphs@1)', () => {
   type Request = Record<string, unknown>;
   type Exchange = (typeof fixture.exchanges)[number];
 
-  const HOST = fixture.fence as HostFenceV1;
+  const STAMP = 'AAAAAAAAAAAAAAAAAAAAAA';
+  const HOST: HostFenceV1 = { ...(fixture.fence as HostFenceV1), custodyStamp: STAMP };
   const FENCE: RequestFenceV1 = requestFence(HOST, 7);
   const COMMANDS = Object.keys(NANO_CLOUD_GRAPHS_COMMANDS_V1) as Command[];
-  const OTHER_ACCOUNT: HostFenceV1 = { location: '["cloud","usr_synthetic02","ws_synthetic01","prf_synthetic01"]', accountGeneration: 4 };
-  const OTHER_WORKSPACE: HostFenceV1 = { location: '["cloud","usr_synthetic01","ws_synthetic02","prf_synthetic01"]', accountGeneration: 3 };
+  const OTHER_ACCOUNT: HostFenceV1 = { location: '["cloud","usr_synthetic02","ws_synthetic01","prf_synthetic01"]', accountGeneration: 4, custodyStamp: 'BBBBBBBBBBBBBBBBBBBBBB' };
+  const OTHER_WORKSPACE: HostFenceV1 = { location: '["cloud","usr_synthetic01","ws_synthetic02","prf_synthetic01"]', accountGeneration: 3, custodyStamp: 'CCCCCCCCCCCCCCCCCCCCCC' };
 
   /** The request keys a WebView caller can express for each command (the fence is added by the builder). */
   const INPUT_KEYS: Readonly<Record<Command, readonly string[]>> = {
@@ -350,7 +352,7 @@ describe('nano cloud graphs client (graphs@1)', () => {
         }
         expect(calls, item.name).toEqual([{ command: NANO_CLOUD_GRAPHS_COMMANDS_V1[command], args: { request: { fence: HOST, ...item.request } } }]);
         const sent = (calls[0]!.args as { request: { fence: object } }).request.fence;
-        expect(Object.keys(sent), item.name).toEqual(['location', 'accountGeneration']);
+        expect(Object.keys(sent), item.name).toEqual(['location', 'accountGeneration', 'custodyStamp']);
       }
     });
 
@@ -375,6 +377,7 @@ describe('nano cloud graphs client (graphs@1)', () => {
       expect(decodeNanoCloudGraphsAnswer('runs', { ...answer, extra: true })).toBeUndefined();
       expect(decodeNanoCloudGraphsAnswer('runs', { ...answer, fence: { ...HOST, ownerGeneration: 7 } })).toBeUndefined();
       expect(decodeNanoCloudGraphsAnswer('runs', { ...answer, fence: { location: '["local"]', accountGeneration: null } })).toBeUndefined();
+      expect(decodeNanoCloudGraphsAnswer('runs', { ...answer, fence: { location: HOST.location, accountGeneration: HOST.accountGeneration } })).toBeUndefined();
       const getter = { protocol: 1, fence: HOST, get runs() { return []; } };
       expect(decodeNanoCloudGraphsAnswer('runs', getter)).toBeUndefined();
       expect(decodeNanoCloudGraphsAnswer('runs', Object.assign(Object.create({ inherited: true }) as object, answer))).toBeUndefined();

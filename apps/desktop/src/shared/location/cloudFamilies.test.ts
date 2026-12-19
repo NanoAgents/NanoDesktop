@@ -4,7 +4,8 @@ import { parseCloudLocationContext } from './workLocation';
 
 const location = { kind: 'cloud', accountId: 'synthetic-owner', workspaceId: 'ws_1', profileId: 'prf_1' };
 const family = { id: 'conversations', version: 1 };
-const context = { location, accountGeneration: 7, families: [family, { id: 'conversations', version: 2 }, { id: 'graphs', version: 1 }] };
+const STAMP = 'AAAAAAAAAAAAAAAAAAAAAA';
+const context = { location, accountGeneration: 7, families: [family, { id: 'conversations', version: 2 }, { id: 'graphs', version: 1 }], custodyStamp: STAMP };
 
 describe('cloud family context v2', () => {
   it('accepts the implemented family pairs, keeping both conversation versions', () => {
@@ -49,5 +50,9 @@ describe('cloud family context v2', () => {
     expect(parseCloudLocationContextV2({ ...context, accountGeneration: null })).toBeUndefined();
     expect(parseCloudLocationContextV2({ ...context, accountGeneration: -1 })).toBeUndefined();
     expect(parseCloudLocationContextV2({ ...context, location: { ...location, accountId: '' } })).toBeUndefined();
+    const { custodyStamp: _omitted, ...unstamped } = context;
+    expect(parseCloudLocationContextV2(unstamped)).toBeUndefined();
+    expect(parseCloudLocationContextV2({ ...context, custodyStamp: null })).toBeUndefined();
+    expect(parseCloudLocationContextV2({ ...context, custodyStamp: 'too-short' })).toBeUndefined();
   });
 });

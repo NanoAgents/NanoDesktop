@@ -64,8 +64,8 @@
 {/if}
 
 <style>
-  .conversation { display: flex; flex-direction: column; height: 100%; min-height: 0; }
-  .conversation--print { display: block; height: auto; }
+  .conversation { display: flex; flex-direction: column; flex: 1 1 0%; height: 100%; min-height: 0; }
+  .conversation--print { display: block; flex: none; height: auto; }
   header { display: flex; align-items: center; gap: var(--piui-space-2); padding: var(--piui-space-2); }
   header span { margin-left: auto; color: var(--piui-text-muted); }
   .approvals { display: grid; flex-shrink: 1; min-height: 0; overflow-y: auto; gap: var(--piui-space-2); padding: 0 var(--piui-space-4); }

@@ -185,12 +185,29 @@ where
 /// `HostFenceV1`: a location key and the account generation (`null` only
 /// for the local location, which this module never admits). Both members
 /// are required; `accountGeneration` may be `null` but not missing.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NanoCloudHostFenceV1 {
     pub location: String,
     #[serde(deserialize_with = "required")]
     pub account_generation: Option<u64>,
+    /// Opaque host-issued custody stamp from `nano_cloud_context_v1`/`v2`.
+    /// Absent on local fences; required and verified on every cloud admission.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custody_stamp: Option<String>,
+}
+
+impl fmt::Debug for NanoCloudHostFenceV1 {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NanoCloudHostFenceV1")
+            .field("location", &self.location)
+            .field("account_generation", &self.account_generation)
+            .field(
+                "custody_stamp",
+                &self.custody_stamp.as_ref().map(|_| "<redacted>"),
+            )
+            .finish()
+    }
 }
 
 /// `NanoCloudFencedRequestV1`: the conversation list and the list of turns.
@@ -458,15 +475,22 @@ impl Custody {
     }
 }
 
-/// The host's current cloud location: the context read under `custody`.
+/// The host's current cloud location parameters read under `custody`.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Current {
+struct CurrentSpec {
     custody: Custody,
     /// `workLocationKeyV1` of the location.
     key: String,
     /// The location's `profileId`, named in [`PROFILE_HEADER`].
     profile: String,
     families: Vec<NanoCloudFamilyV2>,
+}
+
+/// The host's adopted cloud location together with its opaque ownership stamp.
+#[derive(Clone)]
+struct Current {
+    spec: CurrentSpec,
+    custody_stamp: String,
 }
 
 #[derive(Default)]
@@ -490,28 +514,47 @@ impl Shared {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Makes `next` the current location. The same location under the same
-    /// custody is no change: a repeated context read keeps the streams of
-    /// its location. Anything else starts a new location epoch, which
-    /// revokes every stream and pending answer of the old one.
-    fn replace_current(&self, epoch: u64, next: Option<Current>) -> Answer<()> {
-        let changed = {
+    /// Makes `next` the current location. The same location and families under
+    /// the same custody is no change: a repeated context read keeps the streams
+    /// and opaque custody stamp of its location. Anything else starts a new
+    /// location epoch and mints a fresh opaque custody stamp, which revokes
+    /// every stream, pending answer and stale fence of the old one.
+    fn replace_current(&self, epoch: u64, next: Option<CurrentSpec>) -> Answer<Option<String>> {
+        let (changed, stamp) = {
             let mut state = self.lock();
-            let changed = state.current != next;
+            match (&state.current, &next) {
+                (Some(existing), Some(spec)) if existing.spec == *spec => {
+                    return Ok(Some(existing.custody_stamp.clone()));
+                }
+                _ => {}
+            }
+            let changed = state.current.is_some() || next.is_some();
             // Never revive a profile cleared while this context GET was in flight.
             if changed && state.epoch != epoch {
                 return refuse(NanoCloudErrorCodeV1::StaleFence);
             }
+            let stamp = if let Some(spec) = next {
+                let Some(stamp) = crate::pkce::random_custody_stamp() else {
+                    return refuse(NanoCloudErrorCodeV1::StaleFence);
+                };
+                state.current = Some(Current {
+                    spec,
+                    custody_stamp: stamp.clone(),
+                });
+                Some(stamp)
+            } else {
+                state.current = None;
+                None
+            };
             if changed {
-                state.current = next;
                 state.epoch += 1;
             }
-            changed
+            (changed, stamp)
         };
         if changed {
             self.location.send_modify(|epoch| *epoch += 1);
         }
-        Ok(())
+        Ok(stamp)
     }
 
     /// Clears the location of location epoch `epoch` if it is still current:
@@ -667,6 +710,17 @@ impl NanoCloud {
     /// all along).
     fn admit(&self, fence: &NanoCloudHostFenceV1) -> Answer<Admitted> {
         self.admit_family(fence, "conversations", 1)
+    }
+
+    /// Admits a host-local command (`nano_cloud_close_stream_v1`) under the
+    /// exact same custody, location epoch and opaque custody stamp as every
+    /// other cloud command, without making any network request.
+    ///
+    /// # Errors
+    /// `safe-mode` in safe mode, or `stale-fence` when the fence is absent,
+    /// stale or mismatched.
+    pub fn admit_local(&self, fence: &NanoCloudHostFenceV1) -> Answer<()> {
+        self.admit_family(fence, "conversations", 1).map(|_| ())
     }
 
     /// Whether `admitted` is still in custody (see [`Shared::holds`]).

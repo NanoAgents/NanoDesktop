@@ -7,7 +7,7 @@
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use chrono::{DateTime, SecondsFormat, Utc};
-use piui_nano::account::business::{BusinessScope, BusinessStamp};
+use piui_nano::account::business::{BoundBusinessScope, BusinessScope, BusinessStamp};
 use piui_runtime::workspace_runtime::{
     NativeAccountWindowReason, NativeAccountWindowV1, NativeRuntime,
 };
@@ -68,7 +68,7 @@ pub(crate) enum CodexWindowView {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct CodexWindowShare {
-    pub scope: BusinessScope,
+    pub scope: BoundBusinessScope,
     pub version: String,
     pub reading_id: String,
     pub used_percent: u8,

@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { NANO_CLOUD_CONTEXT_COMMAND_V2 } from '../../../../contracts/work-location-v2';
+import { NANO_CLOUD_CONTEXT_COMMAND_V2, type CloudLocationContextV2 } from '../../../../contracts/work-location-v2';
 import { createNanoCloudContextClient } from './nanoCloudContextClient';
 import type { HostInvoke } from './transport';
 
-const context = {
+const STAMP = 'ctxStamp00000000000001';
+const context: CloudLocationContextV2 = {
   location: { kind: 'cloud', accountId: 'usr_synthetic', workspaceId: 'ws_synthetic', profileId: 'prf_1' },
   accountGeneration: 4,
   families: [{ id: 'conversations', version: 1 }, { id: 'conversations', version: 2 }],
+  custodyStamp: STAMP,
 };
 
 function source(answer: unknown) {
@@ -28,8 +30,11 @@ describe('additive cloud family discovery', () => {
   });
 
   it('offers no location for a refused, old, malformed or unsupported host answer', async () => {
+    const { custodyStamp: _omitted, ...unstamped } = context;
     const answers = [new Error('synthetic refused'), null, { protocol: 2, context: null },
-      { protocol: 1, context }, { protocol: 2, context: { ...context, families: [{ id: 'graphs', version: 1 }] } },
+      { protocol: 1, context }, { protocol: 2, context: unstamped },
+      { protocol: 2, context: { ...context, custodyStamp: 'too-short' } },
+      { protocol: 2, context: { ...context, families: [{ id: 'graphs', version: 1 }] } },
       { protocol: 2, context: { ...context, families: [...context.families, { id: 'future', version: 1 }] } },
       { protocol: 2, context, secret: 'unexpected' }];
     for (const answer of answers) {

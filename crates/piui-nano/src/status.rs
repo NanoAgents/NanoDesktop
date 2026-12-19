@@ -4,6 +4,8 @@
 //! rejected. Nested server documents (`entitlements`, `usage`,
 //! `capabilities`) keep the tolerance of [`crate::wire`].
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 use crate::error::NanoError;
@@ -107,7 +109,7 @@ pub struct NanoAccountWorkspaceV1 {
 
 /// `NanoAccountStatusV1`: everything the WebView may know about the account.
 /// It never contains a token, code, verifier or relay key.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NanoAccountStatusV1 {
     pub protocol: NanoAccountProtocolV1,
@@ -125,6 +127,35 @@ pub struct NanoAccountStatusV1 {
     pub credential_store: Option<NanoCredentialStoreV1>,
     pub busy: bool,
     pub last_error: Option<NanoError>,
+    /// Opaque host-issued stamp of the active business ownership boundary.
+    /// Local IPC only; never persisted, logged or forwarded over the network.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub business_custody_stamp: Option<String>,
+}
+
+impl fmt::Debug for NanoAccountStatusV1 {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NanoAccountStatusV1")
+            .field("protocol", &self.protocol)
+            .field("revision", &self.revision)
+            .field("state", &self.state)
+            .field("server", &self.server)
+            .field("user", &self.user)
+            .field("device", &self.device)
+            .field("workspaces", &self.workspaces)
+            .field("selected_workspace_id", &self.selected_workspace_id)
+            .field("entitlements", &self.entitlements)
+            .field("usage", &self.usage)
+            .field("capabilities", &self.capabilities)
+            .field("credential_store", &self.credential_store)
+            .field("busy", &self.busy)
+            .field("last_error", &self.last_error)
+            .field(
+                "business_custody_stamp",
+                &self.business_custody_stamp.as_ref().map(|_| "<redacted>"),
+            )
+            .finish()
+    }
 }
 
 impl NanoAccountStatusV1 {
@@ -218,6 +249,16 @@ pub(crate) mod tests {
         let mut bad = base;
         bad["accessToken"] = Value::from("x");
         assert!(serde_json::from_value::<NanoAccountStatusV1>(bad).is_err());
+
+        let mut stamped: NanoAccountStatusV1 =
+            serde_json::from_value(fixtures()["signedIn"].clone()).expect("signedIn");
+        let stamp = "AbCdEfGhIjKlMnOpQrStUv".to_owned();
+        stamped.business_custody_stamp = Some(stamp.clone());
+        assert!(!format!("{stamped:?}").contains(&stamp));
+        assert_eq!(
+            serde_json::to_value(&stamped).expect("json")["businessCustodyStamp"],
+            Value::from(stamp)
+        );
     }
 
     #[test]

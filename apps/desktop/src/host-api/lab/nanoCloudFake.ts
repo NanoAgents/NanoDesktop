@@ -33,7 +33,8 @@ import { NANO_CLOUD_SCHEDULES_V2, type NanoCloudSchedulesAnswerV2 } from '../../
 import { NANO_CLOUD_SCHEDULES_V3, NANO_CLOUD_OPEN_CATALOG_V1, type NanoCloudSchedulesAnswerV3 } from '../../../../../contracts/nano-cloud-schedules-v3';
 import { NANO_MODE_IDS, type NanoModeIdV1 } from '../../../../../contracts/nano-server-v1';
 import { workLocationKeyV1, type CloudLocationContextV1, type HostFenceV1 } from '../../../../../contracts/work-location-v1';
-import { NANO_CLOUD_CONTEXT_COMMAND_V2, type CloudLocationContextV2 } from '../../../../../contracts/work-location-v2';
+import { NANO_CLOUD_CONTEXT_COMMAND_V2, type CloudFamilyV2, type CloudLocationContextV2 } from '../../../../../contracts/work-location-v2';
+import { isCustodyStamp } from '../../shared/location/workLocation';
 import type { LabEventBus } from './labBus';
 import { DAY, HOUR, MINUTE, seededIso, type LabClock } from './labClock';
 import { LabDecodeFailure } from './labErrors';
@@ -207,9 +208,10 @@ export let currentLabNanoCloud: LabNanoCloud | undefined;
 
 const refusal = (code: NanoCloudErrorCodeV1 | NanoCloudErrorCodeV2): { readonly code: NanoCloudErrorCodeV1 | NanoCloudErrorCodeV2 } => ({ code });
 
-const sameFence = (left: HostFenceV1, right: HostFenceV1): boolean => left.location === right.location && left.accountGeneration === right.accountGeneration;
+const sameFence = (left: HostFenceV1, right: HostFenceV1): boolean =>
+  left.location === right.location && left.accountGeneration === right.accountGeneration && left.custodyStamp === right.custodyStamp;
 
-const FENCE = object({ location: string, accountGeneration: option(u64) });
+const FENCE = object({ location: string, accountGeneration: option(u64), custodyStamp: option(string) });
 const SCHEMAS = {
   catalog: object({ fence: FENCE }),
   catalogPage: object({ fence: FENCE, destination: enumOf(['skills', 'tasks', 'schedule', 'graphs']) }),
@@ -322,25 +324,15 @@ export function createLabNanoCloud(
   let serial = 0;
   let turnSerial = 0;
   let messageSerial = 1000;
+  let cloudEpoch = 0;
+  let stampSerial = 0;
+  let activeStampKey: string | undefined;
+  let activeStamp: string | undefined;
 
   const nextHex = (): string => {
     turnSerial += 1;
     return turnSerial.toString(16).padStart(32, '0');
   };
-
-  /** The context the host would report now (the host reads the server's context once it is allowed to). */
-  function context(): CloudLocationContextV1 | null {
-    if (safeMode || scenario === 'none') return null;
-    const status = account.status();
-    const workspaceId = status.selectedWorkspaceId;
-    const profileId = workspaceId === null ? undefined : PROFILES[workspaceId];
-    if (status.state !== 'signed-in' || workspaceId === null || profileId === undefined || status.entitlements?.features.cloud !== true) return null;
-    return {
-      location: { kind: 'cloud', accountId: LAB_CLOUD_ACCOUNT_ID, workspaceId, profileId },
-      accountGeneration: account.generation(),
-      families: [{ id: 'conversations', version: 1 }],
-    };
-  }
 
   const pages = cloudOptions.schedules === 'catalog';
   const { assistants, sections } = cloudOptions;
@@ -349,10 +341,28 @@ export function createLabNanoCloud(
   const creation = !!assistants && assistants !== 'department';
   const department = !!assistants && assistants !== 'new';
 
-  function contextV2(): CloudLocationContextV2 | null {
-    const base = context();
-    if (base === null) return null;
-    return { ...base, families: [
+  function accountCustodyKey(): string | undefined {
+    if (safeMode || scenario === 'none') return undefined;
+    const status = account.status();
+    const workspaceId = status.selectedWorkspaceId;
+    const profileId = workspaceId === null ? undefined : PROFILES[workspaceId];
+    if (status.state !== 'signed-in' || workspaceId === null || profileId === undefined || status.entitlements?.features.cloud !== true) return undefined;
+    return JSON.stringify([account.generation(), workspaceId, profileId]);
+  }
+
+  let lastAccountKey: string | undefined = accountCustodyKey();
+
+  function syncAccountCustody(): string | undefined {
+    const key = accountCustodyKey();
+    if (key !== lastAccountKey) {
+      lastAccountKey = key;
+      cloudEpoch += 1;
+    }
+    return key;
+  }
+
+  function familiesV2(): readonly CloudFamilyV2[] {
+    return [
       { id: 'conversations', version: 1 },
       ...(cloudOptions.rich === false ? [] : [{ id: 'conversations', version: 2 } as const]),
       ...(cloudOptions.cases || sections ? [{ id: 'business', version: 1 } as const] : []),
@@ -366,12 +376,63 @@ export function createLabNanoCloud(
       ...(pages ? [{ id: 'workcatalog', version: 1 } as const, { id: 'skills', version: 1 } as const] : []),
       // Declared only while the synthetic owner admits this person (`revokeMembership` ends it).
       ...(graphs?.declared() ? [LAB_GRAPHS_FAMILY] : []),
-    ] };
+    ];
+  }
+
+  function custodyStampFor(families: readonly CloudFamilyV2[]): string | undefined {
+    const acctKey = syncAccountCustody();
+    if (acctKey === undefined) {
+      activeStampKey = undefined;
+      activeStamp = undefined;
+      return undefined;
+    }
+    const famKey = families.map((pair) => `${pair.id}:${pair.version}`).sort().join(',');
+    const fullKey = `${cloudEpoch}|${acctKey}|${famKey}`;
+    if (fullKey !== activeStampKey || activeStamp === undefined) {
+      activeStampKey = fullKey;
+      stampSerial += 1;
+      activeStamp = `labCld${stampSerial.toString(36).padStart(16, '0')}`;
+    }
+    return activeStamp;
+  }
+
+  /** The context the host would report now (the host reads the server's context once it is allowed to). */
+  function context(): CloudLocationContextV1 | null {
+    const stamp = custodyStampFor(familiesV2());
+    if (stamp === undefined) return null;
+    const status = account.status();
+    const workspaceId = status.selectedWorkspaceId;
+    const profileId = workspaceId === null ? undefined : PROFILES[workspaceId];
+    if (workspaceId === null || profileId === undefined) return null;
+    return {
+      location: { kind: 'cloud', accountId: LAB_CLOUD_ACCOUNT_ID, workspaceId, profileId },
+      accountGeneration: account.generation(),
+      families: [{ id: 'conversations', version: 1 }],
+      custodyStamp: stamp,
+    };
+  }
+
+  function contextV2(): CloudLocationContextV2 | null {
+    const families = familiesV2();
+    const stamp = custodyStampFor(families);
+    if (stamp === undefined) return null;
+    const status = account.status();
+    const workspaceId = status.selectedWorkspaceId;
+    const profileId = workspaceId === null ? undefined : PROFILES[workspaceId];
+    if (workspaceId === null || profileId === undefined) return null;
+    return {
+      location: { kind: 'cloud', accountId: LAB_CLOUD_ACCOUNT_ID, workspaceId, profileId },
+      accountGeneration: account.generation(),
+      families,
+      custodyStamp: stamp,
+    };
   }
 
   function currentFence(): HostFenceV1 | undefined {
     const current = context();
-    return current === null ? undefined : { location: workLocationKeyV1(current.location), accountGeneration: current.accountGeneration };
+    return current === null
+      ? undefined
+      : { location: workLocationKeyV1(current.location), accountGeneration: current.accountGeneration, custodyStamp: current.custodyStamp };
   }
 
   function place(key: string, workspaceId: string): LabCloudPlace {
@@ -383,19 +444,26 @@ export function createLabNanoCloud(
     return found;
   }
 
-  /** The host's order after decoding: safe mode, then the fence. */
-  function admitFence(request: { fence: { location: string; accountGeneration: number | null } }): { fence: HostFenceV1; place: LabCloudPlace } {
+  /** The host's order after decoding: safe mode, then the fence (including custodyStamp). */
+  function admitFence(request: { fence: { location: string; accountGeneration: number | null; custodyStamp?: string | null } }): { fence: HostFenceV1; place: LabCloudPlace } {
     if (safeMode) throw refusal('safe-mode');
     const current = context();
     const fence = currentFence();
-    if (current === null || fence === undefined || request.fence.location !== fence.location || request.fence.accountGeneration !== fence.accountGeneration) {
+    if (
+      current === null
+      || fence === undefined
+      || request.fence.location !== fence.location
+      || request.fence.accountGeneration !== fence.accountGeneration
+      || !isCustodyStamp(request.fence.custodyStamp)
+      || request.fence.custodyStamp !== fence.custodyStamp
+    ) {
       throw refusal('stale-fence');
     }
     return { fence, place: place(fence.location, current.location.workspaceId) };
   }
 
   /** Decodes the request, then applies the host's order: safe mode, the fence, then the request's own rules. */
-  function admit<T extends { fence: { location: string; accountGeneration: number | null } }>(args: LabArgs, command: keyof typeof SCHEMAS): { request: T; fence: HostFenceV1; place: LabCloudPlace } {
+  function admit<T extends { fence: { location: string; accountGeneration: number | null; custodyStamp?: string | null } }>(args: LabArgs, command: keyof typeof SCHEMAS): { request: T; fence: HostFenceV1; place: LabCloudPlace } {
     const request = decodeRequest<T>(args, command);
     return { request, ...admitFence(request) };
   }
@@ -428,7 +496,7 @@ export function createLabNanoCloud(
   function revokeStale(): void {
     const fence = currentFence();
     for (const stream of [...streams.values()]) {
-      if (fence === undefined || stream.fence.location !== fence.location || stream.fence.accountGeneration !== fence.accountGeneration) {
+      if (fence === undefined || !sameFence(stream.fence, fence)) {
         end(stream, { reason: 'revoked' });
       }
     }
@@ -884,7 +952,7 @@ export function createLabNanoCloud(
       await gate(C.closeStream);
       const { request, fence } = admit<{ fence: HostFenceV1; streamId: string }>(args, 'closeStream');
       const stream = streams.get(request.streamId);
-      if (stream === undefined || stream.fence.location !== fence.location) return answer(fence, { closed: false });
+      if (stream === undefined || !sameFence(stream.fence, fence)) return answer(fence, { closed: false });
       // Host-local: the reader goes, the synthetic server turn keeps running.
       end(stream, { reason: 'closed' });
       return answer(fence, { closed: true });
@@ -917,7 +985,10 @@ export function createLabNanoCloud(
   };
 
   // Sign-out, expiry, a new sign-in and a workspace switch end the old location's readers.
-  bus.on(NANO_ACCOUNT_EVENT_V1, () => revokeStale());
+  bus.on(NANO_ACCOUNT_EVENT_V1, () => {
+    syncAccountCustody();
+    revokeStale();
+  });
 
   /** The place of `location`, seeded on first use while it is the current location. */
   function placeAt(location: string): LabCloudPlace | undefined {

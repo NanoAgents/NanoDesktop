@@ -24,7 +24,7 @@ function setup() {
 async function fenceOf(client: ReturnType<typeof setup>['client'], ownerGeneration = 4): Promise<RequestFenceV1> {
   const context = await client.context();
   if (context === null) throw new Error('The Lab offers no cloud context.');
-  return requestFence(hostFence(context.location, context.accountGeneration), ownerGeneration);
+  return requestFence(hostFence(context.location, context.accountGeneration, context.custodyStamp), ownerGeneration);
 }
 
 const SEND = { clientMessageId: 'v2-client-test', sessionId: 'cs-porto-01', message: 'Synthetic question', model: null } as const;
@@ -112,10 +112,12 @@ describe('nano cloud stream client (v2)', () => {
     expect(await outstanding).toMatchObject({ outcome: 'frame', frame: { type: 'end', end: { reason: 'revoked' } } });
     expect(server.openStreams()).toBe(0);
     await expect(client.readStream(fence, idle.streamId)).rejects.toMatchObject({ code: 'stale-fence' });
-    // Back in the first workspace the custody is a new one: the idle reader did not come back.
+    // Back in the first workspace the custody is a new one (new custodyStamp): the old fence stays stale and the idle reader did not come back.
     await host.invoke('nano_account_select_workspace_v1', { request: { workspaceId: 'ws_synthetic01' } });
     await flush();
     const current = await fenceOf(client);
+    expect(current.custodyStamp).not.toBe(fence.custodyStamp);
+    await expect(client.readStream(fence, idle.streamId)).rejects.toMatchObject({ code: 'stale-fence' });
     expect(await client.readStream(current, idle.streamId)).toMatchObject({ outcome: 'not-open' });
   });
 
@@ -134,6 +136,7 @@ describe('nano cloud stream client (v2)', () => {
     // A blank stream id is refused before the fence is looked at.
     await expect(raw(NANO_CLOUD_COMMANDS_V2.readStream, { fence: { location: 'cloud:other', accountGeneration: 9 }, streamId: '  ' })).rejects.toEqual({ code: 'invalid' });
     await expect(raw(NANO_CLOUD_COMMANDS_V2.readStream, { fence: { location: 'cloud:other', accountGeneration: 9 }, streamId: 'str_lab_1' })).rejects.toEqual({ code: 'stale-fence' });
+    await expect(raw(NANO_CLOUD_COMMANDS_V2.readStream, { fence: { location: fence.location, accountGeneration: fence.accountGeneration }, streamId: 'str_lab_1' })).rejects.toEqual({ code: 'stale-fence' });
     await expect(raw(NANO_CLOUD_COMMANDS_V2.closeStream, { fence, streamId: '' })).rejects.toEqual({ code: 'invalid' });
     // Null where null is allowed is a valid send.
     expect(await raw(NANO_CLOUD_COMMANDS_V2.send, send)).toMatchObject({ protocol: 2, outcome: 'streaming' });
@@ -157,7 +160,7 @@ describe('nano cloud stream client (v2)', () => {
   it('refuses a request it would not send locally, an answer outside the contract and a refusal it does not know', async () => {
     const invoke = vi.fn(async () => ({ protocol: 1, fence: { location: 'x', accountGeneration: 1 }, closed: true }));
     const client = createNanoCloudStreamClient(invoke as unknown as HostInvoke);
-    const fence = requestFence(hostFence({ kind: 'cloud', accountId: 'usr_a', workspaceId: 'ws_a', profileId: 'prf_1' }, 1), 1);
+    const fence = requestFence(hostFence({ kind: 'cloud', accountId: 'usr_a', workspaceId: 'ws_a', profileId: 'prf_1' }, 1, 'AAAAAAAAAAAAAAAAAAAAAA'), 1);
     await expect(client.readStream(fence, ' ')).rejects.toMatchObject({ code: 'invalid' });
     await expect(client.readStream(requestFence(hostFence(LOCAL_LOCATION, null), 1), 'str_1')).rejects.toMatchObject({ code: 'invalid' });
     expect(invoke).not.toHaveBeenCalled();

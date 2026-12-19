@@ -40,6 +40,7 @@ fn fence(generation: u64) -> NanoCloudHostFenceV1 {
     NanoCloudHostFenceV1 {
         location: LOCATION.to_owned(),
         account_generation: Some(generation),
+        custody_stamp: Some("AAAAAAAAAAAAAAAAAAAAAA".to_owned()),
     }
 }
 
@@ -972,6 +973,7 @@ async fn cloud_conversations_reach_the_synthetic_server_through_the_host() {
     let fence = NanoCloudHostFenceV1 {
         location: context.location.key(),
         account_generation: Some(context.account_generation),
+        custody_stamp: context.custody_stamp.clone(),
     };
     let fenced = json!({ "fence": fence });
 
@@ -1262,6 +1264,7 @@ async fn account_and_location_changes_end_open_streams_and_refuse_their_fences()
     let fence_of = |context: &piui_nano::cloud::NanoCloudLocationContextV1| NanoCloudHostFenceV1 {
         location: context.location.key(),
         account_generation: Some(context.account_generation),
+        custody_stamp: context.custody_stamp.clone(),
     };
 
     let first = host
@@ -1472,6 +1475,7 @@ async fn v2_streams_reach_the_synthetic_server_through_the_host_one_read_at_a_ti
     let fence = NanoCloudHostFenceV1 {
         location: context.location.key(),
         account_generation: Some(context.account_generation),
+        custody_stamp: context.custody_stamp.clone(),
     };
 
     // A new conversation: every frame is the answer of one read, in order.

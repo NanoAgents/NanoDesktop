@@ -13,20 +13,37 @@ fn both() -> Value {
 #[tokio::test]
 async fn additive_context_keeps_v1_bytes_and_custody_tracks_pairs_not_order() {
     let (server, _account, cloud) = cloud_server().await;
-    let old = to_value(cloud.context().await.expect("v1"));
+    let old = cloud.context().await.expect("v1");
+    let old_ctx = old.context.clone().expect("old location");
+    let old_fence = NanoCloudHostFenceV1 {
+        location: old_ctx.location.key(),
+        account_generation: Some(old_ctx.account_generation),
+        custody_stamp: old_ctx.custody_stamp.clone(),
+    };
     families(&server, both());
     let legacy = cloud.context().await.expect("v1 with rich server");
-    assert_eq!(to_value(&legacy), old, "v1 IPC is unchanged");
+    let context = legacy.context.clone().expect("location");
+    assert_eq!(context.location, old_ctx.location, "v1 location unchanged");
+    assert_eq!(context.account_generation, old_ctx.account_generation);
+    assert_eq!(context.families, old_ctx.families, "v1 families unchanged");
+    assert_ne!(
+        context.custody_stamp, old_ctx.custody_stamp,
+        "widened families mint a fresh custody stamp"
+    );
+    assert_eq!(
+        cloud.admit_family(&old_fence, "conversations", 2).err(),
+        Some(NanoCloudErrorCodeV1::StaleFence.into()),
+        "prior UI fence cannot silently gain widened families"
+    );
     let offered = cloud.context_v2().await.expect("v2");
     assert_eq!(to_value(&offered)["protocol"], 2);
-    assert_eq!(
-        offered.context.as_ref().expect("location").families.len(),
-        2
-    );
-    let context = legacy.context.expect("location");
+    let offered_ctx = offered.context.as_ref().expect("location");
+    assert_eq!(offered_ctx.families.len(), 2);
+    assert_eq!(offered_ctx.custody_stamp, context.custody_stamp);
     let fence = NanoCloudHostFenceV1 {
         location: context.location.key(),
         account_generation: Some(context.account_generation),
+        custody_stamp: context.custody_stamp,
     };
     let first = cloud
         .admit_family(&fence, "conversations", 2)
@@ -39,21 +56,39 @@ async fn additive_context_keeps_v1_bytes_and_custody_tracks_pairs_not_order() {
             {"id":"conversations","version":1}
         ]),
     );
-    cloud
+    let reordered = cloud
         .context_v2()
         .await
-        .expect("reordered, unknown ignored");
+        .expect("reordered, unknown ignored")
+        .context
+        .expect("location");
+    assert_eq!(reordered.custody_stamp, fence.custody_stamp);
     assert!(
         cloud.holds(&first),
         "order and unimplemented declarations do not revoke"
     );
 
     families(&server, json!([{"id":"conversations","version":1}]));
-    cloud.context_v2().await.expect("rich removed");
+    let narrowed = cloud
+        .context_v2()
+        .await
+        .expect("rich removed")
+        .context
+        .expect("location");
     assert!(!cloud.holds(&first));
     let requests = cloud_calls(&server).len();
-    let error = cloud
+    let stale = cloud
         .rich_policy_v1(fenced(&fence))
+        .await
+        .expect_err("stale fence after family change");
+    assert_eq!(stale.code, NanoCloudErrorCodeV1::StaleFence.into());
+    let narrowed_fence = NanoCloudHostFenceV1 {
+        location: narrowed.location.key(),
+        account_generation: Some(narrowed.account_generation),
+        custody_stamp: narrowed.custody_stamp,
+    };
+    let error = cloud
+        .rich_policy_v1(fenced(&narrowed_fence))
         .await
         .expect_err("removed family");
     assert_eq!(error.code, NanoCloudErrorCodeV1::FeatureUnavailable.into());
@@ -64,12 +99,31 @@ async fn additive_context_keeps_v1_bytes_and_custody_tracks_pairs_not_order() {
     );
 
     families(&server, both());
-    cloud.context_v2().await.expect("rich restored");
+    let restored = cloud
+        .context_v2()
+        .await
+        .expect("rich restored")
+        .context
+        .expect("location");
     assert!(
         !cloud.holds(&first),
         "A-B-A cannot restore an old admission"
     );
-    assert!(cloud.admit_family(&fence, "conversations", 2).is_ok());
+    assert_eq!(
+        cloud.admit_family(&fence, "conversations", 2).err(),
+        Some(NanoCloudErrorCodeV1::StaleFence.into()),
+        "A-B-A cannot revive the old fence"
+    );
+    let restored_fence = NanoCloudHostFenceV1 {
+        location: restored.location.key(),
+        account_generation: Some(restored.account_generation),
+        custody_stamp: restored.custody_stamp,
+    };
+    assert!(
+        cloud
+            .admit_family(&restored_fence, "conversations", 2)
+            .is_ok()
+    );
 }
 
 #[tokio::test]

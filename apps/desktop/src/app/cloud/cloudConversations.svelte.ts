@@ -544,7 +544,7 @@ export class CloudConversations {
    */
   bind(context: CloudLocationContextV2 | undefined): void {
     if (this.disposed) return;
-    const host = context === undefined ? undefined : hostFence(context.location, context.accountGeneration);
+    const host = context === undefined ? undefined : hostFence(context.location, context.accountGeneration, context.custodyStamp);
     const families = context === undefined ? '' : familiesKey(context);
     const current = this.owner;
     if (current !== undefined && host !== undefined && sameHostFence(current.host, host) && current.families === families) return;

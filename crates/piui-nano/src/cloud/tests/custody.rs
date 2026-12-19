@@ -109,7 +109,12 @@ pub(super) async fn round_trip(
             set_profile(server, "prf_102");
             assert_ne!(&open_location(cloud).await, fence);
             set_profile(server, "prf_101");
-            assert_eq!(&open_location(cloud).await, fence);
+            let fresh = open_location(cloud).await;
+            assert_ne!(&fresh, fence);
+            assert_eq!(
+                (&fresh.location, fresh.account_generation),
+                (&fence.location, fence.account_generation)
+            );
         }
         RoundTrip::Location => {
             let f = fixture();
@@ -123,7 +128,12 @@ pub(super) async fn round_trip(
                 .expect("cloud facade")
                 .answers
                 .remove("context");
-            assert_eq!(&open_location(cloud).await, fence);
+            let fresh = open_location(cloud).await;
+            assert_ne!(&fresh, fence);
+            assert_eq!(
+                (&fresh.location, fresh.account_generation),
+                (&fence.location, fence.account_generation)
+            );
         }
     }
 }
@@ -245,6 +255,7 @@ async fn every_fenced_request_names_the_profile_of_the_admitted_location() {
     let other = NanoCloudHostFenceV1 {
         location: fence.location.replace("prf_101", "prf_102"),
         account_generation: fence.account_generation,
+        custody_stamp: fence.custody_stamp.clone(),
     };
     let before = requests(&server);
     assert_eq!(
@@ -369,9 +380,19 @@ async fn an_entitlement_that_ends_and_returns_does_not_revive_the_old_location()
         vec![NanoCloudErrorCodeV1::StaleFence; 7]
     );
     assert_eq!(requests(&server), before);
-    // A new context read is a new custody under the same key.
-    assert_eq!(open_location(&cloud).await, fence);
-    cloud.turns(fenced(&fence)).await.expect("read again");
+    // A new context read mints a new custody stamp under the same key:
+    // the old fence stays refused, and the fresh fence is admitted.
+    let fresh = open_location(&cloud).await;
+    assert_ne!(fresh, fence);
+    assert_eq!(
+        (&fresh.location, fresh.account_generation),
+        (&fence.location, fence.account_generation)
+    );
+    assert_eq!(
+        cloud.turns(fenced(&fence)).await,
+        Err(NanoCloudErrorCodeV1::StaleFence.into())
+    );
+    cloud.turns(fenced(&fresh)).await.expect("read again");
 }
 
 #[tokio::test]
@@ -444,8 +465,17 @@ async fn a_workspace_round_trip_ends_the_fence_until_the_context_is_read_again()
         vec![NanoCloudErrorCodeV1::StaleFence; 7]
     );
     assert_eq!(requests(&server), before);
-    assert_eq!(open_location(&cloud).await, fence);
-    cloud.turns(fenced(&fence)).await.expect("read again");
+    let fresh = open_location(&cloud).await;
+    assert_ne!(fresh, fence);
+    assert_eq!(
+        (&fresh.location, fresh.account_generation),
+        (&fence.location, fence.account_generation)
+    );
+    assert_eq!(
+        cloud.turns(fenced(&fence)).await,
+        Err(NanoCloudErrorCodeV1::StaleFence.into())
+    );
+    cloud.turns(fenced(&fresh)).await.expect("read again");
 }
 
 #[tokio::test]
@@ -483,6 +513,7 @@ async fn a_context_read_pending_across_a_workspace_round_trip_is_not_adopted() {
     let would = NanoCloudHostFenceV1 {
         location: text(at(at(&f, "context"), "locationKey")).to_owned(),
         account_generation: Some(account.generation().value()),
+        custody_stamp: None,
     };
     let before = requests(&server);
     assert_eq!(

@@ -573,7 +573,10 @@ pub(crate) async fn run(app: &AppHandle, admitted: Admitted) -> Result<Value, Va
             let Some(host) = app.try_state::<Arc<NanoHost>>() else {
                 return Err(not_ready());
             };
-            to_json(Ok::<_, Value>(commands::nano_account_status_v1(host)))
+            let mut status = commands::nano_account_status_v1(host);
+            // Local-IPC-only ownership stamp must never cross the network.
+            status.business_custody_stamp = None;
+            to_json(Ok::<_, Value>(status))
         }
     }
 }

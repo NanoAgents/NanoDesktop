@@ -101,7 +101,7 @@ async fn send_answers_follow_the_acceptance_vectors() {
     let f = fixture();
     let cases = list(at(at(&f, "sendAcceptance"), "cases"));
     let (server, _account, cloud) = cloud_server().await;
-    let fence = open_location(&cloud).await;
+    let mut fence = open_location(&cloud).await;
     for (index, case) in cases.iter().enumerate() {
         let wanted = at(case, "answer");
         // A definite answer is a refusal the facade wrote before it accepted
@@ -125,13 +125,24 @@ async fn send_answers_follow_the_acceptance_vectors() {
             answered["error"].as_str(),
             Some("stale-fence" | "workspace-not-found" | "profile-unavailable")
         ) {
-            // A changed owner ends the location. Its old fence must be rejected
-            // until another authorized context read succeeds.
+            // A changed owner ends the location. Its old fence stays rejected
+            // even after another authorized context read succeeds; only the fresh
+            // fence is admitted.
             assert_eq!(
                 cloud.turns(fenced(&fence)).await.expect_err("stale").code,
                 NanoCloudErrorCodeV1::StaleFence
             );
-            assert_eq!(open_location(&cloud).await, fence);
+            let fresh = open_location(&cloud).await;
+            assert_ne!(fresh, fence);
+            assert_eq!(
+                cloud
+                    .turns(fenced(&fence))
+                    .await
+                    .expect_err("still stale")
+                    .code,
+                NanoCloudErrorCodeV1::StaleFence
+            );
+            fence = fresh;
         }
     }
 }

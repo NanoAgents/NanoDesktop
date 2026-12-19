@@ -76,6 +76,7 @@ export class WorkLocationStore {
   private accountState = $state<NanoAccountStateV1 | undefined>();
   private restoreKey: LocationKeyV1 | undefined;
   private fingerprint: string | undefined;
+  private businessStamp: string | undefined;
   private contextRequest = 0;
   private lastStatus: NanoAccountStatusV1 | undefined;
   private safeRevision: number | undefined;
@@ -120,7 +121,7 @@ export class WorkLocationStore {
   /** The host part of every request of the offered cloud location. */
   get cloudFence(): HostFenceV1 | undefined {
     const offered = this.offered;
-    return offered === undefined ? undefined : hostFence(offered.location, offered.accountGeneration);
+    return offered === undefined ? undefined : hostFence(offered.location, offered.accountGeneration, offered.custodyStamp);
   }
 
   /** The location whose data the shell shows. */
@@ -200,9 +201,12 @@ export class WorkLocationStore {
     const eligible = !safeMode && status?.state === 'signed-in' && status.selectedWorkspaceId !== null && status.entitlements?.features.cloud === true;
     // The owner the context is read for: the server, the credential (a new device is a new sign-in) and the workspace.
     const fingerprint = eligible ? JSON.stringify([status.server.origin, status.device?.id ?? null, status.selectedWorkspaceId]) : undefined;
-    if (fingerprint === this.fingerprint) return;
+    // Kept only in memory so a role/profile rotation on refresh re-reads cloud custody.
+    const businessStamp = eligible ? status.businessCustodyStamp : undefined;
+    if (fingerprint === this.fingerprint && businessStamp === this.businessStamp) return;
     const cloudWasShown = this.cloudShown;
     this.fingerprint = fingerprint;
+    this.businessStamp = businessStamp;
     this.contextRequest += 1;
     this.setContext(null);
     if (fingerprint === undefined) {
@@ -268,7 +272,9 @@ export class WorkLocationStore {
     this.context = next;
     const after = next;
     const same = before !== null && after !== null
-      && workLocationKeyV1(before.location) === workLocationKeyV1(after.location) && before.accountGeneration === after.accountGeneration
+      && workLocationKeyV1(before.location) === workLocationKeyV1(after.location)
+      && before.accountGeneration === after.accountGeneration
+      && before.custodyStamp === after.custodyStamp
       && before.families.length === after.families.length
       && before.families.every((pair) => after.families.some((candidate) => candidate.id === pair.id && candidate.version === pair.version));
     if (!same && (before !== null || after !== null)) {

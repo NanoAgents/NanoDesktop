@@ -44,9 +44,35 @@ function union(name: string): string[] {
   return body.split("'").filter((_, index) => index % 2 === 1);
 }
 
-const HOST_FENCE = fixture.fenceCases.current as HostFenceV1;
+const STAMP = 'AAAAAAAAAAAAAAAAAAAAAA';
+const OTHER_STAMP = 'BBBBBBBBBBBBBBBBBBBBBB';
+const stampCloudFence = <T,>(value: T): T => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
+  const record = value as Record<string, unknown>;
+  if (typeof record.location === 'string' && record.location.startsWith('["cloud",')
+    && typeof record.accountGeneration === 'number' && !Object.hasOwn(record, 'custodyStamp')) {
+    return { ...record, custodyStamp: STAMP } as T;
+  }
+  return value;
+};
+const stampEvent = <T extends Record<string, unknown>>(value: T): T =>
+  (Object.hasOwn(value, 'fence') ? { ...value, fence: stampCloudFence(value.fence) } : value);
+const stampAnswer = (command: string, value: unknown): unknown => {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) return value;
+  const record = value as Record<string, unknown>;
+  if (command === 'context') {
+    if (typeof record.context === 'object' && record.context !== null && !Array.isArray(record.context)
+      && !Object.hasOwn(record.context, 'custodyStamp')) {
+      return { ...record, context: { ...(record.context as Record<string, unknown>), custodyStamp: STAMP } };
+    }
+    return value;
+  }
+  return Object.hasOwn(record, 'fence') ? { ...record, fence: stampCloudFence(record.fence) } : value;
+};
+const HOST_FENCE: HostFenceV1 = { ...(fixture.fenceCases.current as HostFenceV1), custodyStamp: STAMP };
+const CONTEXT_HOST = { ...fixture.context.host, custodyStamp: STAMP };
 const location = fixture.context.host.location as CloudWorkLocationV1;
-const issued: RequestFenceV1 = requestFence(hostFence(location, HOST_FENCE.accountGeneration), 2);
+const issued: RequestFenceV1 = requestFence(hostFence(location, HOST_FENCE.accountGeneration, STAMP), 2);
 const TURN = fixture.identity.turnId;
 const SESSION = fixture.identity.sessionId;
 
@@ -55,10 +81,12 @@ const transcripts = [...fixture.transcripts, ...fixture.protocolErrors];
 const event = (frame: unknown) => ({ protocol: 1, fence: HOST_FENCE, streamId: 'str_synthetic01', turnId: TURN, frame });
 
 describe('host events', () => {
-  it('decodes every host event of the fixture as it is', () => {
+  it('decodes every stamped host event of the fixture and refuses unstamped ones', () => {
     expect(fixture.hostEvents.length).toBeGreaterThan(0);
     for (const value of fixture.hostEvents) {
-      expect(decodeNanoCloudStreamEvent(value)).toEqual(value);
+      expect(decodeNanoCloudStreamEvent(value)).toBeUndefined();
+      const stamped = stampEvent(value as unknown as Record<string, unknown>);
+      expect(decodeNanoCloudStreamEvent(stamped)).toEqual(stamped);
     }
   });
 
@@ -76,17 +104,20 @@ describe('host events', () => {
   it('refuses every invalid host event as a whole', () => {
     for (const { case: name, value } of fixture.invalidHostEvents) {
       expect(decodeNanoCloudStreamEvent(value), name).toBeUndefined();
+      if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+        expect(decodeNanoCloudStreamEvent(stampEvent(value as Record<string, unknown>)), `${name} (stamped)`).toBeUndefined();
+      }
     }
   });
 
   it('refuses accessors, prototypes, sparse arrays and lone surrogates', () => {
-    const base = fixture.hostEvents[0];
+    const base = stampEvent(fixture.hostEvents[0] as unknown as Record<string, unknown>);
     const accessor = { ...base };
     Object.defineProperty(accessor, 'streamId', { get: () => 'str_synthetic01', enumerable: true });
     expect(decodeNanoCloudStreamEvent(accessor)).toBeUndefined();
     expect(decodeNanoCloudStreamEvent(Object.assign(Object.create({ extra: 1 }), base))).toBeUndefined();
     // The fourth event of the start transcript is its final message.
-    const sparse = structuredClone(fixture.hostEvents[3]) as unknown as {
+    const sparse = stampEvent(structuredClone(fixture.hostEvents[3]) as unknown as Record<string, unknown>) as unknown as {
       frame: { event: { message: { type: string; attachments: unknown[] } } };
     };
     expect(sparse.frame.event.message.type).toBe('final');
@@ -105,22 +136,25 @@ describe('host events', () => {
 });
 
 describe('host answers', () => {
-  it('decodes every valid answer as it is and refuses the invalid ones', () => {
+  it('decodes every stamped valid answer, refuses unstamped cloud answers and refuses the invalid ones', () => {
     const commands = Object.keys(NANO_CLOUD_COMMANDS_V1);
     for (const { command, value } of fixture.hostAnswers.valid) {
       expect(commands).toContain(command);
-      expect(decodeNanoCloudAnswer(command as NanoCloudAnswerCommandV1, value), command).toEqual(value);
+      const stamped = stampAnswer(command, value);
+      if (stamped !== value) expect(decodeNanoCloudAnswer(command as NanoCloudAnswerCommandV1, value), `${command} unstamped`).toBeUndefined();
+      expect(decodeNanoCloudAnswer(command as NanoCloudAnswerCommandV1, stamped), command).toEqual(stamped);
     }
     for (const { case: name, command, value } of fixture.hostAnswers.invalid) {
       expect(decodeNanoCloudAnswer(command as NanoCloudAnswerCommandV1, value), name).toBeUndefined();
+      expect(decodeNanoCloudAnswer(command as NanoCloudAnswerCommandV1, stampAnswer(command, value)), `${name} (stamped)`).toBeUndefined();
     }
   });
 
   it('refuses a context whose profile id is not canonical', () => {
-    const answer = { protocol: 1, context: fixture.context.host };
+    const answer = { protocol: 1, context: CONTEXT_HOST };
     expect(decodeNanoCloudAnswer('context', answer)).toEqual(answer);
     for (const profileId of fixture.profileIds.invalid) {
-      const other = { protocol: 1, context: { ...fixture.context.host, location: { ...location, profileId } } };
+      const other = { protocol: 1, context: { ...CONTEXT_HOST, location: { ...location, profileId } } };
       expect(decodeNanoCloudAnswer('context', other), profileId).toBeUndefined();
     }
   });
@@ -176,19 +210,26 @@ describe('host answers', () => {
 });
 
 describe('fences', () => {
-  it('applies an answer only under the fence it was issued and repeats', () => {
+  it('applies an answer only under the fence and custody stamp it was issued and repeats', () => {
     for (const { case: name, current, issued: sent, echoed, accepted } of fixture.acceptCases) {
       expect(
-        acceptNanoCloudFence((current ?? undefined) as RequestFenceV1 | undefined, sent as RequestFenceV1, echoed),
+        acceptNanoCloudFence(
+          (current == null ? undefined : stampCloudFence(current)) as RequestFenceV1 | undefined,
+          stampCloudFence(sent) as RequestFenceV1,
+          stampCloudFence(echoed),
+        ),
         name,
       ).toBe(accepted);
     }
+    expect(acceptNanoCloudFence(issued, issued, fixture.fenceCases.current)).toBe(false);
+    expect(acceptNanoCloudFence(issued, issued, { ...HOST_FENCE, custodyStamp: OTHER_STAMP })).toBe(false);
+    expect(acceptNanoCloudFence(requestFence(hostFence(location, HOST_FENCE.accountGeneration, OTHER_STAMP), 2), issued, HOST_FENCE)).toBe(false);
   });
 
   it('sends only the host part of a cloud fence', () => {
     const request = nanoCloudFencedRequest(issued);
     expect(request).toEqual({ fence: HOST_FENCE });
-    expect(Object.keys(request.fence)).toEqual(['location', 'accountGeneration']);
+    expect(Object.keys(request.fence)).toEqual(['location', 'accountGeneration', 'custodyStamp']);
     expect(() => nanoCloudFencedRequest(requestFence(hostFence(LOCAL_LOCATION, null), 1))).toThrow(TypeError);
   });
 });
@@ -286,9 +327,9 @@ describe('requests', () => {
     const keys = ['fence', 'clientMessageId', 'sessionId', 'message', 'model'];
     for (const { case: name, value } of rules.sendShapes.valid) {
       const { fence, ...send } = value;
-      expect(fence, name).toEqual(HOST_FENCE);
+      expect(stampCloudFence(fence), name).toEqual(HOST_FENCE);
       const request = nanoCloudSendRequest(issued, send as Parameters<typeof nanoCloudSendRequest>[1]);
-      expect(request, name).toEqual(value);
+      expect(request, name).toEqual({ ...value, fence: HOST_FENCE });
       expect(Object.keys(request), name).toEqual(keys);
     }
     // The host refuses these when it decodes them; the builder never writes one.
@@ -330,10 +371,10 @@ describe('requests', () => {
       expect(() => nanoCloudSendRequest(issued, { clientMessageId: client, sessionId: null, message: 'Привет', model: null }), label)
         .toThrow(TypeError);
       expect(() => nanoCloudTurnEventsRequest(issued, `${TURN}${end}`, 0), label).toThrow(TypeError);
-      const context = { protocol: 1, context: { ...fixture.context.host, location: { ...location, profileId: `prf_101${end}` } } };
+      const context = { protocol: 1, context: { ...CONTEXT_HOST, location: { ...location, profileId: `prf_101${end}` } } };
       expect(decodeNanoCloudAnswer('context', context), label).toBeUndefined();
-      expect(decodeNanoCloudAnswer('send', { ...streaming?.value, turnId: `${TURN}${end}` }), label).toBeUndefined();
-      expect(decodeNanoCloudStreamEvent({ ...fixture.hostEvents[0], turnId: `${TURN}${end}` }), label).toBeUndefined();
+      expect(decodeNanoCloudAnswer('send', { ...(stampAnswer('send', streaming?.value) as object), turnId: `${TURN}${end}` }), label).toBeUndefined();
+      expect(decodeNanoCloudStreamEvent({ ...stampEvent(fixture.hostEvents[0] as unknown as Record<string, unknown>), turnId: `${TURN}${end}` }), label).toBeUndefined();
     }
     // A value that is not a string is no identifier, also for an untyped caller.
     expect(isNanoCloudClientMessageId(undefined as never)).toBe(false);

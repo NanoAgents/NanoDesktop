@@ -5,13 +5,14 @@ import { parseCloudLocationContextV2 } from '../shared/location/cloudFamilies';
 import { cloudShortcutClient } from './nanoCloudAssistants';
 import type { HostInvoke } from './transport';
 
+const STAMP = 'AAAAAAAAAAAAAAAAAAAAAA';
 const location = { kind: 'cloud', accountId: 'usr_synthetic01', workspaceId: 'ws_synthetic01', profileId: 'prf_101' } as const;
-const fence = hostFence(location, 4);
+const fence = hostFence(location, 4, STAMP);
 const reply = { protocol: 1, fence };
 
 function source(grants: string[], answer: unknown = reply) {
   const context = parseCloudLocationContextV2({ location, accountGeneration: 4,
-    families: ['conversations', ...grants].map((id) => ({ id, version: 1 })) })!;
+    families: ['conversations', ...grants].map((id) => ({ id, version: 1 })), custodyStamp: STAMP })!;
   let generation = 7;
   const calls: { command: string; args: unknown }[] = [];
   const invoke: HostInvoke = async <T>(command: string, args?: Record<string, unknown>): Promise<T> => {
@@ -53,6 +54,8 @@ describe('fixed assistant destinations', () => {
     }
     const stale = source(['assistantcreate'], { ...reply, fence: { ...fence, accountGeneration: 5 } });
     await expect(stale.client.open('new')).rejects.toMatchObject({ code: 'stale-fence' });
+    const rotated = source(['assistantcreate'], { ...reply, fence: { ...fence, custodyStamp: 'BBBBBBBBBBBBBBBBBBBBBB' } });
+    await expect(rotated.client.open('new')).rejects.toMatchObject({ code: 'stale-fence' });
     const { client, rebind } = source(['departmentassistants']);
     const opening = client.open('department');
     rebind();

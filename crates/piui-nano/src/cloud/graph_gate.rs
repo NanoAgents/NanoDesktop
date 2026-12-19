@@ -251,6 +251,7 @@ mod tests {
         let fence = NanoCloudHostFenceV1 {
             location: context.location.key(),
             account_generation: Some(context.account_generation),
+            custody_stamp: context.custody_stamp,
         };
         let cloud = if safe_mode {
             NanoCloud::new(account.clone(), true)
@@ -374,14 +375,27 @@ mod tests {
             NanoCloudHostFenceV1 {
                 location: t.fence.location.clone(),
                 account_generation: Some(generation + 1),
+                custody_stamp: t.fence.custody_stamp.clone(),
             },
             NanoCloudHostFenceV1 {
                 location: format!("{}.other", t.fence.location),
                 account_generation: Some(generation),
+                custody_stamp: t.fence.custody_stamp.clone(),
             },
             NanoCloudHostFenceV1 {
                 location: t.fence.location.clone(),
                 account_generation: None,
+                custody_stamp: t.fence.custody_stamp.clone(),
+            },
+            NanoCloudHostFenceV1 {
+                location: t.fence.location.clone(),
+                account_generation: Some(generation),
+                custody_stamp: None,
+            },
+            NanoCloudHostFenceV1 {
+                location: t.fence.location.clone(),
+                account_generation: Some(generation),
+                custody_stamp: Some("AAAAAAAAAAAAAAAAAAAAAA".to_owned()),
             },
         ] {
             let refused = t
@@ -554,22 +568,35 @@ mod tests {
             held.arrived.notified().await;
             // The server stops declaring the family and the host reads its context again.
             t.fake.state().context["families"] = json!([{ "id": "conversations", "version": 1 }]);
-            t.cloud
+            let ctx = t
+                .cloud
                 .context()
                 .await
                 .expect("context")
                 .context
                 .expect("still a cloud location");
             held.release.notify_one();
+            ctx.custody_stamp
         };
-        let (list, ()) = tokio::join!(t.graphs.list(t.fenced()), change);
+        let (list, next_stamp) = tokio::join!(t.graphs.list(t.fenced()), change);
         assert_eq!(
             list.map(drop).map_err(|error| error.code),
             Err(NanoCloudErrorCodeV1::StaleFence)
         );
-        // The same location key and generation without the pair: refused before any request.
+        // The old fence is refused stale before any request; the freshly read
+        // fence without the pair is refused feature-unavailable before any request.
         let before = t.forwarded();
-        let refused = t.graphs.list(t.fenced()).await.expect_err("undeclared");
+        let stale = t.graphs.list(t.fenced()).await.expect_err("stale");
+        assert_eq!(stale.code, NanoCloudErrorCodeV1::StaleFence);
+        let fresh = NanoCloudHostFenceV1 {
+            custody_stamp: next_stamp,
+            ..t.fence.clone()
+        };
+        let refused = t
+            .graphs
+            .list(NanoCloudGraphsFencedRequestV1 { fence: fresh })
+            .await
+            .expect_err("undeclared");
         assert_eq!(refused.code, NanoCloudErrorCodeV1::FeatureUnavailable);
         assert_eq!(t.forwarded(), before);
     }
@@ -1287,6 +1314,7 @@ mod tests {
             let fence = NanoCloudHostFenceV1 {
                 location: context.location.key(),
                 account_generation: Some(context.account_generation),
+                custody_stamp: context.custody_stamp,
             };
             let graphs = NanoCloudGraphs::new(cloud.clone());
             let forwarded = || server.state().forwarded.len();

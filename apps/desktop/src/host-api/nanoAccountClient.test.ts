@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { businessScopeOf } from './subscriptionCounters';
 import fixture from '../../../../contracts/fixtures/nano-account-v1.json';
 import {
   NANO_ACCOUNT_ERROR_COPY,
@@ -164,5 +165,32 @@ describe('Nano account v1 client', () => {
     await expect(client.dictate({ audioBase64: 'AA', mimeType: 'audio/webm' })).rejects.toMatchObject({ code: 'unknown' });
     expect(decodeNanoDictation({ text: 4 })).toBeUndefined();
     expect(decodeNanoDictation({ text: '' })).toEqual({ text: '' });
+  });
+
+  it('accepts a valid businessCustodyStamp only when signed in with workspace and device', () => {
+    const stamp = 'AAAAAAAAAAAAAAAAAAAAAA';
+    const signedIn = { ...fixture.signedIn, businessCustodyStamp: stamp };
+    expect(decodeNanoAccountStatus(signedIn)).toEqual(signedIn);
+    expect(businessScopeOf(decodeNanoAccountStatus(signedIn))).toEqual({
+      workspaceId: fixture.signedIn.selectedWorkspaceId,
+      deviceId: fixture.signedIn.device.id,
+      custodyStamp: stamp,
+    });
+    expect(businessScopeOf(decodeNanoAccountStatus(fixture.signedIn))).toBeUndefined();
+    const bad: unknown[] = [
+      { ...fixture.signedIn, businessCustodyStamp: null },
+      { ...fixture.signedIn, businessCustodyStamp: '' },
+      { ...fixture.signedIn, businessCustodyStamp: 'too-short' },
+      { ...fixture.signedIn, businessCustodyStamp: `${'A'.repeat(21)}=` },
+      { ...fixture.signedIn, businessCustodyStamp: 42 },
+      { ...fixture.signedIn, selectedWorkspaceId: null, businessCustodyStamp: stamp },
+      { ...fixture.signedIn, device: null, businessCustodyStamp: stamp },
+      { ...fixture.signedOut, businessCustodyStamp: stamp },
+      { ...fixture.signingIn, businessCustodyStamp: stamp },
+      { ...fixture.expired, businessCustodyStamp: stamp },
+      { ...fixture.unsupported, businessCustodyStamp: stamp },
+      { ...fixture.signedIn, state: 'offline', businessCustodyStamp: stamp },
+    ];
+    for (const value of bad) expect(decodeNanoAccountStatus(value)).toBeUndefined();
   });
 });

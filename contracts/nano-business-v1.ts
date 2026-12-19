@@ -6,6 +6,8 @@ export const NANO_BUSINESS_PROTOCOL = 2 as const;
 export interface NanoBusinessScopeV1 {
   workspaceId: string;
   deviceId: string;
+  /** Opaque 22-char base64url stamp captured from the same `NanoAccountStatusV1` snapshot. Local IPC only. */
+  custodyStamp: string;
 }
 /** `codex-window` is the account-wide Codex usage window in percent (protocol 2). */
 export type NanoCounterSourceV1 = 'codex' | 'claude' | 'pi' | 'prime' | 'acp' | 'codex-window';

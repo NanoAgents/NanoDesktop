@@ -13,9 +13,11 @@ import {
 import { requestFence } from '../shared/location/workLocation';
 import type { HostInvoke } from './transport';
 
-const FENCE = fixture.fence as HostFenceV1;
+const STAMP = 'AAAAAAAAAAAAAAAAAAAAAA';
+const FENCE: HostFenceV1 = { ...(fixture.fence as HostFenceV1), custodyStamp: STAMP };
 const fence = requestFence(FENCE, 3);
-const host = { location: FENCE.location, accountGeneration: FENCE.accountGeneration };
+const host = { location: FENCE.location, accountGeneration: FENCE.accountGeneration, custodyStamp: STAMP };
+const searchAnswer = { ...fixture.search.hostAnswer, fence: host };
 const [HANDLE] = fixture.handles.valid;
 const SESSION = fixture.steer.answerWire.sessionId;
 const TURN = fixture.steer.answerWire.turnId;
@@ -37,8 +39,8 @@ function setup(answer: (command: string) => unknown) {
 describe('nano cloud rich client', () => {
   it('invokes each named command once with the request envelope', async () => {
     const { calls, client } = setup((command) =>
-      command === NANO_CLOUD_RICH_COMMANDS_V1.search ? fixture.search.hostAnswer : { protocol: 1, fence: host, outcome: 'deleted' });
-    await expect(client.search(fence, fixture.search.input, null)).resolves.toEqual(fixture.search.hostAnswer);
+      command === NANO_CLOUD_RICH_COMMANDS_V1.search ? searchAnswer : { protocol: 1, fence: host, outcome: 'deleted' });
+    await expect(client.search(fence, fixture.search.input, null)).resolves.toEqual(searchAnswer);
     await expect(client.deleteConversation(fence, SESSION)).resolves.toEqual({ protocol: 1, fence: host, outcome: 'deleted' });
     expect(calls).toEqual([
       { command: 'nano_cloud_search_v1', args: { request: { fence: host, query: fixture.search.input, sessionIds: null } } },

@@ -1,15 +1,18 @@
 //! Additive family discovery. Registered support is separate from the catalog:
 //! knowing a family name does not mean its host operations are wired.
 
+use std::fmt;
+
 use serde::{Serialize, Serializer};
 use serde_json::Value;
 
 use reqwest::header::ACCEPT;
 
 use crate::net::API_TIMEOUT;
+use crate::pkce::custody_stamp_eq;
 
 use super::{
-    Admitted, Answer, Current, NanoCloud, NanoCloudErrorCodeV1, NanoCloudErrorV1,
+    Admitted, Answer, CurrentSpec, NanoCloud, NanoCloudErrorCodeV1, NanoCloudErrorV1,
     NanoCloudHostFenceV1, NanoCloudLocationContextV1, NanoCloudLocationV1, Operation, json_body,
     refuse, wire,
 };
@@ -45,12 +48,30 @@ pub struct NanoCloudFamilyV2 {
 }
 
 /// `CloudLocationContextV2` of `contracts/work-location-v2.ts`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NanoCloudLocationContextV2 {
     pub location: NanoCloudLocationV1,
     pub account_generation: u64,
     pub families: Vec<NanoCloudFamilyV2>,
+    /// Opaque host-issued stamp of the adopted cloud ownership boundary.
+    /// Always populated by `NanoCloud::context_v2()` when `context` is `Some`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custody_stamp: Option<String>,
+}
+
+impl fmt::Debug for NanoCloudLocationContextV2 {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NanoCloudLocationContextV2")
+            .field("location", &self.location)
+            .field("account_generation", &self.account_generation)
+            .field("families", &self.families)
+            .field(
+                "custody_stamp",
+                &self.custody_stamp.as_ref().map(|_| "<redacted>"),
+            )
+            .finish()
+    }
 }
 
 /// Serializes only the new context command's version, independently of streams.
@@ -86,18 +107,18 @@ impl NanoCloud {
                 && !account.signed_in
                 && account.eligible
                 && self.shared.lock().current.as_ref().is_some_and(|current| {
-                    current.custody.generation == account.generation
-                        && current.custody.epoch == account.epoch
-                        && Some(&current.custody.workspace) == account.workspace.as_ref()
+                    current.spec.custody.generation == account.generation
+                        && current.spec.custody.epoch == account.epoch
+                        && Some(&current.spec.custody.workspace) == account.workspace.as_ref()
                 })
             {
                 return Ok(None);
             }
-            self.shared.replace_current(epoch, None)?;
+            let _ = self.shared.replace_current(epoch, None)?;
             return Ok(None);
         };
         if !self.offered(custody.generation).await? {
-            self.shared.replace_current(epoch, None)?;
+            let _ = self.shared.replace_current(epoch, None)?;
             return Ok(None);
         }
         let url = self.url(&custody.workspace, &["context"]);
@@ -117,7 +138,7 @@ impl NanoCloud {
         {
             self.shared.end_location(epoch);
         }
-        let pair = context(
+        let mut pair = context(
             json_body(reply).await?,
             &custody.workspace,
             custody.generation,
@@ -127,15 +148,22 @@ impl NanoCloud {
         if !custody.holds(self.account().cloud_custody()) {
             return Ok(None);
         }
-        self.shared.replace_current(
+        let stamp = self.shared.replace_current(
             epoch,
-            pair.as_ref().map(|(_, offered)| Current {
+            pair.as_ref().map(|(_, offered)| CurrentSpec {
                 custody,
                 key: offered.location.key(),
                 profile: offered.location.profile_id.clone(),
                 families: offered.families.clone(),
             }),
         )?;
+        if let Some((legacy, offered)) = &mut pair {
+            let Some(stamp) = stamp else {
+                return refuse(NanoCloudErrorCodeV1::StaleFence);
+            };
+            legacy.custody_stamp = Some(stamp.clone());
+            offered.custody_stamp = Some(stamp);
+        }
         Ok(pair)
     }
 
@@ -166,11 +194,16 @@ impl NanoCloud {
         let state = self.shared.lock();
         match &state.current {
             Some(current)
-                if current.custody.holds(account)
-                    && fence.account_generation == Some(current.custody.generation)
-                    && fence.location == current.key =>
+                if current.spec.custody.holds(account)
+                    && fence.account_generation == Some(current.spec.custody.generation)
+                    && fence.location == current.spec.key
+                    && fence
+                        .custody_stamp
+                        .as_deref()
+                        .is_some_and(|stamp| custody_stamp_eq(stamp, &current.custody_stamp)) =>
             {
                 if !current
+                    .spec
                     .families
                     .iter()
                     .any(|pair| pair.id == id && pair.version == version)
@@ -178,9 +211,9 @@ impl NanoCloud {
                     return refuse(NanoCloudErrorCodeV1::FeatureUnavailable);
                 }
                 Ok(Admitted {
-                    custody: current.custody.clone(),
+                    custody: current.spec.custody.clone(),
                     epoch: state.epoch,
-                    profile: current.profile.clone(),
+                    profile: current.spec.profile.clone(),
                     fence: fence.clone(),
                 })
             }
@@ -236,6 +269,7 @@ pub(super) fn context(
         location: base.location.clone(),
         account_generation: base.account_generation,
         families,
+        custody_stamp: None,
     };
     Ok(Some((base, current)))
 }

@@ -30,6 +30,8 @@
  */
 
 export const WORK_LOCATION_PROTOCOL = 1 as const;
+/** Exact wire shape of the host's opaque 128-bit base64url custody stamp (no padding). */
+export const CUSTODY_STAMP_RE_V1 = /^[A-Za-z0-9_-]{22}$/;
 
 export interface LocalWorkLocationV1 {
   readonly kind: 'local';
@@ -82,6 +84,13 @@ export interface HostFenceV1 {
    * a non-negative safe integer.
    */
   readonly accountGeneration: number | null;
+  /**
+   * Opaque 128-bit base64url custody stamp issued by the Rust host for
+   * the active cloud location (`CUSTODY_STAMP_RE_V1`). Required on every
+   * cloud fence and absent (`undefined`) on a local fence. Local main-window
+   * IPC only: never persisted, logged, exported or sent over the network.
+   */
+  readonly custodyStamp?: string;
 }
 
 /**
@@ -125,4 +134,9 @@ export interface CloudLocationContextV1 {
    * the whole context invalid: the WebView refuses it and offers no cloud.
    */
   readonly families: readonly CloudFamilyV1[];
+  /**
+   * Opaque 128-bit base64url custody stamp issued by the host for this
+   * location custody (`CUSTODY_STAMP_RE_V1`). Local main-window IPC only.
+   */
+  readonly custodyStamp: string;
 }

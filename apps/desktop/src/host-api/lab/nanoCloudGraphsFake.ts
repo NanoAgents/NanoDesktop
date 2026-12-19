@@ -167,7 +167,7 @@ export interface LabGraphsOptions {
   /** The cloud host's gate: logs the call and holds it while `hold(command)` is set. */
   readonly gate: (command: string) => Promise<void>;
   /** The cloud host's location admission: `safe-mode`, then `stale-fence`; the current fence. */
-  readonly admit: (request: { fence: { location: string; accountGeneration: number | null } }) => HostFenceV1;
+  readonly admit: (request: { fence: { location: string; accountGeneration: number | null; custodyStamp?: string | null } }) => HostFenceV1;
 }
 
 export interface LabCloudGraphs {
@@ -181,7 +181,7 @@ const refusal = (code: string): { readonly code: string } => ({ code });
 
 // ---- host decoding -------------------------------------------------------------------
 
-const FENCE = object({ location: string, accountGeneration: option(u64) });
+const FENCE = object({ location: string, accountGeneration: option(u64), custodyStamp: option(string) });
 const SCHEMAS = {
   fenced: object({ fence: FENCE }),
   read: object({ fence: FENCE, draftId: string }),
@@ -197,7 +197,7 @@ const SCHEMAS = {
 /** Members serde requires although their value may be null. */
 const PRESENT: { readonly [K in keyof typeof SCHEMAS]?: readonly string[] } = { save: ['expectedRevision'] };
 
-type Fence = { location: string; accountGeneration: number | null };
+type Fence = { location: string; accountGeneration: number | null; custodyStamp?: string | null };
 
 function decodeRequest<T extends { fence: Fence }>(args: LabArgs, schema: keyof typeof SCHEMAS): T {
   let request: T;

@@ -5,11 +5,12 @@ import type {
 import { DAY, HOUR, SECOND, labIso, seededIso, type LabClock } from './labClock';
 import type { NanoWorkTextOfferV1, NanoWorkTextRequestV1 } from '../../../../../contracts/nano-work-text-v1';
 import type { LabHandlers } from './labHandlers';
+import { isCustodyStamp } from '../../shared/location/workLocation';
 import { arrayOf, boolean, decodeArgument, enumOf, object, option, string, u64 } from './labSchema';
 import type { LabNanoAccount } from './nanoAccountFake';
 
 const source = enumOf(['codex', 'claude', 'pi', 'prime', 'acp', 'codex-window']);
-const scope = object({ workspaceId: string, deviceId: string });
+const scope = object({ workspaceId: string, deviceId: string, custodyStamp: option(string) });
 const windowShare = object({
   scope, version: string, readingId: string, usedPercent: u64, resetsAtUtc: option(string), observedAtUtc: string,
 });
@@ -88,11 +89,18 @@ export function createLabNanoBusiness(account: LabNanoAccount, clock: LabClock, 
     } satisfies Partial<NanoCounterV1>);
   }
 
-  function active(request: NanoBusinessScopeV1): AccountFixture {
+  function active(request: { workspaceId: string; deviceId: string; custodyStamp?: string | null }): AccountFixture {
     if (mode !== 'ready' && mode !== 'uncertain') throw { code: 'feature-unavailable' };
     if (safeMode()) throw { code: 'safe-mode' };
     const current = account.status();
-    if (current.state !== 'signed-in' || current.selectedWorkspaceId !== request.workspaceId || current.device?.id !== request.deviceId) {
+    if (
+      current.state !== 'signed-in'
+      || current.selectedWorkspaceId !== request.workspaceId
+      || current.device?.id !== request.deviceId
+      || !isCustodyStamp(current.businessCustodyStamp)
+      || !isCustodyStamp(request.custodyStamp)
+      || request.custodyStamp !== current.businessCustodyStamp
+    ) {
       throw { code: 'sign-in-required' };
     }
     const key = JSON.stringify([account.generation(), request.workspaceId, request.deviceId]);
@@ -171,8 +179,9 @@ export function createLabNanoBusiness(account: LabNanoAccount, clock: LabClock, 
     },
     nano_business_snapshot_v1(args): NanoCounterV1 {
       const request = decodeArgument<NanoPublishCounterV1>(args, 'request', snapshot);
+      const fixture = active(request.scope);
       if (request.source === 'codex-window') throw { code: 'feature-unavailable' };
-      const row = selected(active(request.scope), request);
+      const row = selected(fixture, request);
       const used = request.previewTokens ?? null;
       if (!row.enabled || samples.get(request.source) !== used) throw { code: 'invalid' };
       row.snapshot = {

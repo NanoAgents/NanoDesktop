@@ -34,9 +34,14 @@ function parseFamily(value: unknown): CloudFamilyV2 | undefined {
 
 /** Strict IPC projection; unsupported HTTP declarations must already have been removed by the host. */
 export function parseCloudLocationContextV2(value: unknown): CloudLocationContextV2 | undefined {
-  const data = fields(value, ['location', 'accountGeneration', 'families']);
+  const data = fields(value, ['location', 'accountGeneration', 'families', 'custodyStamp']);
   if (data === undefined) return undefined;
-  const base = parseCloudLocationContext({ location: data.location, accountGeneration: data.accountGeneration, families: [] });
+  const base = parseCloudLocationContext({
+    location: data.location,
+    accountGeneration: data.accountGeneration,
+    families: [],
+    custodyStamp: data.custodyStamp,
+  });
   if (base === undefined) return undefined;
   const list = data.families;
   if (!Array.isArray(list) || Object.getPrototypeOf(list) !== Array.prototype || Reflect.ownKeys(list).length !== list.length + 1) return undefined;
@@ -52,7 +57,12 @@ export function parseCloudLocationContextV2(value: unknown): CloudLocationContex
     families.push(family);
   }
   if (!seen.has('conversations:1')) return undefined;
-  return Object.freeze({ location: base.location, accountGeneration: base.accountGeneration, families: Object.freeze(families) });
+  return Object.freeze({
+    location: base.location,
+    accountGeneration: base.accountGeneration,
+    families: Object.freeze(families),
+    custodyStamp: base.custodyStamp,
+  });
 }
 
 export function parseNanoCloudContextAnswerV2(value: unknown): NanoCloudContextAnswerV2 | undefined {

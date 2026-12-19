@@ -38,36 +38,39 @@ function union(name: string): string[] {
   return body.split("'").filter((_, index) => index % 2 === 1);
 }
 
-const FENCE = fixture.fence as HostFenceV1;
+const STAMP = 'AAAAAAAAAAAAAAAAAAAAAA';
+const withStamp = <T extends Record<string, unknown>>(value: T): T =>
+  ({ ...value, fence: { ...(value.fence as Record<string, unknown>), custodyStamp: STAMP } });
+const FENCE: HostFenceV1 = { ...(fixture.fence as HostFenceV1), custodyStamp: STAMP };
 const issued: RequestFenceV1 = requestFence(FENCE, 9);
 const [HANDLE, OTHER] = fixture.handles.valid;
 const TURN = fixture.steer.answerWire.turnId;
 const SESSION = fixture.steer.answerWire.sessionId;
-const answer = (rest: Record<string, unknown>) => ({ protocol: 1, fence: FENCE, ...rest });
+const answer = (rest: Record<string, unknown>) => ({ protocol: 1, ...rest, fence: FENCE });
 const clone = <T>(value: T): T => structuredClone(value);
 
 /** A v1 history answer of the conversations fixture, as the rich family answers it with file references. */
 const v1History = conversations.hostAnswers.valid.find((entry) => entry.command === 'history')!.value as {
-  readonly fence: unknown;
+  readonly fence: Record<string, unknown>;
   readonly page: { readonly messages: readonly { readonly attachments: readonly unknown[] }[] };
 };
-const historyAnswer = (files: unknown[]) => ({ protocol: 1, fence: v1History.fence, page: clone(v1History.page), files });
+const historyAnswer = (files: unknown[]) => ({ protocol: 1, fence: { ...v1History.fence, custodyStamp: STAMP }, page: clone(v1History.page), files });
 const fileRef = { message: 1, attachment: 0, file: HANDLE, document: null, source: 'Hermes workspace' };
 
 /** Every answer the host may give, one per outcome, each decoding as it is. */
 const VALID: readonly { readonly command: NanoCloudRichCommandKeyV1; readonly value: Record<string, unknown> }[] = [
   { command: 'policy', value: answer({ policy: fixture.policy.host }) },
-  { command: 'steer', value: fixture.steer.hostAnswer },
+  { command: 'steer', value: withStamp(fixture.steer.hostAnswer) },
   { command: 'steer', value: answer({ outcome: 'unconfirmed' }) },
-  { command: 'search', value: fixture.search.hostAnswer },
+  { command: 'search', value: withStamp(fixture.search.hostAnswer) },
   { command: 'delete', value: answer({ outcome: 'deleted' }) },
   { command: 'delete', value: answer({ outcome: 'already-gone' }) },
   { command: 'delete', value: answer({ outcome: 'unconfirmed' }) },
-  { command: 'branch', value: fixture.branch.hostAnswer },
+  { command: 'branch', value: withStamp(fixture.branch.hostAnswer) },
   { command: 'branch', value: answer({ outcome: 'branched', branch: { ...fixture.branch.hostAnswer.branch, draft: null } }) },
   { command: 'branch', value: answer({ outcome: 'unconfirmed' }) },
-  { command: 'linked', value: fixture.linked.hostAnswer },
-  { command: 'decideLinked', value: fixture.linked.decideHostAnswer },
+  { command: 'linked', value: withStamp(fixture.linked.hostAnswer) },
+  { command: 'decideLinked', value: withStamp(fixture.linked.decideHostAnswer) },
   { command: 'decideLinked', value: answer({ outcome: 'unconfirmed' }) },
   { command: 'history', value: historyAnswer([fileRef]) },
   { command: 'history', value: historyAnswer([]) },
@@ -91,7 +94,7 @@ const VALID: readonly { readonly command: NanoCloudRichCommandKeyV1; readonly va
   { command: 'uploadStep', value: answer({ file: HANDLE, upload: { state: 'paused', reason: 'busy', sent: 10, size: 10 } }) },
   { command: 'cancelUpload', value: answer({ file: HANDLE, outcome: 'cancelled' }) },
   { command: 'cancelUpload', value: answer({ file: HANDLE, outcome: 'unconfirmed' }) },
-  ...conversations.hostAnswers.valid.filter((entry) => entry.command === 'send').map((entry) => ({ command: 'send' as const, value: entry.value })),
+  ...conversations.hostAnswers.valid.filter((entry) => entry.command === 'send').map((entry) => ({ command: 'send' as const, value: withStamp(entry.value as unknown as Record<string, unknown>) })),
   { command: 'saveFile', value: answer({ outcome: 'saved', bytes: 0 }) },
   { command: 'saveFile', value: answer({ outcome: 'cancelled' }) },
   { command: 'saveFile', value: answer({ outcome: 'interrupted' }) },
@@ -149,6 +152,7 @@ describe('host answers', () => {
       expect(decodeNanoCloudRichAnswer(command, { ...clone(value), fence: { ...FENCE, accountGeneration: null } }), command).toBeUndefined();
       expect(decodeNanoCloudRichAnswer(command, { ...clone(value), fence: { location: '["local"]', accountGeneration: null } }), command).toBeUndefined();
       expect(decodeNanoCloudRichAnswer(command, { ...clone(value), fence: { ...FENCE, ownerGeneration: 9 } }), command).toBeUndefined();
+      expect(decodeNanoCloudRichAnswer(command, { ...clone(value), fence: { location: FENCE.location, accountGeneration: FENCE.accountGeneration } }), `${command} unstamped`).toBeUndefined();
     }
     for (const command of Object.keys(NANO_CLOUD_RICH_COMMANDS_V1) as NanoCloudRichCommandKeyV1[]) {
       for (const value of [null, undefined, 'x', [], {}]) expect(decodeNanoCloudRichAnswer(command, value), command).toBeUndefined();
@@ -170,10 +174,10 @@ describe('host answers', () => {
   });
 
   it('keeps a decoded answer apart from what the host sent', () => {
-    const kept = { ...fixture.search.hostAnswer, query: '\ufeffreport' };
+    const kept = withStamp({ ...fixture.search.hostAnswer, query: '\ufeffreport' });
     expect(decodeNanoCloudRichAnswer('search', kept)?.query).toBe(kept.query);
     expect(decodeNanoCloudRichAnswer('search', { ...kept, query: '\u0085report' })).toBeUndefined();
-    const value = clone(fixture.search.hostAnswer);
+    const value = withStamp(clone(fixture.search.hostAnswer));
     const decoded = decodeNanoCloudRichAnswer('search', value)!;
     value.hits[0].snippet = 'changed';
     expect(decoded.hits[0].snippet).toBe(fixture.search.hostAnswer.hits[0].snippet);
@@ -233,14 +237,14 @@ describe('host answers', () => {
 });
 
 describe('requests', () => {
-  const host = { location: FENCE.location, accountGeneration: FENCE.accountGeneration };
+  const host = { location: FENCE.location, accountGeneration: FENCE.accountGeneration, custodyStamp: STAMP };
 
   it('sends the host part of the fence only', () => {
     expect(nanoCloudRichFencedRequest(issued)).toEqual({ fence: host });
     expect(nanoCloudDeleteRequest(issued, SESSION)).toEqual({ fence: host, sessionId: SESSION });
     expect(nanoCloudRichHistoryRequest(issued, SESSION, { offset: 0, limit: 50 })).toEqual({ fence: host, sessionId: SESSION, offset: 0, limit: 50 });
     for (const request of [nanoCloudRichFencedRequest(issued), nanoCloudFileRequest(issued, HANDLE)]) {
-      expect(Object.keys(request.fence).sort()).toEqual(['accountGeneration', 'location']);
+      expect(Object.keys(request.fence).sort()).toEqual(['accountGeneration', 'custodyStamp', 'location']);
     }
   });
 

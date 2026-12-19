@@ -10,6 +10,7 @@ import {
   type CatalogDestinationV1, type NanoCloudCatalogRequestV1, type NanoCloudScheduleV3, type NanoCloudSchedulesAnswerV3,
 } from '../../../../contracts/nano-cloud-schedules-v3';
 import type { RequestFenceV1 } from '../../../../contracts/work-location-v1';
+import { isCustodyStamp } from '../shared/location/workLocation';
 import { NanoCloudOperationError, nanoCloudError } from './nanoCloudErrors';
 import { acceptNanoCloudFence, cloudFields, cloudItems, nanoCloudFencedRequest } from './nanoCloudWire';
 import { hostInvoke, hostRemote, type HostInvoke } from './transport';
@@ -90,7 +91,9 @@ type ListCommand = 'agents' | 'skills' | 'tasks' | 'schedules';
 export function cloudCatalogClient(current: () => RequestFenceV1 | undefined, invoke: HostInvoke = hostInvoke) {
   async function request<T>(command: ListCommand | 'schedulesV2' | 'schedulesV3', decode: (value: unknown) => T | undefined, selection?: number) {
     const issued = current();
-    if (hostRemote || !issued || issued.accountGeneration === null) throw new NanoCloudOperationError('stale-fence');
+    if (hostRemote || !issued || issued.accountGeneration === null || !isCustodyStamp(issued.custodyStamp)) {
+      throw new NanoCloudOperationError('stale-fence');
+    }
     if (command === 'skills' && !cloudAgentId(selection)) throw new NanoCloudOperationError('invalid');
     const { fence } = nanoCloudFencedRequest(issued);
     let response: unknown;
@@ -136,7 +139,9 @@ export function cloudCatalogClient(current: () => RequestFenceV1 | undefined, in
     schedulesV3: (): Promise<Pick<NanoCloudSchedulesAnswerV3, 'items' | 'graphSchedules'>> => combined('schedulesV3', jobWithOutcome),
     async open(destination: CatalogDestinationV1): Promise<void> {
       const issued = current();
-      if (hostRemote || !issued || issued.accountGeneration === null) throw new NanoCloudOperationError('stale-fence');
+      if (hostRemote || !issued || issued.accountGeneration === null || !isCustodyStamp(issued.custodyStamp)) {
+        throw new NanoCloudOperationError('stale-fence');
+      }
       if (typeof destination !== 'string' || !Object.hasOwn(CATALOG_PAGE_GRANTS, destination)) throw new NanoCloudOperationError('invalid');
       const request: NanoCloudCatalogRequestV1 = { ...nanoCloudFencedRequest(issued), destination };
       let raw: unknown;

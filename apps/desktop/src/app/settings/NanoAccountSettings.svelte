@@ -10,6 +10,7 @@
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import { language, t } from '../../features/locale/language';
   import { NANO_ACCOUNT_ERROR_COPY } from '../../host-api/nanoAccountClient';
+  import { businessScopeOf } from '../../host-api/subscriptionCounters';
   import { Badge, Button, Skeleton, Spinner, Switch } from '../../lib/ui';
   import { nanoAccount as sharedAccount, type NanoAccount } from '../nano/nanoAccount.svelte';
   import { nanoPetPreference } from '../nano/nanoPetPreference.svelte';
@@ -37,6 +38,7 @@
   const status = $derived(account.status);
   const accountState = $derived(account.state);
   const currentWorkspace = $derived(status?.workspaces.find((workspace) => workspace.id === status?.selectedWorkspaceId));
+  const businessScope = $derived(!safeMode && !remoteMode ? businessScopeOf(status) : undefined);
   const entitlements = $derived(account.entitlements);
   const credits = $derived(account.credits);
   const locale = $derived($language === 'ru' ? 'ru-RU' : 'en-US');
@@ -241,9 +243,9 @@
     </ul>
   {/if}
 
-  {#if !safeMode && !remoteMode && accountState === 'signed-in' && currentWorkspace && status.device}
-    {@const scope = { workspaceId: currentWorkspace.id, deviceId: status.device.id }}
-    {#key JSON.stringify([status.server.origin, scope.deviceId, scope.workspaceId])}
+  {#if businessScope && currentWorkspace && currentWorkspace.id === businessScope.workspaceId}
+    {@const scope = businessScope}
+    {#key JSON.stringify([status.server.origin, scope.deviceId, scope.workspaceId, scope.custodyStamp])}
       <NanoWorkText {scope} origin={status.server.origin}
         maxRequestBytes={entitlements?.workspaceId === scope.workspaceId ? entitlements.limits.maxRequestBytes : undefined} />
       <NanoSubscriptionCounters {scope} workspaceName={currentWorkspace.name} />

@@ -24,7 +24,7 @@ export function cloudShortcutClient(
   current: () => RequestFenceV1 | undefined,
   invoke: HostInvoke = hostInvoke,
 ) {
-  const expected = hostFence(context.location, context.accountGeneration);
+  const expected = hostFence(context.location, context.accountGeneration, context.custodyStamp);
   function allows(destination: CloudShortcut): boolean {
     if (hostRemote || typeof destination !== 'string') return false;
     if (isCompanySection(destination)) {

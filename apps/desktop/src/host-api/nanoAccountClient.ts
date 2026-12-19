@@ -1,4 +1,5 @@
-import { hostInvoke, hostListen, type HostInvoke, type HostListen } from './transport';
+import { hostInvoke, hostListen, hostRemote, type HostInvoke, type HostListen } from './transport';
+import { isCustodyStamp } from '../shared/location/workLocation';
 import {
   NANO_ACCOUNT_EVENT_V1,
   NANO_ACCOUNT_PROTOCOL,
@@ -185,6 +186,17 @@ export function decodeNanoAccountStatus(value: unknown): NanoAccountStatusV1 | u
     !(value.lastError === null || oneOf(value.lastError, ERROR_CODES))
   ) {
     return undefined;
+  }
+  if (Object.hasOwn(value, 'businessCustodyStamp')) {
+    if (
+      hostRemote
+      || value.state !== 'signed-in'
+      || value.selectedWorkspaceId === null
+      || value.device === null
+      || !isCustodyStamp(value.businessCustodyStamp)
+    ) {
+      return undefined;
+    }
   }
   return value as unknown as NanoAccountStatusV1;
 }

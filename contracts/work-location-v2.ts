@@ -80,6 +80,8 @@ export interface CloudLocationContextV2 {
   readonly accountGeneration: number;
   /** Each pair once, including conversations v1. Both conversation versions may be present. */
   readonly families: readonly CloudFamilyV2[];
+  /** Opaque 128-bit base64url custody stamp matching v1 for this location custody. Local IPC only. */
+  readonly custodyStamp: string;
 }
 
 /** No credential, header, endpoint or selected JavaScript identity is returned. */

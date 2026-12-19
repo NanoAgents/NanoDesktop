@@ -197,7 +197,7 @@ function isCredits(value: unknown): value is number {
 }
 
 function decodeFence(value: unknown): HostFenceV1 | undefined {
-  const fields = exact(value, ['location', 'accountGeneration']);
+  const fields = exact(value, ['location', 'accountGeneration', 'custodyStamp']);
   if (fields === undefined || fields.accountGeneration === null) return undefined;
   try {
     return hostPart(fields as unknown as HostFenceV1);

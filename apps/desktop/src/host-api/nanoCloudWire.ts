@@ -186,9 +186,9 @@ const isCount = (value: unknown): value is number => isInteger(value) && value >
 const isSeq = (value: unknown): value is number => isInteger(value) && value >= 1;
 const isTurnId = (value: unknown): value is string => typeof value === 'string' && isNanoCloudTurnId(value);
 
-/** A cloud host fence: exactly its two fields, a canonical cloud key and a generation. */
+/** A cloud host fence: canonical cloud key, account generation and custody stamp. */
 function decodeFence(value: unknown): HostFenceV1 | undefined {
-  const fields = exact(value, ['location', 'accountGeneration']);
+  const fields = exact(value, ['location', 'accountGeneration', 'custodyStamp']);
   if (fields === undefined || fields.accountGeneration === null) return undefined;
   try {
     return hostPart(fields as unknown as HostFenceV1);
