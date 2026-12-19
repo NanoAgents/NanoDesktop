@@ -37,6 +37,9 @@
   import PluginsSettings from '../plugins/PluginsSettings.svelte';
   import PluginThemeRow from '../plugins/PluginThemeRow.svelte';
   import { useWorkspace } from './context';
+  import { interfaceMode, type InterfaceMode } from './interfaceMode.svelte';
+  import { macros } from '../macros/macros.svelte';
+  import { placementRequest } from '../worktrees/placements.svelte';
   import { stylePreference, type BuiltinStyle } from '../../styles/stylePreference.svelte';
 
   interface Props {
@@ -48,7 +51,7 @@
   let receiveWorkOpen = $state(false);
   $effect(() => { if (section === 'general') { void interactiveAnswers.load(); void sessionLinks.loadSettings(); } });
 
-  const sections: { id: SettingsSection; label: string; icon: typeof Info }[] = [
+  const allSections: { id: SettingsSection; label: string; icon: typeof Info }[] = [
     { id: 'general', label: 'General', icon: SlidersHorizontal },
     { id: 'nano', label: 'Nano account', icon: UserRound },
     { id: 'harnesses', label: 'Harnesses', icon: Bot },
@@ -63,6 +66,21 @@
     { id: 'shortcuts', label: 'Shortcuts', icon: Keyboard },
     { id: 'about', label: 'About', icon: Info },
   ];
+
+  /** Worktrees on disk, also those whose chats were deleted; a list that cannot be read keeps the section. */
+  let hasWorktrees = $state(false);
+  $effect(() => {
+    if (!interfaceMode.hides('worktrees')) return;
+    void placementRequest({ type: 'worktrees' }).then(
+      (result) => (hasWorktrees = result.type === 'worktrees' && result.worktrees.length > 0),
+      () => (hasWorktrees = true),
+    );
+  });
+  const worktreesHidden = $derived(interfaceMode.hides('worktrees') && !hasWorktrees);
+  const macrosHidden = $derived(interfaceMode.hides('macros') && macros.list.length === 0);
+  // What Simple hides stays while it is open or has something in it.
+  const sections = $derived(allSections.filter(({ id }) => id === section
+    || !(id === 'extensions' ? interfaceMode.hides('extensions') : id === 'worktrees' ? worktreesHidden : id === 'macros' && macrosHidden)));
 
   async function closeSettings(): Promise<void> {
     store.closeSettings();
@@ -80,7 +98,7 @@
     label: string;
   }
   // Board keys mirror boardKeyboard.ts; its Escape is the general one above.
-  const shortcutGroups: { title: string | undefined; items: Shortcut[] }[] = [
+  const shortcutGroups = $derived<{ title: string | undefined; items: Shortcut[] }[]>([
     {
       title: undefined,
       items: [
@@ -94,15 +112,15 @@
         { keys: ['Mod+B'], label: 'Hide or show the sidebar' },
         { keys: ['Mod+W'], label: 'Close tab' },
         { keys: ['Ctrl+Tab'], label: 'Next tab' },
-        { keys: ['F6'], label: 'Next pane' },
+        ...(interfaceMode.hides('split') ? [] : [{ keys: ['F6'], label: 'Next pane' }]),
         { keys: ['Mod+.'], label: 'Stop the running turn' },
         { keys: ['Enter'], label: 'Send message' },
         { keys: ['Shift+Enter'], label: 'New line in a message' },
-        { keys: ['F2'], label: 'Edit the macro at the caret' },
+        ...(macrosHidden ? [] : [{ keys: ['F2'], label: 'Edit the macro at the caret' }]),
         { keys: ['Escape'], label: 'Close menus and dialogs' },
       ],
     },
-    {
+    ...(interfaceMode.hides('board') ? [] : [{
       title: 'Board',
       items: [
         { keys: ['↑', '↓', '←', '→'], label: 'Move between cards' },
@@ -112,8 +130,8 @@
         { keys: ['N'], label: 'New card' },
         { keys: ['/'], label: 'Filter cards' },
       ],
-    },
-  ];
+    }]),
+  ]);
 </script>
 
 <section class="settings" aria-labelledby="settings-title">
@@ -146,6 +164,21 @@
             value={$language}
             options={[{ value: 'en', label: 'English' }, { value: 'ru', label: 'Русский' }]}
             onValueChange={(value: Language) => setLanguage(value)}
+          />
+        </div>
+        <div class="row">
+          <div>
+            <strong>{$t('Interface')}</strong>
+            {#if interfaceMode.sessionOnly}<small role="status">{$t('This choice could not be saved. It will last until you close the app.')}</small>{/if}
+          </div>
+          <Segmented
+            label={$t('Interface')}
+            value={interfaceMode.value}
+            options={[
+              { value: 'simple', label: $t('Simple') },
+              { value: 'full', label: $t('Full') },
+            ]}
+            onValueChange={(value: InterfaceMode) => interfaceMode.set(value)}
           />
         </div>
         <div class="row">

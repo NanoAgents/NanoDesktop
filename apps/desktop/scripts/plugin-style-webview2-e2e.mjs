@@ -107,6 +107,12 @@ export async function runPluginStyleWebview2Proof({ automation, safe, fixture, c
   assert(plugin?.enabled && plugin.problems.length === 0 && plugin.contributes.themes.length === 2, 'Installed style fixture was not verified by the native host.');
   assert(plugin.active === !safe && first.safeMode === safe, 'Native plugin activation did not match safe mode.');
   checks.push('webview2-real-host-verifies-installed-style-fixture');
+  // A fresh profile is asked for its interface once; safe mode never asks.
+  if (!safe && await automation.evaluate(`localStorage.getItem('piui.interface.mode') === 'ask'`)) {
+    await waitFor(() => automation.evaluate(`Boolean(document.querySelector('#interface-mode'))`), Boolean, 'first-run question', startupBoundMs);
+    await automation.evaluate(`document.querySelector('#interface-mode').requestSubmit()`);
+    await waitFor(() => automation.evaluate(`document.querySelector('#interface-mode') === null`), Boolean, 'answered first-run question');
+  }
   await click('Settings', 'nav[aria-label="Workspace navigation"]');
   await waitFor(() => automation.evaluate('Boolean(document.querySelector(\'nav[aria-label="Settings sections"]\'))'), Boolean, 'Settings owner', startupBoundMs);
 

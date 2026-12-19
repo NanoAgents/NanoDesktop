@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { render } from 'svelte/server';
 import { createRawSnippet, getAllContexts } from 'svelte';
 import { Tooltip } from 'bits-ui';
@@ -7,14 +7,15 @@ import type { Route, WorkspaceStore } from '../workspaceStore.svelte';
 import { lookupRussian } from '../../features/locale/ruCatalog';
 import NavRail from './NavRail.svelte';
 import { WORKSPACE_CONTEXT } from './context';
+import { interfaceMode } from './interfaceMode.svelte';
 
-function html(route: Route, approvals = 0, running = false): string {
+function html(route: Route, approvals = 0, running = false, sessions: { runId?: string; status?: string }[] = running ? [{ runId: 'run-1' }] : []): string {
   const store = {
     route,
     inboxApprovals: Array.from({ length: approvals }, () => ({})),
     runningSessions: running ? [{ runId: 'run-1' }] : [],
     selectedWorkspaceId: '',
-    catalog: { workspaces: [] },
+    catalog: { workspaces: [], sessions },
     goHome: () => {},
     navigate: () => {},
   } as unknown as WorkspaceStore;
@@ -72,6 +73,23 @@ describe('NavRail', () => {
     expect(body).toContain('rail__dot');
     expect(body).not.toContain('rail__count');
     expect(bare(html({ name: 'home' }))).not.toContain('rail__dot');
+  });
+
+  describe('in the Simple interface', () => {
+    afterEach(() => interfaceMode.set('full'));
+
+    it('keeps the chat entries, the open screen and Runs while something runs', () => {
+      interfaceMode.set('simple');
+      const names = (...args: Parameters<typeof html>) => buttons(html(...args)).map(label);
+      expect(names({ name: 'home' })).toEqual(['New chat', 'Search', 'Inbox']);
+      expect(names({ name: 'home' }, 2)).toContain('Inbox 2 waiting');
+      expect(names({ name: 'home' }, 0, true)).toEqual(['New chat', 'Search', 'Inbox', 'Runs']);
+      // A step that waits for a decision has no running agent.
+      expect(names({ name: 'home' }, 0, false, [{ runId: 'run-1', status: 'closed' }])).toEqual(['New chat', 'Search', 'Inbox', 'Runs']);
+      expect(names({ name: 'home' }, 0, false, [{ status: 'running' }])).toEqual(['New chat', 'Search', 'Inbox']);
+      expect(names({ name: 'pipelines', section: 'teams' })).toEqual(['New chat', 'Search', 'Inbox', 'Pipelines']);
+      expect(names({ name: 'pipelines', section: 'schedules' })).toEqual(['New chat', 'Search', 'Inbox', 'Automations']);
+    });
   });
 
   it('offers no work location while signed out', () => {

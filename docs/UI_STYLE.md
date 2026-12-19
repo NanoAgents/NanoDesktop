@@ -46,6 +46,10 @@ gauges, current selection and popovers, never a whole screen of glow.
   pointer-transparent cover rather than repainting its thumb on hover. On
   Linux, use 16 steps per 1.6-second status ring pulse to reduce WebKitGTK
   repaints. Reduced motion leaves the solid status dot without the ring.
+- The Simple interface (ADR-098) keeps New chat, Search and Inbox on the rail.
+  A new entry point for an advanced feature joins `SIMPLE_HIDDEN` and is hidden
+  through `interfaceMode.hides`; approvals, trust, errors, Stop and anything in
+  use are never hidden.
 - Show one contextual inspector. Chat details belong to chats; agent settings
   belong to the selected graph node. Do not stack unrelated inspectors.
 - Projects have folder icons, consistent rows, hover and selection. Chats use

@@ -17,6 +17,7 @@
   import { boards } from './boardStore.svelte';
   import { STATUS_LABEL } from './boardModel';
   import { activeCardOf, linkableCards } from './chatBoard';
+  import { interfaceMode } from '../shell/interfaceMode.svelte';
 
   /**
    * The chat's active card in the chat header (docs/BOARD.md "Chat ↔ card"):
@@ -116,7 +117,7 @@
   }
 </script>
 
-{#if enabled}
+{#if enabled && (active || !interfaceMode.hides('board'))}
   <div class="board-chip">
     {#if active}
       <Menu

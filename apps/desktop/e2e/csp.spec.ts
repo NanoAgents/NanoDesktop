@@ -200,3 +200,14 @@ test('main screens run under the app CSP without violations', async ({ lab, page
   await page.waitForTimeout(300);
   await clean('end');
 });
+
+test('the first-run interface question works under the app CSP', async ({ lab, page }) => {
+  await lab.open('empty', '&firstRun=1');
+  const question = page.getByRole('dialog', { name: 'Choose an interface' });
+  await question.getByText('Just a chat with an agent.').click();
+  await question.getByRole('button', { name: 'Continue' }).click();
+  await expect(question).toHaveCount(0);
+  await lab.nav('Inbox').click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
+  expect(await violations(page)).toEqual([]);
+});

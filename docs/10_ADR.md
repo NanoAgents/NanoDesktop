@@ -2196,3 +2196,8 @@ can only narrow, and a durable journal with guarded custody and recovery. Nothin
 uses it yet: no listener, no UI and no network call are added, and signed-out and safe-mode behavior is
 unchanged. Ported from the unified-shell branch, where it was ADR-064.
 See [the decision](adr/080-connected-execution-hosts.md).
+
+## ADR-098 — Simple and Full interface
+
+Simple hides advanced entry points and nothing else; Full is the default. A new installation is asked
+once. See [the decision](adr/098-interface-modes.md).

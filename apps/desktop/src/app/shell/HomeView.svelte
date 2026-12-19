@@ -4,7 +4,6 @@
   import NewChatComposer from './NewChatComposer.svelte';
   import { newChatPlacement } from '../worktrees/newChatPlacement.svelte';
   import { useWorkspace } from './context';
-  import RemoteAccessDetails from '../nano/RemoteAccessDetails.svelte';
   import { remoteMode, remoteChatOnly } from '../nano/remoteMode';
   import { pairedDeviceName, workspaceWorkStatus } from '../nano/sessionWorkStatus';
   import WorkStatus from '../../shared/work/WorkStatus.svelte';
@@ -46,7 +45,9 @@
       {/if}
       {#if remoteMode && !remotePhone?.current}
         <button type="button" class="link" onclick={() => (accessOpen = true)}>{$t('Remote access details')}</button>
-        <RemoteAccessDetails bind:open={accessOpen} />
+        {#if accessOpen}
+          {#await import('../nano/RemoteAccessDetails.svelte') then details}<details.default bind:open={accessOpen} />{/await}
+        {/if}
       {/if}
       {#if noHarness}
         <p class="hero__hint">

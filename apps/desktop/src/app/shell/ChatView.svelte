@@ -50,6 +50,7 @@
   import { branchCutAfter, buildMessageControls, editDraft } from '../branch/messageActions';
   import { CopyFeedback } from '../branch/copyFeedback.svelte';
   import { useWorkspace } from './context';
+  import { interfaceMode } from './interfaceMode.svelte';
   import ChatRunCard from '../chatPipelines/ChatRunCard.svelte';
   import { chatPipelines } from '../chatPipelines/chatPipelines.svelte';
   import ActiveCardChip from '../board/ActiveCardChip.svelte';
@@ -480,17 +481,17 @@
                         },
                       ])
                 : []),
-              { label: $t('Mark…'), icon: SmilePlus, onSelect: () => (marking = true) },
-              ...((computerUse?.available || computerUse?.enabled) && !isSidekick
+              ...(interfaceMode.hides('marks') ? [] : [{ label: $t('Mark…'), icon: SmilePlus, onSelect: () => (marking = true) }]),
+              ...(((computerUse?.available && !interfaceMode.hides('computerUse')) || computerUse?.enabled) && !isSidekick
                 ? [{ label: computerUse.enabled ? $t('Turn off Computer Use') : $t('Allow Computer Use in this chat'), icon: Monitor, disabled: computerUseBusy, onSelect: () => void toggleComputerUse() }]
                 : []),
               { label: $t('Refresh from history'), icon: RefreshCw, onSelect: () => void store.reconcileSession(session.id) },
-              ...(snapshot && !workRecovery && !session.runId && !remoteMode
+              ...(snapshot && !workRecovery && !session.runId && !remoteMode && !interfaceMode.hides('transfer')
                 ? [{ label: $t('Continue in another harness…'), icon: ArrowRightLeft, disabled: store.safeMode, onSelect: () => void startHandoff(store, snapshot, $t) }]
                 : []),
               ...(!session.runId && !isSidekick && !remoteMode
                 ? [
-                    { label: $t('Link chat…'), icon: Link2, disabled: store.safeMode, onSelect: () => (linkDialog = 'link') },
+                    ...(interfaceMode.hides('links') ? [] : [{ label: $t('Link chat…'), icon: Link2, disabled: store.safeMode, onSelect: () => (linkDialog = 'link') }]),
                     ...(hasLinks ? [{ label: $t('Send to chat…'), icon: Send, disabled: store.safeMode, onSelect: () => (linkDialog = 'send') }] : []),
                   ]
                 : []),

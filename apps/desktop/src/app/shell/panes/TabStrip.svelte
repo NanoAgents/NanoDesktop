@@ -14,6 +14,7 @@
   import { IconButton, Spinner, matchesShortcut, type MenuEntry } from '../../../lib/ui';
   import ContextMenu from '../../../lib/ui/ContextMenu.svelte';
   import { useWorkspace } from '../context';
+  import { interfaceMode } from '../interfaceMode.svelte';
   import HarnessMark from '../HarnessMark.svelte';
   import { CHAT_DRAG_TYPE } from './dragType';
   import { panes, type PaneEdge } from './paneLayout';
@@ -84,7 +85,7 @@
     const narrow = window.matchMedia('(max-width: 760px)').matches;
     const pinned = workbench.isPinned(id);
     const unavailable = workbench.activeSessionId === id || (workbench.full && !onScreen.has(id)) || narrow;
-    return [
+    const panes: MenuEntry[] = interfaceMode.hides('split') && onScreen.size < 2 ? [] : [
       { label: $t('Open to the right'), icon: Columns2, disabled: unavailable, onSelect: () => openBeside(id, 'right') },
       { label: $t('Open below'), icon: Rows2, disabled: unavailable, onSelect: () => openBeside(id, 'bottom') },
       ...(!narrow && onScreen.has(id) && workbench.activeSessionId !== id ? [{
@@ -93,6 +94,9 @@
         },
       }] : []),
       { type: 'separator' },
+    ];
+    return [
+      ...panes,
       {
         label: pinned ? $t('Unpin tab') : $t('Pin tab'),
         icon: pinned ? PinOff : Pin,

@@ -23,6 +23,7 @@
   import type { WorkspaceSession, WorkspaceSummary } from '../../../../../contracts/workspace-v15';
   import type { ProjectDialogRequest } from '../projects/projectActions';
   import { useWorkspace } from './context';
+  import { interfaceMode } from './interfaceMode.svelte';
   import { fusionMembership } from '../fusion/fusionMembership.svelte';
   import { CHATS_PER_PAGE, chatPage, chatTree, projectChats } from './chatTree';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
@@ -520,7 +521,7 @@
         {:else}
           <button type="button" class="tiny-action" aria-label={$t('Options for {0}', [name])} disabled><Ellipsis size={14} /></button>
         {/if}
-        {#if !workspace.personal && boards?.enabled(workspace.id)}
+        {#if !workspace.personal && boards?.enabled(workspace.id) && (!interfaceMode.hides('board') || (route.name === 'board' && route.workspaceId === workspace.id))}
           <button
             type="button"
             class="tiny-action"

@@ -14,6 +14,8 @@
     children?: Snippet;
     footer?: Snippet;
     onOpenChange?: (open: boolean) => void;
+    /** Takes the first focus; prevent the event to place it yourself. */
+    onOpenAutoFocus?: (event: Event) => void;
   }
   let {
     open = $bindable(false),
@@ -25,6 +27,7 @@
     children,
     footer,
     onOpenChange,
+    onOpenAutoFocus,
   }: Props = $props();
 
   /**
@@ -54,6 +57,7 @@
     <Dialog.Content
       class="piui-dialog piui-dialog--{size}"
       interactOutsideBehavior={dismissible ? 'close' : 'ignore'}
+      {onOpenAutoFocus}
       escapeKeydownBehavior={dismissible ? 'close' : 'ignore'}
     >
       <header class="piui-dialog__head">

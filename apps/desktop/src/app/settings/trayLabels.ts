@@ -1,4 +1,4 @@
-import { backgroundHost, type BackgroundClient, type TrayLabelsV1 } from '../../host-api/backgroundClient';
+import type { BackgroundClient, TrayLabelsV1 } from '../../host-api/backgroundClient';
 
 /** `$t` from the locale catalog. */
 export type Translate = (value: string, parameters?: readonly unknown[]) => string;
@@ -18,10 +18,12 @@ export function trayLabels(t: Translate): TrayLabelsV1 {
 /**
  * Sends the tray menu copy to the host. The tray is native, so its labels
  * cannot come from the WebView's catalog otherwise; failures are harmless
- * (the host keeps English labels).
+ * (the host keeps English labels). The host client is not part of first paint.
  */
-export function syncTrayLabels(t: Translate, client: BackgroundClient = backgroundHost): void {
-  void client.trayLabels(trayLabels(t)).catch(() => {
+export function syncTrayLabels(t: Translate, client: BackgroundClient | undefined = undefined): void {
+  const labels = trayLabels(t);
+  const sent = client ? client.trayLabels(labels) : import('../../host-api/backgroundClient').then(({ backgroundHost }) => backgroundHost.trayLabels(labels));
+  void sent.catch(() => {
     // An older host or an unavailable tray keeps its English menu.
   });
 }

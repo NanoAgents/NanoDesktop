@@ -13,6 +13,7 @@ import { feedRu } from './feed';
 import { fusionRu } from './fusion';
 import { harnessesRu } from './harnesses';
 import { interactiveRu } from './interactive';
+import { interfaceModeRu } from './interfaceMode';
 import { linksRu } from './links';
 import { macrosRu } from './macros';
 import { marksRu } from './marks';
@@ -51,6 +52,7 @@ export const featureRu: Readonly<Record<string, string>> = {
   ...fusionRu,
   ...harnessesRu,
   ...interactiveRu,
+  ...interfaceModeRu,
   ...linksRu,
   ...macrosRu,
   ...marksRu,

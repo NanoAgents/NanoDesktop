@@ -47,6 +47,7 @@
   import type { TemplateChoice, TemplateDraft } from '../chatPipelines/templateRun';
   import type { AgentProfile, RunInputValue } from '../../host-api/orchestrationClient';
   import { useWorkspace } from './context';
+  import { interfaceMode } from './interfaceMode.svelte';
   import { modelSelectionKey, resolveModelSelection } from '../../host-api/modelSelection';
   import { CHOICE_KEY, LAST_CHOICE_KEY, choiceFor, executorOf, readChoices, reconcileSelection, rememberedPipelineUsable, restoredSelection, startingExecutor, withChoice, withExecutorIn, type NewChatChoices, type NewChatSelection, type PipelineCandidate, type RememberedExecutor } from './newChatChoice';
   import { teammates } from '../team/teammatesStore.svelte';
@@ -96,6 +97,11 @@
   let draftError = $state('');
   // Fusion (ADR-043): while on, the pair picker replaces the single-agent choices.
   let fusionMode = $state(false);
+  /** Simple offers no Fusion, but a bar that was in use stays: leaving the pair must not drop the focus with it. */
+  let fusionUsed = $state(false);
+  $effect(() => {
+    if (fusionMode) fusionUsed = true;
+  });
   let fusionPair = $state.raw<FusionPairV1 | undefined>();
   let fusionReady = $state(false);
   // A saved personal Web dialog this chat continues (see webDialogStart.ts). It belongs to its own project and a direct Nano chat.
@@ -722,7 +728,8 @@
       thinkingLevel = '';
       fast = false;
     }
-    remember(executorMemory(workspaceId, ''));
+    // Where pipelines cannot run, picking an agent says nothing about the remembered one.
+    remember(pipelinesAllowed ? executorMemory(workspaceId, '') : undefined);
   }
 
   // Open a fresh direct chat on explicit recovery. The failed transcript stays
@@ -938,7 +945,7 @@
     return offered;
   });
   // No row, not even "More…", until at least one pipeline can really be chosen: a lone link to an empty tab is noise.
-  const showPipelineRow = $derived(pipelinesAllowed && !usesPipeline && !fusionMode && !webDialog && Boolean(workspaceId) && rowPipelines.length > 0);
+  const showPipelineRow = $derived(pipelinesAllowed && !interfaceMode.hides('pipelines') && !usesPipeline && !fusionMode && !webDialog && Boolean(workspaceId) && rowPipelines.length > 0);
 
   function managePipelines(): void {
     if (!workspaceId) return;
@@ -1423,7 +1430,7 @@
 {/snippet}
 
 <div data-nano-composer="root" class="new-composer" class:phone-composer={remotePhone?.current}>
-{#if !remoteMode}
+{#if !remoteMode && (!interfaceMode.hides('fusion') || fusionMode || fusionUsed)}
   {#await loadFusionModeBar() then { default: FusionModeBar }}
     <FusionModeBar
       {workspaceId}
@@ -1573,7 +1580,7 @@
           value={executor}
           harnesses={executorHarnesses}
           templates={pipelinesAllowed}
-          disabled={available.length === 0 && !usesPipeline}
+          disabled={(available.length === 0 && !usesPipeline) || (executorPending && interfaceMode.hides('pipelines'))}
           onChange={chooseExecutor}
           onManage={pipelinesAllowed ? managePipelines : undefined}
         />
@@ -1615,7 +1622,7 @@
     <div class="composer__drop" aria-hidden="true">{$t('Drop images or files to attach')}</div>
   {/if}
 </div>
-{#if webDialogEntry}
+{#if webDialogEntry && (!interfaceMode.hides('transfer') || webDialog)}
   {#await loadWebDialogRow() then { default: WebDialogRow }}
   <WebDialogRow
     {canReceiveWeb}

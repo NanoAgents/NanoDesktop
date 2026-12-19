@@ -163,6 +163,11 @@ export async function runShellWebview2Proof({
     await waitFor(`document.querySelector('nav[aria-label="Workspace navigation"], nav[aria-label="Навигация рабочей области"]') && document.querySelector('main#main')`, 'default-view shell', startupBoundMs);
     const href = automation.currentPage?.href ?? '';
     assertion(!href.includes('view='), `The shell proof must run the default view, not ${href}.`);
+    // A fresh profile is asked for its interface once; safe mode never asks.
+    if (mode === 'safe' || !(await evaluate(`localStorage.getItem('piui.interface.mode') === 'ask'`))) return;
+    await waitFor(`document.activeElement?.matches('#interface-mode input[value="full"]')`, 'first-run question with Full in focus', startupBoundMs);
+    await evaluate(`document.querySelector('#interface-mode').requestSubmit()`);
+    await waitFor(`document.querySelector('#interface-mode') === null && localStorage.getItem('piui.interface.mode') === 'full'`, 'saved Full interface');
   }
 
   async function reload() {

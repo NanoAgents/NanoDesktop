@@ -8,6 +8,13 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 No changes yet.
 
+## [0.3.35] - 2026-12-19
+
+### Simple and Full interface
+
+- The first start asks which interface you want. Simple keeps chats, projects and approvals; Full adds pipelines, automations, boards and the rest.
+- Switch at any time in Settings → General → Interface or from the command palette. An updated copy stays on Full.
+
 ## [0.3.34] - 2026-12-18
 
 ### Company cases
@@ -625,7 +632,8 @@ PiUI is now a desktop workbench for native agent harnesses and multi-agent pipel
 - Added cache-first session discovery, bounded transcript rendering, explicit project trust, personal chats, and typed local Pi RPC streaming.
 - Added safe rebuildable indexing, versioned host contracts, extension manifest validation, fake runtime scenarios, and platform/security foundations.
 
-[Unreleased]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.34...HEAD
+[Unreleased]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.35...HEAD
+[0.3.35]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.34...v0.3.35
 [0.3.34]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.33...v0.3.34
 [0.3.33]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.32...v0.3.33
 [0.3.32]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.31...v0.3.32

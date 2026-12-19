@@ -14,6 +14,7 @@
   import { lazyViews, type LazyView } from './lazyViews.svelte';
   import { EmptyState, Skeleton } from '../../lib/ui';
   import { provideWorkspace } from './context';
+  import { interfaceMode } from './interfaceMode.svelte';
   import { marks } from '../marks/marks.svelte';
   import { runLauncher } from '../triggers/runLauncher.svelte';
   import { syncTrayLabels } from '../settings/trayLabels';
@@ -649,6 +650,11 @@
       cancelDelete={() => (deleteTarget = undefined)} {confirmDelete}
       cancelNavigation={() => store.cancelPendingNavigation()}
       confirmNavigation={() => store.confirmPendingNavigation()} />
+  {/if}
+
+  <!-- The first-run question waits for a healthy, ordinary start; a chunk that fails to load leaves it for the next one. -->
+  {#if interfaceMode.asks && store.catalogKnown && !store.safeMode && !store.catalogError && !needsConfirmation}
+    {#await import('./InterfaceModeDialog.svelte') then dialog}<dialog.default />{:catch}<!-- Asked again at the next start. -->{/await}
   {/if}
 
   <Toaster dismissLabel={$t('Dismiss')} />

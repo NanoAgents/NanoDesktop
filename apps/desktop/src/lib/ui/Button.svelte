@@ -135,6 +135,8 @@
   }
   .btn__label {
     overflow: hidden;
+    /* The clipped box must hold descenders. */
+    line-height: 1.35;
     text-overflow: ellipsis;
   }
   .btn__icon {
