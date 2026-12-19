@@ -25,6 +25,7 @@ pub(super) const IMPLEMENTED_FAMILIES: &[(&str, u64)] = &[
     ("business", 1),
     ("business", 2),
     ("businessbookmark", 1),
+    ("businesswork", 1),
     ("personas", 1),
     ("assistantcreate", 1),
     ("departmentassistants", 1),
@@ -314,13 +315,13 @@ pub(super) fn context(
             families.retain(|pair| pair.id != family || pair.version != 2);
         }
     }
-    // A personal report mark names a row of the business/2 report. Without
-    // that view there is no row to mark, so the declaration alone is ignored.
+    // A personal report mark and regular work cases both build on business/2
+    // (desk, receipts and case views). Without business/2 they are ignored.
     if !families
         .iter()
         .any(|pair| pair.id == "business" && pair.version == 2)
     {
-        families.retain(|pair| pair.id != "businessbookmark");
+        families.retain(|pair| pair.id != "businessbookmark" && pair.id != "businesswork");
     }
     families.sort();
     let current = NanoCloudLocationContextV2 {

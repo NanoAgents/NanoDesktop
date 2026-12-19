@@ -23,8 +23,9 @@
  * they are never inferred from these cloud declarations.
  *
  * `businessbookmark` 1 is the personal "continue from this line" mark of a
- * business/2 report (`nano-cloud-cases-v2.ts`). The host offers it only
- * together with business 2.
+ * business/2 report (`nano-cloud-cases-v2.ts`). `businesswork` 1 is regular
+ * organization work cases without CSV (`nano-cloud-work-cases-v1.ts`). The
+ * host offers either only together with business 2.
  */
 import type {
   CloudWorkLocationV1,
@@ -44,6 +45,7 @@ export const CLOUD_FAMILY_VERSIONS_V2 = {
   conversations: [1, 2],
   business: [1, 2],
   businessbookmark: [1],
+  businesswork: [1],
   graphs: [1],
   graphpage: [1],
   personas: [1],

@@ -5,11 +5,15 @@ import {
   NANO_CLOUD_CASES_COMMANDS_V2 as commands,
   type CaseAction, type CaseBookmark, type CasePost, type CaseReceipt, type CaseRequests, type CaseView,
 } from '../../../../../contracts/nano-cloud-cases-v2';
+import {
+  NANO_CLOUD_WORK_CASES_COMMANDS_V1 as workCommands,
+  type WorkCaseFeed, type WorkCaseRequests, type WorkEntry, type WorkMaterial, type WorkReferenceInput,
+} from '../../../../../contracts/nano-cloud-work-cases-v1';
 import type { LabHandlers } from './labHandlers';
 
-export type CaseScenario = 'actions' | 'uncertain' | 'unresolved' | 'changed';
+export type CaseScenario = 'actions' | 'uncertain' | 'unresolved' | 'changed' | 'work';
 export function caseScenario(value: string | null | undefined): value is CaseScenario {
-  return value === 'actions' || value === 'uncertain' || value === 'unresolved' || value === 'changed';
+  return value === 'actions' || value === 'uncertain' || value === 'unresolved' || value === 'changed' || value === 'work';
 }
 
 function refuse(code: string): never { throw { code }; }
@@ -76,10 +80,139 @@ export function caseLab(
   admit: (request: { fence: HostFenceV1 }) => { fence: HostFenceV1 },
   /** The context declares `businessbookmark` 1; `false` stands for a server before migration 367. */
   bookmarks = true,
+  /** The context declares `businesswork` 1; `false` stands for a server before migration 371. */
+  workCases = false,
 ): LabHandlers {
+  const workId = '44b8f192-7a03-4c11-9b56-0c87d4e21a09';
+  const workMatId = '55c9a203-8b14-4d22-ac67-1d98e5f32b1a';
+  const workDocId = '66da0314-9c25-4e33-bd78-2ea9f6043c2b';
+  const seedWorkCard = (): NanoCloudCaseCardV1 => ({
+    id: workId,
+    title: 'Synthetic supply terms',
+    version: 3,
+    revision: 2,
+    state: 'open',
+    updatedAtUtc: at,
+    canDecide: false,
+    independent: false,
+    responsibility: 'owner',
+    kind: 'work',
+  });
+  const seedWorkView = (): CaseView => ({
+    card: seedWorkCard(),
+    deskVersion: 7,
+    untilUtc: null,
+    credits: null,
+    actions: ['comment'],
+    rows: null,
+    files: [],
+    question: null,
+    decisionId: null,
+    receiptId: null,
+    history: [
+      { version: 1, revision: 1, action: 'created', atUtc: at, note: null },
+      { version: 2, revision: 1, action: 'entry-added', atUtc: at, note: null },
+      { version: 3, revision: 2, action: 'entry-added', atUtc: at, note: null },
+    ],
+    summary: null,
+  });
+  const seedWorkFeed = (): WorkCaseFeed => {
+    const mat: WorkMaterial = {
+      id: workMatId,
+      revision: 2,
+      isOwnAuthor: true,
+      name: 'Supply-terms.pdf',
+      contentType: 'application/pdf',
+      sizeBytes: 1280,
+      sha256: 'c'.repeat(64),
+      atUtc: at,
+    };
+    return {
+      caseId: workId,
+      deskVersion: 7,
+      version: 3,
+      revision: 2,
+      kind: 'work',
+      scope: 'department',
+      state: 'open',
+      isCreator: true,
+      isSubstitute: false,
+      untilUtc: null,
+      entries: [
+        {
+          id: '77eb1425-ad36-4f44-8e89-3fba07154d3c',
+          sequence: 1,
+          caseVersion: 1,
+          revision: 1,
+          isOwnAuthor: true,
+          entryKind: 'message',
+          originKind: 'manual',
+          accessScope: 'department',
+          status: 'available',
+          atUtc: at,
+          body: 'Synthetic: recorded initial delivery terms for review.',
+          reference: null,
+          material: null,
+        },
+        {
+          id: '88fc2536-be47-4055-9f9a-40cb18265e4d',
+          sequence: 2,
+          caseVersion: 2,
+          revision: 1,
+          isOwnAuthor: false,
+          entryKind: 'reference',
+          originKind: 'department_document',
+          accessScope: 'department',
+          status: 'available',
+          atUtc: at,
+          body: 'Synthetic: attached department policy clause.',
+          reference: {
+            originKind: 'department_document',
+            id: workDocId,
+            revision: 1,
+            position: 2,
+            status: 'available',
+            title: 'Synthetic department guide',
+            text: 'Synthetic clause text checked live against department access.',
+            format: 'pdf',
+            from: '2026-01-01',
+            through: null,
+            sourceHash: 'd'.repeat(64),
+            row: null,
+            fact: null,
+            report: null,
+          },
+          material: null,
+        },
+        {
+          id: '990d3647-cf58-4166-a0ab-51dc29376f5e',
+          sequence: 3,
+          caseVersion: 3,
+          revision: 2,
+          isOwnAuthor: true,
+          entryKind: 'material',
+          originKind: 'case_material',
+          accessScope: 'department',
+          status: 'available',
+          atUtc: at,
+          body: null,
+          reference: null,
+          material: mat,
+        },
+      ],
+      materials: [mat],
+      actions: ['append', 'comment'],
+    };
+  };
   const records = new Map<string, CaseView>([[card.id, sample(card)]]);
+  const workFeeds = new Map<string, WorkCaseFeed>();
+  if (workCases) {
+    records.set(workId, seedWorkView());
+    workFeeds.set(workId, seedWorkFeed());
+  }
   const receipts = new Map<string, CaseReceipt>();
   const handles = new Map<string, string>();
+  const workHandles = new Map<string, { name: string; size: number }>();
   let location: string | undefined;
   let custody: string | undefined;
   let offline = false;
@@ -130,16 +263,23 @@ export function caseLab(
       const { fence } = admit(request);
       if (custody !== fence.custodyStamp) {
         handles.clear();
+        workHandles.clear();
         custody = fence.custodyStamp;
       }
       if (location !== fence.location) {
         records.clear();
+        workFeeds.clear();
         receipts.clear();
         handles.clear();
+        workHandles.clear();
         saved = repeat = undefined;
         stamps.clear();
         location = fence.location;
         records.set(card.id, sample(card));
+        if (workCases) {
+          records.set(workId, seedWorkView());
+          workFeeds.set(workId, seedWorkFeed());
+        }
         if (mode === 'uncertain') restoreFixture(location);
       }
       return { protocol: 2, fence, data: read(request, fence.location) };
@@ -162,10 +302,149 @@ export function caseLab(
       records.set(current.card.id, { ...restored, receiptId: receipt.receiptId });
     }
   }
+  const workCommand = <K extends keyof WorkCaseRequests>(key: K, read: (r: WorkCaseRequests[K]) => unknown): LabHandlers =>
+    ({ [workCommands[key]]: async (args) => {
+      await gate(workCommands[key]);
+      const request = args.request as WorkCaseRequests[K] & { fence: HostFenceV1 };
+      const { fence } = admit(request);
+      if (!workCases) refuse('feature-unavailable');
+      if (custody !== fence.custodyStamp) {
+        handles.clear();
+        workHandles.clear();
+        custody = fence.custodyStamp;
+      }
+      return { protocol: 1, fence, data: read(request) };
+    } });
+  const makeWorkEntry = (
+    sequence: number,
+    caseVersion: number,
+    revision: number,
+    scope: WorkCaseFeed['scope'],
+    body: string | null,
+    refInput: WorkReferenceInput | undefined,
+    mat: WorkMaterial | null,
+  ): WorkEntry => {
+    if (refInput) {
+      return {
+        id: crypto.randomUUID(), sequence, caseVersion, revision, isOwnAuthor: true,
+        entryKind: 'reference', originKind: refInput.kind, accessScope: 'department', status: 'available', atUtc: at,
+        body, material: null,
+        reference: {
+          originKind: refInput.kind, id: refInput.id,
+          revision: 'revision' in refInput ? refInput.revision : 1,
+          position: 'position' in refInput ? (refInput.position ?? null) : null,
+          status: 'available', title: 'Synthetic department reference',
+          text: 'Synthetic live-checked content.', format: 'pdf', from: '2026-01-01', through: null,
+          sourceHash: 'd'.repeat(64), row: null, fact: null, report: null,
+        },
+      };
+    }
+    if (mat) {
+      return {
+        id: crypto.randomUUID(), sequence, caseVersion, revision, isOwnAuthor: true,
+        entryKind: 'material', originKind: 'case_material', accessScope: scope, status: 'available', atUtc: at,
+        body, reference: null, material: mat,
+      };
+    }
+    return {
+      id: crypto.randomUUID(), sequence, caseVersion, revision, isOwnAuthor: true,
+      entryKind: 'message', originKind: 'manual', accessScope: scope, status: 'available', atUtc: at,
+      body, reference: null, material: null,
+    };
+  };
   return {
+    ...workCommand('feed', ({ id }) => workFeeds.get(id) ?? refuse('not-found')),
+    ...workCommand('pick', () => {
+      const handle = crypto.randomUUID().replaceAll('-', '').slice(0, 22);
+      const picked = { name: 'Synthetic-attachment.pdf', size: 1024 };
+      workHandles.set(handle, picked);
+      return { handle, ...picked };
+    }),
+    ...workCommand('release', ({ handle }) => { workHandles.delete(handle); return null; }),
+    ...workCommand('save', ({ id, materialId, version, sha256 }) => {
+      const current = workFeeds.get(id) ?? refuse('not-found');
+      if (current.version !== version || !current.materials.some((m) => m.id === materialId && m.sha256 === sha256)) {
+        refuse('case-changed');
+      }
+      return true;
+    }),
+    ...workCommand('create', (request) => {
+      const existing = receipts.get(request.requestId);
+      if (existing) return existing;
+      if (request.deskVersion !== 7) refuse('case-changed');
+      let mat: WorkMaterial | null = null;
+      if (request.materialHandle) {
+        const picked = workHandles.get(request.materialHandle);
+        if (!picked) refuse('file-changed');
+        mat = {
+          id: crypto.randomUUID(), revision: 1, isOwnAuthor: true, name: picked.name,
+          contentType: 'application/pdf', sizeBytes: picked.size, sha256: 'e'.repeat(64), atUtc: at,
+        };
+      }
+      const newId = crypto.randomUUID();
+      const newCard: NanoCloudCaseCardV1 = {
+        id: newId, title: request.title, version: 1, revision: 1, state: 'open',
+        updatedAtUtc: at, canDecide: false, independent: false, responsibility: 'owner', kind: 'work',
+      };
+      records.set(newId, {
+        card: newCard, deskVersion: 7, untilUtc: null, credits: null, actions: ['comment'],
+        rows: null, files: [], question: null, decisionId: null, receiptId: null,
+        history: [{ version: 1, revision: 1, action: 'created', atUtc: at, note: null }], summary: null,
+      });
+      workFeeds.set(newId, {
+        caseId: newId, deskVersion: 7, version: 1, revision: 1, kind: 'work', scope: request.scope,
+        state: 'open', isCreator: true, isSubstitute: false, untilUtc: null,
+        entries: [makeWorkEntry(1, 1, 1, request.scope, request.message ?? null, request.reference, mat)],
+        materials: mat ? [mat] : [], actions: ['append', 'comment'],
+      });
+      const answer: CaseReceipt = { caseId: newId, version: 1, state: 'open', requestId: request.requestId, receiptId: null };
+      receipts.set(request.requestId, answer);
+      return answer;
+    }),
+    ...workCommand('append', (request) => {
+      const existing = receipts.get(request.requestId);
+      if (existing) return existing;
+      const current = workFeeds.get(request.id) ?? refuse('not-found');
+      const view = get(request.id);
+      if (request.deskVersion !== 7 || current.version !== request.version) refuse('case-changed');
+      let mat: WorkMaterial | null = null;
+      if (request.materialHandle) {
+        const picked = workHandles.get(request.materialHandle);
+        if (!picked) refuse('file-changed');
+        mat = {
+          id: crypto.randomUUID(), revision: current.revision + 1, isOwnAuthor: true, name: picked.name,
+          contentType: 'application/pdf', sizeBytes: picked.size, sha256: 'f'.repeat(64), atUtc: at,
+        };
+      }
+      const nextVersion = current.version + 1;
+      const nextRevision = mat ? current.revision + 1 : current.revision;
+      const nextEntry = makeWorkEntry(
+        current.entries.length + 1, nextVersion, nextRevision, current.scope,
+        request.message ?? null, request.reference, mat,
+      );
+      workFeeds.set(request.id, {
+        ...current, version: nextVersion, revision: nextRevision,
+        entries: [...current.entries, nextEntry],
+        materials: mat ? [...current.materials, mat] : current.materials,
+      });
+      records.set(request.id, {
+        ...view,
+        card: { ...view.card, version: nextVersion, revision: nextRevision, updatedAtUtc: at },
+        history: [...view.history, { version: nextVersion, revision: nextRevision, action: 'entry-added', atUtc: at, note: null }],
+      });
+      const answer: CaseReceipt = { caseId: request.id, version: nextVersion, state: 'open', requestId: request.requestId, receiptId: null };
+      receipts.set(request.requestId, answer);
+      return answer;
+    }),
     ...command('desk', () => {
       if (offline) { offline = false; refuse('offline'); }
-      return { deskVersion: 7, canCreate: true, canUseDepartment: true, cases: [...records.values()].map((item) => item.card) };
+      return {
+        deskVersion: 7,
+        canCreate: mode !== 'work',
+        ...(workCases ? { canCreateWork: true } : {}),
+        canUseDepartment: true,
+        cases: [...records.values()].map((item) => item.card),
+      };
     }),
     ...command('view', ({ id }) => get(id)),
     ...command('changes', ({ id, after }) => {

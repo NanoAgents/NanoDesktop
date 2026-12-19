@@ -552,3 +552,18 @@ ADR-059 and `fixtures/unified-shell/graph/kernel-v2/` for the boundary and proof
 and change notifications. The main window can open the browser. Only the
 packaged toolbar can issue tab commands. External pages and remote viewers
 have no browser commands.
+
+## Company work cases without CSV (`businesswork@1`)
+
+`nano-cloud-work-cases-v1.ts` defines the six additive main-window commands of
+the `businesswork` version 1 cloud family (`nano_cloud_work_feed_v1`,
+`nano_cloud_work_create_v1`, `nano_cloud_work_append_v1`,
+`nano_cloud_work_pick_v1`, `nano_cloud_work_release_v1`,
+`nano_cloud_work_save_v1`, `protocol: 1`), offered only alongside `business@2`.
+`NanoCloudCaseCardV1.kind` and `CaseDesk.canCreateWork` are additive optional
+fields ignored or absent on servers before migration 371. Requests reject
+unknown fields; local paths and bytes never cross IPC; downloads check
+`nosniff`, `sandbox`, safe `Content-Type`, exact byte size and SHA-256 before
+atomic commit under custody locks; receipt recovery uses
+`nano_cloud_case_receipt_v2`; handover, return and withdrawal stay in the
+isolated cloud window via `nano_cloud_open_target_v1`.

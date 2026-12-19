@@ -16,7 +16,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 
 use super::super::Custody;
-use super::cases::CsvGrant;
+use super::cases::{CsvGrant, WorkMaterialGrant};
 use super::upload::LocalFile;
 
 /// What every handle of the registry is bound to: the account custody and
@@ -41,6 +41,7 @@ pub(crate) struct ServerFile {
 enum Entry {
     Local(LocalFile),
     Csv(CsvGrant),
+    WorkMaterial(WorkMaterialGrant),
     Server(ServerFile),
     /// The `documentKey` of a delivered document. The data family presents it.
     Document(String),
@@ -133,6 +134,27 @@ impl Registry {
         }
     }
 
+    pub(crate) fn add_work_material(&mut self, file: WorkMaterialGrant) -> Option<String> {
+        let handle = self.fresh()?;
+        self.entries
+            .insert(handle.clone(), Entry::WorkMaterial(file));
+        Some(handle)
+    }
+
+    pub(crate) fn work_material(&self, handle: &str) -> Option<&WorkMaterialGrant> {
+        if let Entry::WorkMaterial(file) = self.entries.get(handle)? {
+            Some(file)
+        } else {
+            None
+        }
+    }
+
+    pub(crate) fn remove_work_material(&mut self, handle: &str) {
+        if self.work_material(handle).is_some() {
+            self.entries.remove(handle);
+        }
+    }
+
     /// Registers a picked file under a new handle.
     pub(crate) fn add_local(&mut self, file: LocalFile) -> Option<String> {
         let handle = self.fresh()?;
@@ -168,21 +190,21 @@ impl Registry {
     pub(crate) fn local(&self, handle: &str) -> Option<&LocalFile> {
         match self.entries.get(handle)? {
             Entry::Local(file) => Some(file),
-            Entry::Csv(_) | Entry::Server(_) | Entry::Document(_) => None,
+            Entry::Csv(_) | Entry::WorkMaterial(_) | Entry::Server(_) | Entry::Document(_) => None,
         }
     }
 
     pub(crate) fn local_mut(&mut self, handle: &str) -> Option<&mut LocalFile> {
         match self.entries.get_mut(handle)? {
             Entry::Local(file) => Some(file),
-            Entry::Csv(_) | Entry::Server(_) | Entry::Document(_) => None,
+            Entry::Csv(_) | Entry::WorkMaterial(_) | Entry::Server(_) | Entry::Document(_) => None,
         }
     }
 
     pub(crate) fn server_file(&self, handle: &str) -> Option<&ServerFile> {
         match self.entries.get(handle)? {
             Entry::Server(file) => Some(file),
-            Entry::Csv(_) | Entry::Local(_) | Entry::Document(_) => None,
+            Entry::Csv(_) | Entry::WorkMaterial(_) | Entry::Local(_) | Entry::Document(_) => None,
         }
     }
 
@@ -208,7 +230,7 @@ impl Registry {
     pub(crate) fn document_key(&self, handle: &str) -> Option<&str> {
         match self.entries.get(handle)? {
             Entry::Document(key) => Some(key),
-            Entry::Csv(_) | Entry::Local(_) | Entry::Server(_) => None,
+            Entry::Csv(_) | Entry::WorkMaterial(_) | Entry::Local(_) | Entry::Server(_) => None,
         }
     }
 }

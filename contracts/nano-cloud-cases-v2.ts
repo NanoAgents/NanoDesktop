@@ -50,6 +50,8 @@ export type CaseTable = 'tariffs' | 'invoices';
 export interface CaseDesk {
   readonly deskVersion: number;
   readonly canCreate: boolean;
+  /** Additive capability from servers with migration 371; absent on older servers. */
+  readonly canCreateWork?: boolean;
   readonly canUseDepartment: boolean;
   readonly cases: readonly NanoCloudCaseCardV1[];
 }

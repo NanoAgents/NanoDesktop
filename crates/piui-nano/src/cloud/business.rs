@@ -42,6 +42,24 @@ pub enum NanoCloudCaseResponsibilityV1 {
     Substitute,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NanoCloudCaseKindV1 {
+    Delivery,
+    Work,
+}
+
+fn kind_opt<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<NanoCloudCaseKindV1>, D::Error> {
+    let value = Option::<String>::deserialize(deserializer)?;
+    Ok(match value.as_deref() {
+        Some("delivery") => Some(NanoCloudCaseKindV1::Delivery),
+        Some("work") => Some(NanoCloudCaseKindV1::Work),
+        _ => None,
+    })
+}
+
 fn responsibility_opt<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<NanoCloudCaseResponsibilityV1>, D::Error> {
@@ -84,6 +102,12 @@ pub struct NanoCloudCaseCardV1 {
     pub responsibility: Option<NanoCloudCaseResponsibilityV1>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "kind_opt",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub kind: Option<NanoCloudCaseKindV1>,
 }
 
 #[derive(Serialize, Deserialize)]
