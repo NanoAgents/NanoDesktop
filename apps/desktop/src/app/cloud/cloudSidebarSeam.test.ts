@@ -85,4 +85,30 @@ describe('CloudSidebar workbench seam', () => {
     expect(html).toContain(MARK);
     expect(currentCount(html)).toBe(0);
   });
+
+  it('tells Create assistant apart from New conversation only where creating one is offered', async () => {
+    const offered = (available: readonly string[]) => ({
+      ...owner({ name: 'home' }),
+      shortcuts: { available: (page: string) => available.includes(page), sections: [], opening: undefined, issue: undefined, open: () => undefined },
+    }) as unknown as CloudConversations;
+    const html = body({ cloud: offered(['new']) });
+    const create = html.indexOf('Create assistant');
+    const note = html.indexOf('id="cloud-assistant-scope"');
+    expect(create).toBeGreaterThan(html.indexOf('New conversation'));
+    expect(note).toBeGreaterThan(create);
+    expect(html).toContain('Own role and access');
+    expect(html).toContain('aria-describedby="cloud-assistant-scope"');
+    // A note is not an action: the section offers no control it did not offer before.
+    expect(html.split('<button').length - body({ cloud: owner({ name: 'home' }) }).split('<button').length).toBe(1);
+    expect(html.slice(note).split('</small>')[0]).not.toContain('<button');
+    for (const cloud of [owner({ name: 'home' }), offered(['department'])]) {
+      const without = body({ cloud });
+      expect(without).not.toContain('Own role and access');
+      expect(without).not.toContain('cloud-assistant-scope');
+    }
+    const { lookupRussian } = await import('../../features/locale/ruCatalog');
+    expect(lookupRussian('Own role and access')).toBe('Своя роль и доступы');
+    expect(lookupRussian('A new conversation talks to the selected assistant. For a different role and access, create an assistant; your conversations are not published.'))
+      .toContain('не публикуется');
+  });
 });

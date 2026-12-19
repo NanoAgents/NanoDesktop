@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { GraphCloudResultV1, GraphCloudRunV1, GraphExecutionStateV1 } from '../../../../../contracts/graph-execution-v1';
-import { executionReason, projectExecution } from './cloudExecution';
+import { caseCredits } from '../work/caseFact';
+import { executionReason, formatCredits, projectExecution, readRunUsage } from './cloudExecution';
 
 const draft = '99b5d9a4-b94a-4e2b-9c28-ae3d6ad136ee';
 const id = 'd927fc40-cbac-4165-ad6d-59eb7813ebfe';
@@ -99,6 +100,83 @@ describe('cloud graph execution projection', () => {
     expect(projectExecution({ ...state, root: { ...root, cancelRequested: true } })?.stop).toBeUndefined();
     expect(projectExecution({ ...state, root: { ...root, status: 'succeeded' } })?.stop).toBeUndefined();
     expect(projectExecution({ ...state, root: { ...root, status: 'uncertain' } })?.stop).toBeDefined();
+  });
+
+  it('shows only a valid root usage summary as sent and never turns missing figures into zero', () => {
+    expect(projectExecution(state)?.usage).toBeUndefined(); // An older server sends none.
+    const recorded = { kind: 'recorded', attempts: 3, unpriced: 2, confirmedCredits: null, inputTokens: 40, outputTokens: null, withoutTokens: 1 } as const;
+    expect(projectExecution({ ...state, root: { ...root, usage: recorded } })?.usage).toEqual(recorded);
+    const scripts = { kind: 'recorded', attempts: 2, unpriced: 0, confirmedCredits: 0, withoutTokens: 0 } as const;
+    expect(projectExecution({ ...state, root: { ...root, usage: scripts } })?.usage)
+      .toEqual({ ...scripts, inputTokens: null, outputTokens: null });
+    for (const kind of ['partial', 'unmetered'] as const) {
+      expect(projectExecution({ ...state, root: { ...root, usage: { kind } } })?.usage).toEqual({ kind });
+      expect(projectExecution({ ...state, root: { ...root, usage: { kind, attempts: 0 } } })?.usage).toBeUndefined();
+    }
+    // Fractional credits are kept exactly as sent, never rounded to whole credits; 15 significant digits still are.
+    for (const confirmedCredits of [1.25, 0.1, 123456789012.345, 1e-28]) {
+      expect(projectExecution({ ...state, root: { ...root, usage: { ...scripts, confirmedCredits } } })?.usage)
+        .toMatchObject({ attempts: 2, unpriced: 0, confirmedCredits });
+    }
+    const zero = projectExecution({ ...state, root: { ...root, usage: { ...scripts, confirmedCredits: -0 } } })?.usage;
+    expect(zero?.kind === 'recorded' && Object.is(zero.confirmedCredits, 0)).toBe(true); // never "-0"
+    // The server sends exactly `0, 0, null, null, null, 0` for a recorded run with no attempt: "none", never a zero cost.
+    const none = { kind: 'recorded', attempts: 0, unpriced: 0, confirmedCredits: null, inputTokens: null, outputTokens: null, withoutTokens: 0 } as const;
+    expect(projectExecution({ ...state, root: { ...root, usage: none } })?.usage).toEqual({ kind: 'none' });
+    expect(projectExecution({ ...state, root: { ...root, usage: { kind: 'recorded', attempts: 0, unpriced: 0, withoutTokens: 0 } } })?.usage)
+      .toEqual({ kind: 'none' });
+    // Combinations the server never sends hide the whole summary: no figure is dropped silently or invented.
+    for (const usage of [
+      { ...recorded, unpriced: 4 }, { ...recorded, attempts: -1 }, { ...recorded, attempts: 1.5 }, { ...recorded, withoutTokens: null },
+      { ...recorded, inputTokens: '40' }, { ...recorded, kind: 'estimated' }, { ...scripts, attempts: 0, unpriced: 0 },
+      // A sum next to an unpriced attempt, or no sum next to priced ones.
+      { ...recorded, confirmedCredits: 0 }, { ...recorded, confirmedCredits: 1.5 }, { ...scripts, confirmedCredits: null },
+      { ...scripts, confirmedCredits: undefined },
+      // A sum that is not an exact non-negative decimal: negative, text, infinite, subnormal or rounded on the way.
+      { ...scripts, confirmedCredits: -1 }, { ...scripts, confirmedCredits: '1.5' }, { ...scripts, confirmedCredits: Number.POSITIVE_INFINITY },
+      { ...scripts, confirmedCredits: Number.NaN }, { ...scripts, confirmedCredits: 5e-324 }, { ...scripts, confirmedCredits: 1 / 3 },
+      { ...scripts, confirmedCredits: 0.1 + 0.2 },
+      // No attempt with anything counted, priced or reported under it.
+      { ...none, confirmedCredits: 0 }, { ...none, unpriced: 1 }, { ...none, withoutTokens: 1 }, { ...none, inputTokens: 0 },
+      { ...none, outputTokens: 40 },
+      // Tokens only from an attempt that is not counted as silent.
+      { ...scripts, withoutTokens: 2, inputTokens: 1 }, { ...recorded, withoutTokens: 3 },
+    ]) {
+      const view = projectExecution({ ...state, root: { ...root, usage } as unknown as GraphCloudRunV1 })!;
+      expect(view.usage, JSON.stringify(usage)).toBeUndefined();
+      expect(view.rows).toHaveLength(3); // Invalid counts hide the summary, not the run.
+    }
+    // A summary of a settled, stopped root stays; a stopped root offers no stop.
+    const stopped = projectExecution({ ...state, root: { ...root, status: 'cancelled', cancelRequested: true, usage: recorded } })!;
+    expect(stopped.usage).toEqual(recorded);
+    expect(stopped.stop).toBeUndefined();
+    // Descendants and legacy roots never show a summary of their own.
+    expect(projectExecution({ ...state, descendants: [{ ...child, usage: recorded }, grandchild] })?.usage).toBeUndefined();
+    expect(projectExecution({ ...state, root: { ...root, kernelProtocol: 1, pauseCode: 'graph_route_restricted', usage: recorded } })?.usage).toBeUndefined();
+    expect(projectExecution({ ...state, root: { ...root, kernelProtocol: undefined, usage: recorded } })?.usage).toBeUndefined();
+  });
+
+  it('formats credits in the panel language without rounding or binary noise', () => {
+    expect(formatCredits(0, 'ru')).toBe('0');
+    expect(formatCredits(0.125, 'ru')).toBe('0,125');
+    expect(formatCredits(0.125, 'en')).toBe('0.125');
+    expect(formatCredits(0.1, 'en')).toBe('0.1');
+    expect(formatCredits(1 / 3, 'en')).toBe('0.333333333333333');
+    expect(formatCredits(2.5, 'not a language tag')).toBe('2.5');
+    // Digit groups follow the language, exactly as the cost card shows a decimal string.
+    expect(formatCredits(1234567.5, 'ru')).toBe(caseCredits('1234567.5', 'ru'));
+    expect(formatCredits(1234567.5, 'en')).toBe(caseCredits('1234567.5', 'en'));
+    expect(formatCredits(0.125, 'ru')).toBe(caseCredits('0.125', 'ru'));
+  });
+
+  it('reads a host line for a run the panel does not draw by the same rules', () => {
+    expect(readRunUsage(undefined)).toBeUndefined();
+    expect(readRunUsage(null)).toBeUndefined();
+    expect(readRunUsage({ kind: 'unmetered', attempts: null })).toEqual({ kind: 'unmetered' });
+    expect(readRunUsage({ kind: 'recorded', attempts: 0, unpriced: 0, confirmedCredits: null, withoutTokens: 0 })).toEqual({ kind: 'none' });
+    expect(readRunUsage({ kind: 'recorded', attempts: 1, unpriced: 1, confirmedCredits: null, withoutTokens: 1 }))
+      .toEqual({ kind: 'recorded', attempts: 1, unpriced: 1, confirmedCredits: null, inputTokens: null, outputTokens: null, withoutTokens: 1 });
+    expect(readRunUsage({ kind: 'recorded', attempts: 1, unpriced: 1, confirmedCredits: 0, withoutTokens: 1 })).toBeUndefined();
   });
 
   it('has distinct explanations for organization routes, loops and nesting depth', () => {

@@ -3,8 +3,8 @@ use std::sync::Arc;
 
 use piui_nano::NanoError;
 use piui_nano::account::business::{
-    BusinessScope, Consent, CounterState, PracticeOffer, PracticeRequest, PublishCounter, Source,
-    WindowReading, WorkTextOffer, WorkTextRequest,
+    BoundBusinessScope, Consent, CounterState, PracticeOffer, PracticeRequest, PublishCounter,
+    Source, WindowReading, WorkTextOffer, WorkTextRequest,
 };
 use serde::Serialize;
 use tauri::State;
@@ -37,21 +37,22 @@ pub struct CounterView {
 pub async fn nano_business_counters_v1(
     host: State<'_, Arc<NanoHost>>,
     state: State<'_, HostState>,
-    request: BusinessScope,
+    request: BoundBusinessScope,
 ) -> Result<Vec<CounterView>, NanoCommandError> {
     let account = host.live_account()?;
     let states = account.business_counters(&request).await?;
+    let scope = request.as_scope();
     state
         .workspace
-        .refresh_counter_scope(&request, &states, account.business_custody(&request)?);
+        .refresh_counter_scope(&scope, &states, account.admit_business(&request)?);
     if window_row(&states, None).is_none() {
         state.workspace.forget_codex_window();
     }
     Ok(states
         .into_iter()
         .map(|row| CounterView {
-            counting: state.workspace.counting(&request, &row),
-            preview_tokens: state.workspace.counter_preview(&request, &row),
+            counting: state.workspace.counting(&scope, &row),
+            preview_tokens: state.workspace.counter_preview(&scope, &row),
             state: row,
         })
         .collect())
@@ -64,20 +65,19 @@ pub async fn nano_business_consent_v1(
     request: Consent,
 ) -> Result<CounterState, NanoCommandError> {
     let account = host.live_account()?;
+    let generation = account.admit_business(&request.scope)?;
+    let scope = request.scope.as_scope();
     if request.source == Source::CodexWindow {
         // Any consent change makes the last reading's version obsolete.
         state.workspace.forget_codex_window();
     }
     if !request.enabled {
         // Stop locally before the network request, even when the server is offline.
-        state.workspace.stop_counter(&request.scope, request.source);
+        state.workspace.stop_counter(&scope, request.source);
     }
-    let generation = account.business_custody(&request.scope)?;
     let current = account.business_consent(&request).await?;
-    if request.enabled && account.business_custody(&request.scope)? == generation {
-        state
-            .workspace
-            .start_counter(&request.scope, &current, generation);
+    if request.enabled && account.admit_business(&request.scope)? == generation {
+        state.workspace.start_counter(&scope, &current, generation);
     }
     Ok(current)
 }
@@ -93,19 +93,18 @@ pub async fn nano_business_snapshot_v1(
     }
     let account = host.live_account()?;
     let rows = account.business_counters(&request.scope).await?;
-    state.workspace.refresh_counter_scope(
-        &request.scope,
-        &rows,
-        account.business_custody(&request.scope)?,
-    );
+    let scope = request.scope.as_scope();
+    state
+        .workspace
+        .refresh_counter_scope(&scope, &rows, account.admit_business(&request.scope)?);
     let current = rows
         .iter()
         .find(|s| {
             s.source == request.source && s.version == request.version && s.enabled && s.available
         })
         .ok_or(NanoError::FeatureUnavailable)?;
-    let preview = state.workspace.counter_preview(&request.scope, current);
-    if !state.workspace.counting(&request.scope, current) || preview != request.preview_tokens {
+    let preview = state.workspace.counter_preview(&scope, current);
+    if !state.workspace.counting(&scope, current) || preview != request.preview_tokens {
         return Err(NanoError::Busy.into());
     }
     Ok(account
@@ -119,16 +118,18 @@ pub async fn nano_business_snapshot_v1(
 pub async fn nano_business_codex_window_v1(
     host: State<'_, Arc<NanoHost>>,
     state: State<'_, HostState>,
-    request: BusinessScope,
+    request: BoundBusinessScope,
 ) -> Result<CodexWindowView, NanoCommandError> {
     let account = host.live_account()?;
+    let _ = account.admit_business(&request)?;
     // A new manual read always replaces the last one, even if it fails.
     state.workspace.forget_codex_window();
     let rows = account.business_counters(&request).await?;
-    let generation = account.business_custody(&request)?;
+    let generation = account.admit_business(&request)?;
+    let scope = request.as_scope();
     state
         .workspace
-        .refresh_counter_scope(&request, &rows, generation);
+        .refresh_counter_scope(&scope, &rows, generation);
     let row = window_row(&rows, None).ok_or(NanoError::FeatureUnavailable)?;
     // The server's own time of this consent version: never in its future and
     // not before `sinceUtc`, whatever the device clock says.
@@ -136,9 +137,9 @@ pub async fn nano_business_codex_window_v1(
     let version = row.version.clone();
     let view = state
         .workspace
-        .read_codex_window(&request, &version, generation, observed)
+        .read_codex_window(&scope, &version, generation, observed)
         .await;
-    if account.business_custody(&request)? != generation {
+    if account.admit_business(&request)? != generation {
         state.workspace.forget_codex_window();
         return Err(NanoError::SignInRequired.into());
     }
@@ -154,27 +155,27 @@ pub async fn nano_business_codex_window_share_v1(
     state: State<'_, HostState>,
     request: CodexWindowShare,
 ) -> Result<CounterState, NanoCommandError> {
+    let account = host.live_account()?;
+    let _ = account.admit_business(&request.scope)?;
     if !Uuid::parse_str(&request.reading_id).is_ok_and(|id| !id.is_nil()) {
         state.workspace.forget_codex_window();
         return Err(NanoError::Invalid.into());
     }
-    let account = host.live_account()?;
     let reading = state
         .workspace
         .take_codex_window(&request)
         .await
         .ok_or(NanoError::Busy)?;
-    if account.business_custody(&request.scope)? != reading.generation {
+    if account.admit_business(&request.scope)? != reading.generation {
         return Err(NanoError::Busy.into());
     }
     let rows = account.business_counters(&request.scope).await?;
-    state.workspace.refresh_counter_scope(
-        &request.scope,
-        &rows,
-        account.business_custody(&request.scope)?,
-    );
+    let scope = request.scope.as_scope();
+    state
+        .workspace
+        .refresh_counter_scope(&scope, &rows, account.admit_business(&request.scope)?);
     let row = window_row(&rows, Some(&reading.version)).ok_or(NanoError::Busy)?;
-    if account.business_custody(&request.scope)? != reading.generation || !reading.current() {
+    if account.admit_business(&request.scope)? != reading.generation || !reading.current() {
         return Err(NanoError::Busy.into());
     }
     Ok(account
@@ -193,7 +194,7 @@ pub async fn nano_business_codex_window_share_v1(
 #[tauri::command]
 pub async fn nano_business_practice_v1(
     host: State<'_, Arc<NanoHost>>,
-    request: BusinessScope,
+    request: BoundBusinessScope,
 ) -> Result<PracticeOffer, NanoCommandError> {
     Ok(host.live_account()?.business_practice(&request).await?)
 }
@@ -203,16 +204,18 @@ pub async fn nano_business_answer_v1(
     host: State<'_, Arc<NanoHost>>,
     request: PracticeRequest,
 ) -> Result<String, NanoCommandError> {
+    let account = host.live_account()?;
+    let _ = account.admit_business(&request.scope)?;
     if Uuid::parse_str(&request.request_id).is_err() || Uuid::parse_str(&request.version).is_err() {
         return Err(NanoError::Invalid.into());
     }
-    Ok(host.live_account()?.business_answer(&request).await?)
+    Ok(account.business_answer(&request).await?)
 }
 
 #[tauri::command]
 pub async fn nano_work_text_offer_v1(
     host: State<'_, Arc<NanoHost>>,
-    request: BusinessScope,
+    request: BoundBusinessScope,
 ) -> Result<WorkTextOffer, NanoCommandError> {
     Ok(host.live_account()?.work_text_offer(&request).await?)
 }
@@ -222,11 +225,13 @@ pub async fn nano_work_text_answer_v1(
     host: State<'_, Arc<NanoHost>>,
     request: WorkTextRequest,
 ) -> Result<Option<String>, NanoCommandError> {
+    let account = host.live_account()?;
+    let _ = account.admit_business(&request.scope)?;
     // The account compares the opaque version to the current offer before the POST.
     if !Uuid::parse_str(&request.request_id).is_ok_and(|id| !id.is_nil()) {
         return Err(NanoError::Invalid.into());
     }
-    Ok(host.live_account()?.work_text_answer(&request).await?)
+    Ok(account.work_text_answer(&request).await?)
 }
 
 #[cfg(test)]

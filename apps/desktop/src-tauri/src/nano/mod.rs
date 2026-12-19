@@ -312,6 +312,8 @@ fn unavailable_status(error: NanoError) -> NanoAccountStatusV1 {
         credential_store: None,
         busy: false,
         last_error: Some(error),
+        business_protocol: None,
+        business_custody_stamp: None,
     }
 }
 

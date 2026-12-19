@@ -5589,7 +5589,7 @@
       {
         "command": "context",
         "value": {
-          "protocol": 1,
+          "protocol": 3,
           "context": {
             "location": {
               "kind": "cloud",
@@ -5610,7 +5610,7 @@
       {
         "command": "context",
         "value": {
-          "protocol": 1,
+          "protocol": 3,
           "context": null
         }
       }
@@ -5837,7 +5837,7 @@
         "case": "context with fence",
         "command": "context",
         "value": {
-          "protocol": 1,
+          "protocol": 3,
           "fence": {
             "location": "[\"cloud\",\"usr_synthetic01\",\"ws_synthetic01\",\"prf_101\"]",
             "accountGeneration": 4
@@ -5849,7 +5849,7 @@
         "case": "context of the local location",
         "command": "context",
         "value": {
-          "protocol": 1,
+          "protocol": 3,
           "context": {
             "location": {
               "kind": "local"
@@ -5879,7 +5879,7 @@
         "case": "context profile with a trailing \"\\n\"",
         "command": "context",
         "value": {
-          "protocol": 1,
+          "protocol": 3,
           "context": {
             "location": {
               "kind": "cloud",
@@ -5901,7 +5901,7 @@
         "case": "context profile with a trailing \"\\r\"",
         "command": "context",
         "value": {
-          "protocol": 1,
+          "protocol": 3,
           "context": {
             "location": {
               "kind": "cloud",
@@ -5923,7 +5923,7 @@
         "case": "context profile with a trailing \"\\r\\n\"",
         "command": "context",
         "value": {
-          "protocol": 1,
+          "protocol": 3,
           "context": {
             "location": {
               "kind": "cloud",

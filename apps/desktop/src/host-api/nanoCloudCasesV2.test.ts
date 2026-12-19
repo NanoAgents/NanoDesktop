@@ -11,8 +11,8 @@ import { CLOUD_FAMILY_VERSIONS_V2 } from '../../../../contracts/work-location-v2
 import { parseCloudLocationContextV2 } from '../shared/location/cloudFamilies';
 import type { HostInvoke } from './transport';
 
-const fence = hostFence({ kind: 'cloud', accountId: 'usr_synthetic01', workspaceId: 'ws_synthetic01', profileId: 'prf_101' }, 7);
-const other = hostFence({ kind: 'cloud', accountId: 'usr_synthetic01', workspaceId: 'ws_synthetic01', profileId: 'prf_102' }, 7);
+const fence = hostFence({ kind: 'cloud', accountId: 'usr_synthetic01', workspaceId: 'ws_synthetic01', profileId: 'prf_101' }, 7, 'AAAAAAAAAAAAAAAAAAAAAA');
+const other = hostFence({ kind: 'cloud', accountId: 'usr_synthetic01', workspaceId: 'ws_synthetic01', profileId: 'prf_102' }, 7, 'BBBBBBBBBBBBBBBBBBBBBB');
 const id = '3367985b-9dc7-41fa-9215-4b85622bc031';
 const requestId = 'd77a60d5-14a7-4000-959a-5ba95e28e910';
 const atUtc = '2026-12-17T09:00:00Z';
@@ -146,6 +146,7 @@ describe('continue from this line', () => {
       accountGeneration: 7,
       families: [{ id: 'conversations', version: 1 }, { id: 'business', version: 1 }, { id: 'business', version: 2 },
         { id: 'businessbookmark', version: 1 }],
+      custodyStamp: 'AAAAAAAAAAAAAAAAAAAAAA',
     });
     expect(context?.families).toContainEqual({ id: 'businessbookmark', version: 1 });
   });

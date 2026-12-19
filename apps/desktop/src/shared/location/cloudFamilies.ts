@@ -1,3 +1,4 @@
+import { NANO_CLOUD_CONTEXT_PROTOCOL_V3 } from '../../../../../contracts/work-location-v1';
 import {
   CLOUD_FAMILY_VERSIONS_V2,
   type CloudFamilyIdV2,
@@ -34,9 +35,14 @@ function parseFamily(value: unknown): CloudFamilyV2 | undefined {
 
 /** Strict IPC projection; unsupported HTTP declarations must already have been removed by the host. */
 export function parseCloudLocationContextV2(value: unknown): CloudLocationContextV2 | undefined {
-  const data = fields(value, ['location', 'accountGeneration', 'families']);
+  const data = fields(value, ['location', 'accountGeneration', 'families', 'custodyStamp']);
   if (data === undefined) return undefined;
-  const base = parseCloudLocationContext({ location: data.location, accountGeneration: data.accountGeneration, families: [] });
+  const base = parseCloudLocationContext({
+    location: data.location,
+    accountGeneration: data.accountGeneration,
+    families: [],
+    custodyStamp: data.custodyStamp,
+  });
   if (base === undefined) return undefined;
   const list = data.families;
   if (!Array.isArray(list) || Object.getPrototypeOf(list) !== Array.prototype || Reflect.ownKeys(list).length !== list.length + 1) return undefined;
@@ -52,15 +58,21 @@ export function parseCloudLocationContextV2(value: unknown): CloudLocationContex
     families.push(family);
   }
   if (!seen.has('conversations:1')) return undefined;
-  return Object.freeze({ location: base.location, accountGeneration: base.accountGeneration, families: Object.freeze(families) });
+  return Object.freeze({
+    location: base.location,
+    accountGeneration: base.accountGeneration,
+    families: Object.freeze(families),
+    custodyStamp: base.custodyStamp,
+  });
 }
 
+/** Context protocol 3 only: an answer of another protocol is another host's and offers no location. */
 export function parseNanoCloudContextAnswerV2(value: unknown): NanoCloudContextAnswerV2 | undefined {
   const data = fields(value, ['protocol', 'context']);
-  if (data?.protocol !== 2) return undefined;
-  if (data.context === null) return Object.freeze({ protocol: 2, context: null });
+  if (data?.protocol !== NANO_CLOUD_CONTEXT_PROTOCOL_V3) return undefined;
+  if (data.context === null) return Object.freeze({ protocol: NANO_CLOUD_CONTEXT_PROTOCOL_V3, context: null });
   const context = parseCloudLocationContextV2(data.context);
-  return context === undefined ? undefined : Object.freeze({ protocol: 2, context });
+  return context === undefined ? undefined : Object.freeze({ protocol: NANO_CLOUD_CONTEXT_PROTOCOL_V3, context });
 }
 
 /** A declaration for presentation only; callers still go through their owner-bound port. */

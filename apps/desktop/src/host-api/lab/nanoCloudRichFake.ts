@@ -17,6 +17,7 @@
  * and answers as the host does when that answer was lost.
  */
 import fixture from '../../../../../contracts/fixtures/unified-shell/nano-cloud-rich-v1.json';
+import { isCustodyStamp } from '../../shared/location/workLocation';
 import {
   NANO_CLOUD_RICH_COMMANDS_V1,
   isNanoCloudHandle,
@@ -271,7 +272,7 @@ function ownSessions(places: Map<string, OwnPlace>): LabRichSessions {
   };
 }
 
-/** `request` with exactly `keys` (each present) and a fence of two members. */
+/** `request` with exactly `keys` (each present) and a fence of location, accountGeneration and optional custodyStamp. */
 function requestOf(args: LabArgs, keys: readonly string[]): Record<string, unknown> {
   const request = args.request;
   if (typeof request !== 'object' || request === null || Array.isArray(request)) throw refusal('invalid');
@@ -279,8 +280,16 @@ function requestOf(args: LabArgs, keys: readonly string[]): Record<string, unkno
   const names = Object.keys(fields);
   if (names.length !== keys.length + 1 || !['fence', ...keys].every((key) => Object.hasOwn(fields, key))) throw refusal('invalid');
   const fence = fields.fence as Record<string, unknown> | null;
-  if (typeof fence !== 'object' || fence === null || Object.keys(fence).length !== 2 || typeof fence.location !== 'string'
-    || !(fence.accountGeneration === null || Number.isSafeInteger(fence.accountGeneration))) throw refusal('invalid');
+  if (typeof fence !== 'object' || fence === null || Array.isArray(fence)) throw refusal('invalid');
+  const hasStamp = Object.hasOwn(fence, 'custodyStamp');
+  if (
+    Object.keys(fence).length !== (hasStamp ? 3 : 2)
+    || !Object.hasOwn(fence, 'location')
+    || !Object.hasOwn(fence, 'accountGeneration')
+    || typeof fence.location !== 'string'
+    || !(fence.accountGeneration === null || Number.isSafeInteger(fence.accountGeneration))
+    || (hasStamp && fence.custodyStamp !== null && fence.custodyStamp !== undefined && typeof fence.custodyStamp !== 'string')
+  ) throw refusal('invalid');
   return fields;
 }
 
@@ -307,7 +316,7 @@ export function createLabNanoCloudRich(options: LabRichOptions): LabNanoCloudRic
   let pick = options.pick ?? (() => LAB_PICKED_FILES);
   let turnSerial = 0;
 
-  const scopeOf = (fence: HostFenceV1) => `${fence.location}|${fence.accountGeneration}`;
+  const scopeOf = (fence: HostFenceV1) => `${fence.location}|${fence.accountGeneration}|${fence.custodyStamp ?? ''}`;
   const placeOf = (location: string) => {
     let place = places.get(location);
     if (place === undefined) {
@@ -324,8 +333,15 @@ export function createLabNanoCloudRich(options: LabRichOptions): LabNanoCloudRic
     const fields = requestOf(args, keys);
     if (options.safeMode()) throw refusal('safe-mode');
     const current = options.fence();
-    const sent = fields.fence as { location: string; accountGeneration: number | null };
-    if (current === undefined || sent.location !== current.location || sent.accountGeneration !== current.accountGeneration) throw refusal('stale-fence');
+    const sent = fields.fence as { location: string; accountGeneration: number | null; custodyStamp?: string | null };
+    if (
+      current === undefined
+      || sent.location !== current.location
+      || sent.accountGeneration !== current.accountGeneration
+      || !isCustodyStamp(current.custodyStamp)
+      || !isCustodyStamp(sent.custodyStamp)
+      || sent.custodyStamp !== current.custodyStamp
+    ) throw refusal('stale-fence');
     if (!options.families().some((family) => family.id === 'conversations' && family.version === 2)) throw refusal('feature-unavailable');
     const refused = refusing.get(command);
     if (refused !== undefined) {

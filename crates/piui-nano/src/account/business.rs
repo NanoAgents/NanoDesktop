@@ -1,5 +1,8 @@
 //! Private, user-initiated business actions. These never use the chat relay or its session header.
+use std::fmt;
+
 use super::{API_TIMEOUT, NanoAccount, NanoAccountStateV1, NanoError, json_answer};
+use crate::pkce::custody_stamp_eq;
 use reqwest::Method;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
@@ -12,6 +15,40 @@ pub use work_text::{WorkTextOffer, WorkTextRequest};
 pub struct BusinessScope {
     pub workspace_id: String,
     pub device_id: String,
+}
+
+/// IPC business scope bound to the host's opaque ownership stamp from
+/// `NanoAccountStatusV1.businessCustodyStamp`.
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BoundBusinessScope {
+    pub workspace_id: String,
+    pub device_id: String,
+    #[serde(default)]
+    pub custody_stamp: Option<String>,
+}
+
+impl BoundBusinessScope {
+    /// Extracts the workspace/device pair without the IPC ownership stamp.
+    pub fn as_scope(&self) -> BusinessScope {
+        BusinessScope {
+            workspace_id: self.workspace_id.clone(),
+            device_id: self.device_id.clone(),
+        }
+    }
+}
+
+impl fmt::Debug for BoundBusinessScope {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("BoundBusinessScope")
+            .field("workspace_id", &self.workspace_id)
+            .field("device_id", &self.device_id)
+            .field(
+                "custody_stamp",
+                &self.custody_stamp.as_ref().map(|_| "<redacted>"),
+            )
+            .finish()
+    }
 }
 
 /// Opaque local consent boundary, including switches from one workspace to another and back.
@@ -103,7 +140,7 @@ struct CounterList {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Consent {
-    pub scope: BusinessScope,
+    pub scope: BoundBusinessScope,
     pub source: Source,
     pub version: String,
     pub enabled: bool,
@@ -112,7 +149,7 @@ pub struct Consent {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PublishCounter {
-    pub scope: BusinessScope,
+    pub scope: BoundBusinessScope,
     pub source: Source,
     pub version: String,
     pub preview_tokens: Option<u64>,
@@ -149,7 +186,7 @@ pub struct Message {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PracticeRequest {
-    pub scope: BusinessScope,
+    pub scope: BoundBusinessScope,
     pub version: String,
     pub request_id: String,
     messages: Vec<Message>,
@@ -167,16 +204,42 @@ impl NanoAccount {
         if state.phase != NanoAccountStateV1::SignedIn
             || state.selected.as_deref() != Some(scope.workspace_id.as_str())
             || state.device.as_ref().map(|d| &d.id) != Some(&scope.device_id)
+            || state.business_custody_stamp.is_none()
         {
             return Err(NanoError::SignInRequired);
         }
-        // The existing custody epoch includes workspace A -> B -> A.
-        Ok(BusinessStamp(state.generation, state.avatar_epoch))
+        Ok(BusinessStamp(state.generation, state.business_epoch))
+    }
+
+    /// Admits an IPC business request only while signed in to the exact
+    /// workspace/device AND presenting the host's current opaque ownership
+    /// stamp (`NanoAccountStatusV1.businessCustodyStamp`).
+    ///
+    /// # Errors
+    /// [`NanoError::SignInRequired`] when not signed in, the workspace/device
+    /// changed, or the ownership stamp is absent, malformed or stale.
+    pub fn admit_business(&self, scope: &BoundBusinessScope) -> Result<BusinessStamp, NanoError> {
+        let state = self.inner.lock();
+        let Some(expected) = state.business_custody_stamp.as_deref() else {
+            return Err(NanoError::SignInRequired);
+        };
+        let stamp_matches = scope
+            .custody_stamp
+            .as_deref()
+            .is_some_and(|provided| custody_stamp_eq(provided, expected));
+        if state.phase != NanoAccountStateV1::SignedIn
+            || state.selected.as_deref() != Some(scope.workspace_id.as_str())
+            || state.device.as_ref().map(|d| &d.id) != Some(&scope.device_id)
+            || !stamp_matches
+        {
+            return Err(NanoError::SignInRequired);
+        }
+        Ok(BusinessStamp(state.generation, state.business_epoch))
     }
 
     async fn business_call<T: DeserializeOwned>(
         &self,
-        scope: &BusinessScope,
+        scope: &BoundBusinessScope,
         method: Method,
         suffix: &[&str],
         data: Option<Value>,
@@ -187,14 +250,14 @@ impl NanoAccount {
 
     async fn business_call_with<T: DeserializeOwned>(
         &self,
-        scope: &BusinessScope,
+        scope: &BoundBusinessScope,
         method: Method,
         suffix: &[&str],
         query: &[(&str, &str)],
         data: Option<Value>,
     ) -> Result<T, NanoError> {
         let mut changed = self.subscribe();
-        let custody = self.business_custody(scope)?;
+        let custody = self.admit_business(scope)?;
         let mut segments = vec!["workspaces", scope.workspace_id.as_str()];
         segments.extend_from_slice(suffix);
         let mut url = self.inner.config.api_url(&segments);
@@ -224,12 +287,12 @@ impl NanoAccount {
             tokio::select! {
                 biased;
                 changed_value = changed.changed() => {
-                    if changed_value.is_err() || self.business_custody(scope)? != custody {
+                    if changed_value.is_err() || self.admit_business(scope)? != custody {
                         return Err(NanoError::SignInRequired);
                     }
                 }
                 result = &mut work => {
-                    if self.business_custody(scope)? != custody {
+                    if self.admit_business(scope)? != custody {
                         return Err(NanoError::SignInRequired);
                     }
                     return result;
@@ -240,7 +303,7 @@ impl NanoAccount {
 
     pub async fn business_counters(
         &self,
-        scope: &BusinessScope,
+        scope: &BoundBusinessScope,
     ) -> Result<Vec<CounterState>, NanoError> {
         let list: CounterList = self
             .business_call_with(
@@ -271,7 +334,7 @@ impl NanoAccount {
 
     pub async fn business_publish(
         &self,
-        scope: &BusinessScope,
+        scope: &BoundBusinessScope,
         state: &CounterState,
         used: Option<u64>,
     ) -> Result<CounterState, NanoError> {
@@ -301,7 +364,7 @@ impl NanoAccount {
     /// device; the remaining share is derived from the same whole percent.
     pub async fn business_publish_window(
         &self,
-        scope: &BusinessScope,
+        scope: &BoundBusinessScope,
         state: &CounterState,
         reading: &WindowReading<'_>,
     ) -> Result<CounterState, NanoError> {
@@ -337,7 +400,7 @@ impl NanoAccount {
 
     pub async fn business_practice(
         &self,
-        scope: &BusinessScope,
+        scope: &BoundBusinessScope,
     ) -> Result<PracticeOffer, NanoError> {
         self.business_call(scope, Method::GET, &["practice"], None)
             .await

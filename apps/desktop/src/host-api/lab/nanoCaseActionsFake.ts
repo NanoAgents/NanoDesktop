@@ -78,6 +78,7 @@ export function caseLab(
   const receipts = new Map<string, CaseReceipt>();
   const handles = new Map<string, string>();
   let location: string | undefined;
+  let custody: string | undefined;
   let offline = false;
   // One synthetic mark. As on the server it is bound to the report revision,
   // and the stamp is this channel's tag of (version, revision, saved token).
@@ -124,6 +125,10 @@ export function caseLab(
       await gate(commands[key]);
       const request = args.request as CaseRequests[K] & { fence: HostFenceV1 };
       const { fence } = admit(request);
+      if (custody !== fence.custodyStamp) {
+        handles.clear();
+        custody = fence.custodyStamp;
+      }
       if (location !== fence.location) {
         records.clear();
         receipts.clear();

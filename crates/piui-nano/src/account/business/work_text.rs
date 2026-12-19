@@ -1,5 +1,5 @@
 //! Explicit one-shot work text, separate from the relay and the private practice journal.
-use super::{BusinessScope, NanoAccount, NanoError, json_answer};
+use super::{BoundBusinessScope, NanoAccount, NanoError, json_answer};
 use reqwest::Method;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -76,7 +76,7 @@ impl WorkTextOffer {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct WorkTextRequest {
-    scope: BusinessScope,
+    pub scope: BoundBusinessScope,
     pub version: String,
     pub request_id: String,
     text: String,
@@ -91,7 +91,10 @@ struct WorkTextAnswer {
 impl NanoAccount {
     /// # Errors
     /// Refuse stale credentials or incomplete disclosure of payer, recipients and limits.
-    pub async fn work_text_offer(&self, scope: &BusinessScope) -> Result<WorkTextOffer, NanoError> {
+    pub async fn work_text_offer(
+        &self,
+        scope: &BoundBusinessScope,
+    ) -> Result<WorkTextOffer, NanoError> {
         let offer: WorkTextOffer = self
             .business_call(scope, Method::GET, &["work-text"], None)
             .await?;
@@ -110,7 +113,7 @@ impl NanoAccount {
         request: &WorkTextRequest,
     ) -> Result<Option<String>, NanoError> {
         let scope = &request.scope;
-        let custody = self.business_custody(scope)?;
+        let custody = self.admit_business(scope)?;
         if request.text.trim().is_empty() || request.request_id.is_empty() {
             return Err(NanoError::Invalid);
         }
@@ -119,8 +122,11 @@ impl NanoAccount {
             return Ok(None);
         }
         let mut changed = self.subscribe();
+        if self.admit_business(scope)? != custody {
+            return Err(NanoError::SignInRequired);
+        }
         let token = self.ensure_access_token(custody.0, None).await?;
-        if self.business_custody(scope)? != custody {
+        if self.admit_business(scope)? != custody {
             return Err(NanoError::SignInRequired);
         }
         let url = self.inner.config.api_url(&[
@@ -144,12 +150,12 @@ impl NanoAccount {
             tokio::select! {
                 biased;
                 updated = changed.changed() => {
-                    if updated.is_err() || self.business_custody(scope)? != custody {
+                    if updated.is_err() || self.admit_business(scope)? != custody {
                         return Err(NanoError::SignInRequired);
                     }
                 }
                 result = &mut post => {
-                    if self.business_custody(scope)? != custody {
+                    if self.admit_business(scope)? != custody {
                         return Err(NanoError::SignInRequired);
                     }
                     return result;
@@ -178,10 +184,12 @@ mod tests {
     async fn work_text_sends_only_approved_fields_and_never_reposts_a_refusal() {
         let fake = FakeNano::start().await;
         let (account, _) = fake.signed_in().await;
+        let status = account.status();
         let request = WorkTextRequest {
-            scope: BusinessScope {
+            scope: BoundBusinessScope {
                 workspace_id: "ws_synthetic01".into(),
-                device_id: account.status().device.unwrap().id,
+                device_id: status.device.unwrap().id,
+                custody_stamp: status.business_custody_stamp,
             },
             request_id: "operation".into(),
             version: "abc".into(),
@@ -205,10 +213,12 @@ mod tests {
     async fn work_text_refuses_before_sending_to_new_recipients_or_without_capacity() {
         let fake = FakeNano::start().await;
         let (account, _) = fake.signed_in().await;
+        let status = account.status();
         let mut request = WorkTextRequest {
-            scope: BusinessScope {
+            scope: BoundBusinessScope {
                 workspace_id: "ws_synthetic01".into(),
-                device_id: account.status().device.unwrap().id,
+                device_id: status.device.unwrap().id,
+                custody_stamp: status.business_custody_stamp.clone(),
             },
             request_id: "operation".into(),
             version: "abc".into(),
@@ -226,6 +236,13 @@ mod tests {
         disclosure["recipients"]["providerRegion"] = json!("");
         fake.state().work_text_offer = Some(disclosure);
         assert!(account.work_text_answer(&request).await.is_err());
+        request.scope.custody_stamp = None;
+        fake.state().work_text_offer = Some(preview());
+        assert_eq!(
+            account.work_text_answer(&request).await,
+            Err(NanoError::SignInRequired)
+        );
+        request.scope.custody_stamp = status.business_custody_stamp;
         request.scope.workspace_id = "other".into();
         fake.state().work_text_offer = Some(preview());
         assert!(account.work_text_answer(&request).await.is_err());

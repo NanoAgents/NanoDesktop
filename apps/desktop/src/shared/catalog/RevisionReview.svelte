@@ -5,12 +5,17 @@
   import { unsafeCueText } from './timedCues';
   import type { RevisionReviewOptionsV1 } from '../../../../../contracts/revision-review-v1';
 
-  let { language, original, revision, apply }: Omit<RevisionReviewOptionsV1, 'contractVersion'> = $props();
+  /** Present only for the separate view-only entry. Fixed for the life of the mount. */
+  type ReadLabels = { readonly earlier: string; readonly later: string };
+  let { language, original, revision, apply, read = undefined }: Omit<RevisionReviewOptionsV1, 'contractVersion'> & { read?: ReadLabels } = $props();
+  const view = untrack(() => read);
   const text = $derived(revisionCopy[language]);
   let left = $state(untrack(() => original));
   let right = $state(untrack(() => revision));
   let terms = $state('');
-  let review = $state.raw<RevisionReview>();
+  // View only: compare at once. There are no editable texts to return to.
+  let review = $state.raw<RevisionReview | undefined>(untrack(() => view ? compareRevisions(original, revision) : undefined));
+  const sizes = untrack(() => [original.split('\n').length, revision.split('\n').length]);
   let choices = $state<(Decision | undefined)[]>([]);
   let index = $state(0);
   let count = $state(0);
@@ -22,12 +27,18 @@
   let input = $state<HTMLTextAreaElement>();
   const invalid = $derived([left, right, terms].some(unsafeCueText));
   const current = $derived(review?.changes[index]);
-  const complete = $derived(!!review && count === review.changes.length);
+  // View only never completes: no final text, consent or hand-off exists there.
+  const complete = $derived(!view && !!review && count === review.changes.length);
   const result = $derived(complete ? review?.finish(choices) : undefined);
   const hints = $derived(current ? reviewDetails(current, terms) : []);
 
+  /** Moves focus to the summary after the owner's explicit request. */
+  export function focus() {
+    start?.focus();
+  }
+
   async function compare() {
-    if (invalid || !left.trim() || !right.trim()) return;
+    if (view || invalid || !left.trim() || !right.trim()) return;
     review = compareRevisions(left, right);
     index = count = 0;
     choices = [];
@@ -37,7 +48,7 @@
   }
 
   async function edit() {
-    if (applying) return;
+    if (view || applying) return;
     review = undefined;
     choices = [];
     confirmed = failed = false;
@@ -46,14 +57,14 @@
   }
 
   function decide(value: Decision) {
-    if (applying || !current || choices[index] === value) return;
+    if (view || applying || !current || choices[index] === value) return;
     if (!choices[index]) count++;
     confirmed = failed = false;
     choices[index] = value;
   }
 
   async function handoff() {
-    if (!confirmed || applying || !result?.trim() || invalid) return;
+    if (view || !confirmed || applying || !result?.trim() || invalid) return;
     applying = true;
     failed = false;
     try {
@@ -71,21 +82,21 @@
   {@const spaces = body !== other && body.replace(/\s/gu, '') === other.replace(/\s/gu, '')}
   {@const parts = spaces ? highlight(visibleSpace(body), visibleSpace(other)) : highlight(body, other)}
   <div class="version">
-    <strong>{label}{line ? ' · ' + text.line + ' ' + line : ''}</strong>
+    <strong>{label}{line ? ' · ' + (view ? text.fragment : text.line) + ' ' + line : ''}</strong>
     {#if spaces}<small>{text.gapKey}</small>{/if}
     {#if gap}<small>{text.gap} {visibleSpace(gap)}</small>{/if}
     <p>{parts[0]}{#if parts[1]}<mark>{parts[1]}</mark>{/if}{parts[2] || (!body ? '—' : '')}</p>
   </div>
 {/snippet}
 
-<fieldset data-nano-revision disabled={applying}>
-  <legend>{text.title}</legend>
+<fieldset data-nano-revision data-mode={view ? 'read' : undefined} disabled={applying}>
+  <legend>{view ? text.readTitle : text.title}</legend>
   {#if applied}
     <p role="status">{text.done}</p>
     <details><summary>{text.original}</summary>
       <textarea aria-label={text.original} readonly rows="5" value={left} autocomplete="off" spellcheck={false}></textarea>
     </details>
-  {:else if !review}
+  {:else if !review && !view}
     <p>{text.private} {text.lines}</p>
     <div class="pair">
       <label>{text.original}
@@ -104,10 +115,21 @@
     </details>
     {#if invalid}<p role="alert">{text.invalid}</p>{/if}
     <button type="button" class="primary" disabled={invalid || !left.trim() || !right.trim()} onclick={() => void compare()}>{text.run}</button>
-  {:else}
+  {:else if review}
+    {#if view}
+      <p>{text.readScope}</p>
+      <ul>
+        <li>{view.earlier} · {text.fragments} {sizes[0]}</li>
+        <li>{view.later} · {text.fragments} {sizes[1]}</li>
+      </ul>
+    {/if}
     <div class="bar">
-      <strong tabindex="-1" bind:this={start} role="status">{review.changes.length ? text.progress + ' ' + count + ' / ' + review.changes.length : text.same}</strong>
-      <button type="button" onclick={() => void edit()}>{text.edit}</button>
+      {#if view}
+        <strong tabindex="-1" bind:this={start}>{review.changes.length ? text.count + ' ' + review.changes.length : text.readSame}</strong>
+      {:else}
+        <strong tabindex="-1" bind:this={start} role="status">{review.changes.length ? text.progress + ' ' + count + ' / ' + review.changes.length : text.same}</strong>
+        <button type="button" onclick={() => void edit()}>{text.edit}</button>
+      {/if}
     </div>
     {#if current}
       <div class="bar navigation">
@@ -121,8 +143,8 @@
         <strong role="status">{text[current.kind]}</strong>
       </div>
       <div class="pair" aria-live="polite">
-        {@render paragraph(text.old, current.before?.line, current.before?.text ?? '', current.after?.text ?? '', current.gapChanged ? current.before?.gap : undefined)}
-        {@render paragraph(text.next, current.after?.line, current.after?.text ?? '', current.before?.text ?? '', current.gapChanged ? current.after?.gap : undefined)}
+        {@render paragraph(view ? text.old + ' · ' + view.earlier : text.old, current.before?.line, current.before?.text ?? '', current.after?.text ?? '', current.gapChanged ? current.before?.gap : undefined)}
+        {@render paragraph(view ? text.next + ' · ' + view.later : text.next, current.after?.line, current.after?.text ?? '', current.before?.text ?? '', current.gapChanged ? current.after?.gap : undefined)}
       </div>
       {#if current.gapChanged || current.kind === 'spacing'}<small>{text.gapKey}</small>{/if}
       {#if hints.length}
@@ -133,13 +155,17 @@
           {/each}
         </dl>
       {/if}
-      <div role="group" aria-label={text.change + ' ' + (index + 1)} class="bar">
-        <button type="button" aria-pressed={choices[index] === 'keep'} onclick={() => decide('keep')}>{text.no}</button>
-        <button type="button" aria-pressed={choices[index] === 'take'} onclick={() => decide('take')}>{text.yes}</button>
-      </div>
-      <small role="status">{choices[index] ? text.chosen + ' · ' + (choices[index] === 'take' ? text.yes : text.no) : text.none}</small>
-      {#if !complete && choices[index] && index === review.changes.length - 1}
-        <button type="button" onclick={() => { index = review!.changes.findIndex((_, i) => !choices[i]); }}>{text.pending}</button>
+      {#if view}
+        <small>{text.readWarning}</small>
+      {:else}
+        <div role="group" aria-label={text.change + ' ' + (index + 1)} class="bar">
+          <button type="button" aria-pressed={choices[index] === 'keep'} onclick={() => decide('keep')}>{text.no}</button>
+          <button type="button" aria-pressed={choices[index] === 'take'} onclick={() => decide('take')}>{text.yes}</button>
+        </div>
+        <small role="status">{choices[index] ? text.chosen + ' · ' + (choices[index] === 'take' ? text.yes : text.no) : text.none}</small>
+        {#if !complete && choices[index] && index === review.changes.length - 1}
+          <button type="button" onclick={() => { index = review!.changes.findIndex((_, i) => !choices[i]); }}>{text.pending}</button>
+        {/if}
       {/if}
     {/if}
     {#if complete && result !== undefined}
@@ -178,7 +204,8 @@
   [data-nano-revision] .pair { grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); }
   [data-nano-revision] .bar, [data-nano-revision] label.check { display: flex; align-items: center; gap: var(--unit); }
   [data-nano-revision] .bar { flex-wrap: wrap; justify-content: space-between; }
-  [data-nano-revision] :is(p, dd, dl) { margin: 0; }
+  [data-nano-revision] :is(p, dd, dl, ul) { margin: 0; }
+  [data-nano-revision] ul { padding-inline-start: 1.25em; }
   [data-nano-revision] :is(p, dd) { white-space: pre-wrap; }
   [data-nano-revision] .version { border-inline-start: 2px solid var(--edge); padding-inline-start: var(--unit); }
   [data-nano-revision] mark { color: inherit; background: color-mix(in srgb, var(--active) 16%, transparent); text-decoration: underline; }

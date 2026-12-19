@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { test, expect } from './browserFixture';
 import type { WorkStatusHandleV1, WorkStatusOptionsV1, WorkStatusV1 } from '../../../contracts/work-status-v1';
+import type { RevisionReadHandleV1, RevisionReadOptionsV1, RevisionReviewHandleV1, RevisionReviewOptionsV1 } from '../../../contracts/revision-review-v1';
 
 declare global { interface Window {
   mountWorkStatus(target: HTMLElement, options: WorkStatusOptionsV1): WorkStatusHandleV1;
@@ -447,4 +448,110 @@ test('changing owner fences in-flight history, attachment and approval results; 
   expect(await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--piui-bg').trim())).toBe('');
   expect(errors).toEqual([]);
   await page.evaluate(() => window.nanoConversationFixture.dispose());
+});
+
+interface RevisionBundle {
+  mountRevisionRead(target: HTMLElement, options: RevisionReadOptionsV1): RevisionReadHandleV1;
+  mountRevisionReview(target: HTMLElement, options: RevisionReviewOptionsV1): RevisionReviewHandleV1;
+}
+declare global { interface Window { nanoRevision: { bundle: RevisionBundle; read: RevisionReadHandleV1; review: RevisionReviewHandleV1; applied: string[][]; refused: boolean[] } } }
+
+test('published revisions compare view-only while the draft editor keeps its hand-off', async ({ page }) => {
+  const errors: string[] = [];
+  const requests: string[] = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('request', request => requests.push(new URL(request.url()).pathname));
+  await page.setViewportSize({ width: 320, height: 640 });
+  await page.goto('/tests/conversation-host.html');
+  await page.waitForFunction(() => !!window.nanoConversationFixture);
+  const persistedBefore = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage)));
+  await page.evaluate(async () => {
+    const entry: string = '/dist-conversation/nano-conversation.js';
+    const bundle = await import(entry) as RevisionBundle;
+    const read = document.createElement('section');
+    const edit = document.createElement('section');
+    read.id = 'revision-read';
+    edit.id = 'revision-edit';
+    document.body.prepend(read, edit);
+    const valid: RevisionReadOptionsV1 = { contractVersion: 1, language: 'ru', earlierLabel: 'Ред. 1', laterLabel: 'Ред. 2',
+      earlier: '1. Срок оплаты 5 дней\n2. Штраф 1 %\n3. Порядок приёмки',
+      later: '1. Срок оплаты 7 дней\n3. Порядок приёмки\n2. Штраф 1 %\n4. Приложение № 1' };
+    const refuses = (options: unknown) => { try { bundle.mountRevisionRead(read, options as RevisionReadOptionsV1); return false; } catch { return true; } };
+    // No label, a hidden control character, an editor callback or another contract never mounts.
+    const refused = [{ ...valid, earlierLabel: ' ' }, { ...valid, later: 'Скрытый' + String.fromCharCode(0x202e) + 'символ' },
+      { ...valid, apply: () => true }, { ...valid, contractVersion: 2 }].map(refuses);
+    const handle = bundle.mountRevisionRead(read, valid);
+    refused.push(refuses(valid));
+    const applied: string[][] = [];
+    window.nanoRevision = { bundle, read: handle, applied, refused,
+      review: bundle.mountRevisionReview(edit, { contractVersion: 1, language: 'ru',
+        original: 'Вводная часть\nСрок 5 дней', revision: 'Вводная часть\nСрок 7 дней',
+        apply: (text, source) => { applied.push([text, source]); return true; } }) };
+  });
+  expect(await page.evaluate(() => window.nanoRevision.refused)).toEqual([true, true, true, true, true]);
+
+  const read = page.locator('#revision-read');
+  await expect(read.getByRole('group', { name: 'Сравнение опубликованных редакций · только просмотр', exact: true })).toBeVisible();
+  await expect(read).toContainText('Сравниваются только опубликованные фрагменты, а не исходные файлы. Одна строка — один фрагмент.');
+  await expect(read.getByRole('listitem')).toHaveText(['Ред. 1 · фрагментов: 3', 'Ред. 2 · фрагментов: 4']);
+  // Nothing to edit, decide, confirm or hand off.
+  await expect(read.getByRole('textbox')).toHaveCount(0);
+  await expect(read.getByRole('checkbox')).toHaveCount(0);
+  for (const name of ['Перенести в черновик', 'Принять правку', 'Оставить как было', 'Изменить тексты и начать заново', 'Показать правки']) {
+    await expect(read.getByRole('button', { name, exact: true })).toHaveCount(0);
+  }
+  await page.evaluate(() => window.nanoRevision.read.focus());
+  const summary = read.getByText(/^Найдено правок: \d+$/);
+  await expect(summary).toBeFocused();
+  const total = Number((await summary.textContent())!.replace(/\D/g, ''));
+  expect(total).toBeGreaterThan(1);
+  await expect(read.locator('.version strong').first()).toContainText('Было · Ред. 1');
+  await expect(read.locator('.version strong').last()).toContainText('Стало · Ред. 2');
+  await expect(read.locator('.version strong').last()).toContainText('фрагмент');
+
+  // Keyboard only: the disabled Back is skipped, then the change list and Next.
+  const list = read.getByRole('combobox', { name: 'Правка', exact: true });
+  const next = read.getByRole('button', { name: 'Далее', exact: true });
+  await page.keyboard.press('Tab');
+  await expect(list).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(next).toBeFocused();
+  for (let step = 1; step < total; step++) await next.press('Enter');
+  await expect(next).toBeDisabled();
+  await expect(list).toHaveValue(String(total - 1));
+  await expect(read.getByRole('textbox')).toHaveCount(0);
+  await expect(read.getByRole('checkbox')).toHaveCount(0);
+  await expect(read).not.toContainText(/черновик/i);
+  await expect(read).toContainText('оригинал запросите у владельца документа');
+  expect(await read.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+
+  // The same component keeps its original draft path and hand-off.
+  const edit = page.locator('#revision-edit');
+  await edit.getByRole('button', { name: 'Показать правки', exact: true }).click();
+  await edit.getByRole('button', { name: 'Принять правку', exact: true }).click();
+  await edit.getByRole('checkbox').check();
+  await edit.getByRole('button', { name: 'Перенести в черновик', exact: true }).click();
+  await expect(edit.getByText('Итог перенесён. Закройте сравнение, чтобы работать с черновиком.')).toBeVisible();
+  expect(await page.evaluate(() => window.nanoRevision.applied)).toEqual([['Вводная часть\nСрок 7 дней', 'Вводная часть\nСрок 5 дней']]);
+
+  // Disposal removes both published texts; a disposed handle cannot focus or remount anything.
+  await page.evaluate(() => { const { read, review } = window.nanoRevision; read.dispose(); read.dispose(); read.focus(); review.dispose(); });
+  await expect(read).toBeEmpty();
+  await expect(edit).toBeEmpty();
+  await expect(page.getByText('Срок оплаты', { exact: false })).toHaveCount(0);
+
+  // English labels on the same entry.
+  await page.evaluate(() => {
+    window.nanoRevision.read = window.nanoRevision.bundle.mountRevisionRead(document.getElementById('revision-read')!, {
+      contractVersion: 1, language: 'en', earlierLabel: 'Rev. 1', laterLabel: 'Rev. 2', earlier: 'A\nB', later: 'A\nC' });
+  });
+  await expect(read.getByRole('group', { name: 'Published revisions compared · view only', exact: true })).toBeVisible();
+  await expect(read.getByRole('listitem')).toHaveText(['Rev. 1 · fragments: 2', 'Rev. 2 · fragments: 2']);
+  await expect(read.getByRole('button', { name: 'Use as draft', exact: true })).toHaveCount(0);
+  await page.evaluate(() => window.nanoRevision.read.dispose());
+  await expect(read).toBeEmpty();
+
+  expect(errors).toEqual([]);
+  expect(requests.every(path => ['/tests/conversation-host.html', '/dist-conversation/nano-conversation.js', '/dist-conversation/nano-conversation.css'].includes(path))).toBe(true);
+  expect(await page.evaluate(() => Object.fromEntries(Object.entries(localStorage)))).toEqual(persistedBefore);
 });

@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GraphDraftPersistence, GraphDraftSaveRequest, GraphDraftSnapshot } from '../../../../../contracts/graph-drafts-v1';
 import { parseSystemFile } from '../../features/orchestration/systemFile';
-import { PortableGraphDraft } from './portableGraphDraft.svelte';
+import { forgetGraphBlockStorage, graphBlockStorageScope, PortableGraphDraft, type GraphBlockStorageScope } from './portableGraphDraft.svelte';
 
 const fixture = readFileSync(new URL('../../../../../examples/systems/structured-review.piui.json', import.meta.url), 'utf8');
 
@@ -296,5 +296,137 @@ describe('portable graph draft integration boundary', () => {
     editor.redo();
     expect(editor.graph.nodes[0].task).toBe('Edited task');
     expect(editor.graph.nodes[1].review).toEqual(parseSystemFile(fixture).agents[1].review);
+  });
+});
+
+describe('block place storage scope', () => {
+  const PARTITION_A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+  const PARTITION_B = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+
+  function memoryStorage(): { values: Map<string, string>; touches: string[]; api: Storage } {
+    const values = new Map<string, string>(), touches: string[] = [];
+    const api = {
+      get length() { touches.push('length'); return values.size; },
+      key(index: number) { touches.push('key'); return [...values.keys()][index] ?? null; },
+      getItem(key: string) { touches.push(`get:${key}`); return values.get(key) ?? null; },
+      setItem(key: string, value: string) { touches.push(`set:${key}`); values.set(key, value); },
+      removeItem(key: string) { touches.push(`remove:${key}`); values.delete(key); },
+      clear() { touches.push('clear'); values.clear(); },
+    } as Storage;
+    return { values, touches, api };
+  }
+
+  async function savedWithMovedOutput(editor: PortableGraphDraft): Promise<string> {
+    editor.setCreationProfile({ harness: 'hermes', permissionMode: 'native', model: 'smart', models: ['smart'] });
+    editor.addAgent({ x: 60, y: 100 });
+    editor.rename('Private pipeline name');
+    editor.updateNode(editor.selectedId, { task: 'Private task text' });
+    editor.movedNodes([], { output: { x: 901, y: 41 } });
+    expect(await editor.save()).toBe(true);
+    return editor.graph.id;
+  }
+
+  afterEach(() => { vi.unstubAllGlobals(); });
+
+  it('keeps the historic shared scope when the parameter is omitted', async () => {
+    const disk = memoryStorage();
+    vi.stubGlobal('localStorage', disk.api);
+    const editor = new PortableGraphDraft(storage());
+    expect(editor.blockStorageMode).toBe('shared');
+    const id = await savedWithMovedOutput(editor);
+    expect([...disk.values.keys()]).toEqual([`piui.graph.blocks.portable.${id}`]);
+    const graph = editor.graph;
+    editor.dispose();
+    expect(editor.graph).toBe(graph);
+  });
+
+  it('with null touches no storage, keeps places in this instance only and clears everything on dispose', async () => {
+    const disk = memoryStorage();
+    vi.stubGlobal('localStorage', disk.api);
+    const host = storage();
+    const editor = new PortableGraphDraft(host, undefined, null);
+    expect(editor.blockStorageMode).toBe('memory');
+    const id = await savedWithMovedOutput(editor);
+    editor.newDraft();
+    expect(await editor.open(id)).toBe(true);
+    expect(editor.graph.layout?.output).toEqual({ x: 901, y: 41 });
+    expect(disk.touches).toEqual([]);
+
+    const other = new PortableGraphDraft(host, undefined, null);
+    expect(await other.open(id)).toBe(true);
+    expect(other.graph.layout?.output).not.toEqual({ x: 901, y: 41 });
+
+    editor.pendingDocument = '{';
+    editor.errors = ['Earlier error'];
+    let resolve: (value: GraphDraftSnapshot | null) => void = () => {};
+    host.load = () => new Promise<GraphDraftSnapshot | null>(done => { resolve = done; });
+    const late = other.open(id);
+    editor.dispose();
+    other.dispose();
+    resolve(host.values.get(id) ?? null);
+    expect(await late).toBe(false);
+    for (const retired of [editor, other]) {
+      expect(retired.graph.nodes).toEqual([]);
+      expect(retired.graph.name).toBe('');
+      expect(retired.summaries).toEqual([]);
+      expect(retired.revision).toBeNull();
+      expect(retired.errors).toEqual([]);
+      expect(retired.pendingDocument).toBeUndefined();
+      expect(retired.creationProfile).toBeNull();
+      expect(retired.dirty).toBe(false);
+      expect(retired.unavailable).toBe(true);
+    }
+    expect(disk.touches).toEqual([]);
+  });
+
+  it('fails closed to memory for anything that is not an issued partition', () => {
+    for (const value of ['short', 'name@example.com', 'a'.repeat(21), 'a'.repeat(129), 'has.dot.aaaaaaaaaaaaaaaaaaaa', 42, null, undefined, {}]) {
+      expect(graphBlockStorageScope(value)).toBeNull();
+    }
+    const forged = Object.freeze({ kind: 'graph-block-partition' }) as unknown as GraphBlockStorageScope;
+    expect(new PortableGraphDraft(storage(), undefined, forged).blockStorageMode).toBe('memory');
+    expect(new PortableGraphDraft(storage(), undefined, graphBlockStorageScope(PARTITION_A)).blockStorageMode).toBe('partition');
+  });
+
+  it('isolates partitions, writes only coordinates and forgets exactly one partition', async () => {
+    const disk = memoryStorage();
+    vi.stubGlobal('localStorage', disk.api);
+    disk.values.set('piui.graph.blocks.local-workspace.graph', '{"start":{"x":1,"y":2},"output":{"x":3,"y":4}}');
+    const host = storage();
+    const scopeA = graphBlockStorageScope(PARTITION_A), scopeB = graphBlockStorageScope(PARTITION_B);
+    const first = new PortableGraphDraft(host, undefined, scopeA);
+    const id = await savedWithMovedOutput(first);
+    const keyA = `piui.graph.blocks.portable~${PARTITION_A}.${id}`;
+    expect(disk.values.has(keyA)).toBe(true);
+    expect(disk.values.has(`piui.graph.blocks.portable.${id}`)).toBe(false);
+    for (const value of disk.values.values()) expect(value).not.toMatch(/Private|smart|hermes/);
+    expect(JSON.parse(disk.values.get(keyA)!)).toEqual(first.graph.layout);
+
+    const sameAccountLater = new PortableGraphDraft(host, undefined, graphBlockStorageScope(PARTITION_A));
+    expect(await sameAccountLater.open(id)).toBe(true);
+    expect(sameAccountLater.graph.layout?.output).toEqual({ x: 901, y: 41 });
+    const otherAccount = new PortableGraphDraft(host, undefined, scopeB);
+    expect(await otherAccount.open(id)).toBe(true);
+    expect(otherAccount.graph.layout?.output).not.toEqual({ x: 901, y: 41 });
+
+    first.dispose();
+    expect(disk.values.has(keyA)).toBe(true);
+    forgetGraphBlockStorage(scopeA);
+    expect(disk.values.has(keyA)).toBe(false);
+    expect(disk.values.has('piui.graph.blocks.local-workspace.graph')).toBe(true);
+    forgetGraphBlockStorage(null);
+    forgetGraphBlockStorage(undefined);
+    expect(disk.values.size).toBe(1);
+  });
+
+  it('keeps an unsafe graph id out of a partition key', async () => {
+    const disk = memoryStorage();
+    vi.stubGlobal('localStorage', disk.api);
+    const editor = new PortableGraphDraft(storage(), undefined, graphBlockStorageScope(PARTITION_A));
+    editor.importText(fixture);
+    expect(editor.saveAsNew()).toBe(true);
+    editor.graph = { ...editor.graph, id: 'unsafe.id/with@chars' };
+    expect(await editor.save()).toBe(true);
+    expect([...disk.values.keys()].some(key => key.includes('unsafe'))).toBe(false);
   });
 });

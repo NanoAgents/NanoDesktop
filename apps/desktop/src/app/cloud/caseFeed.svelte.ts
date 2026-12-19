@@ -3,7 +3,7 @@ import type { CaseDesk, CasePost, CaseView, CaseReceipt } from '../../../../../c
 import { cloudCaseClient } from '../../host-api/nanoCloudCases';
 import { CaseFailure, cloudCaseActions, validReceipt } from '../../host-api/nanoCloudCasesV2';
 import { nanoCloudError, NANO_CLOUD_ERROR_COPY } from '../../host-api/nanoCloudErrors';
-import { requestFence } from '../../shared/location/workLocation';
+import { requestFence, sameHostFence } from '../../shared/location/workLocation';
 import { hasCloudFamily } from '../../shared/location/cloudFamilies';
 import type { WorkLocationStore } from '../location/locationStore.svelte';
 import { blockedByPending, caseJournal, type PendingCase } from './caseJournal';
@@ -82,10 +82,12 @@ export class CaseFeed {
     this.owner = owner;
     this.journal = caseJournal(owner.activeKey);
     const generation = owner.cloudOwnerGeneration;
+    const bound = owner.cloudFence;
     const current = () => {
       const fence = owner.cloudFence;
-      return this.mounted && owner.casesShown && owner.canReadCases && fence && generation === owner.cloudOwnerGeneration
-        ? requestFence(fence, generation) : undefined;
+      return this.mounted && owner.casesShown && owner.canReadCases && fence && bound
+        && sameHostFence(fence, bound) && generation === owner.cloudOwnerGeneration
+        ? requestFence(bound, generation) : undefined;
     };
     this.base = cloudCaseClient(current);
     this.client = hasCloudFamily(owner.offered, { id: 'business', version: 2 }) ? cloudCaseActions(current) : undefined;

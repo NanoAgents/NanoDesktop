@@ -14,6 +14,8 @@
 //! or of a known type whose payload does not have its known shape, becomes
 //! the generic `unknown` message instead of failing the stream.
 
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -811,12 +813,30 @@ pub struct NanoCloudFamilyV1 {
 }
 
 /// `CloudLocationContextV1`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NanoCloudLocationContextV1 {
     pub location: NanoCloudLocationV1,
     pub account_generation: u64,
     pub families: Vec<NanoCloudFamilyV1>,
+    /// Opaque host-issued stamp of the adopted cloud ownership boundary.
+    /// Always populated by `NanoCloud::context()` when `context` is `Some`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub custody_stamp: Option<String>,
+}
+
+impl fmt::Debug for NanoCloudLocationContextV1 {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("NanoCloudLocationContextV1")
+            .field("location", &self.location)
+            .field("account_generation", &self.account_generation)
+            .field("families", &self.families)
+            .field(
+                "custody_stamp",
+                &self.custody_stamp.as_ref().map(|_| "<redacted>"),
+            )
+            .finish()
+    }
 }
 
 /// The proposed context answer of the facade (`NanoCloudContextWireV1`).
@@ -889,5 +909,6 @@ pub(crate) fn context(
             id: NanoCloudFamilyIdV1::Conversations,
             version: 1,
         }],
+        custody_stamp: None,
     }))
 }

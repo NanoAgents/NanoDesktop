@@ -1,10 +1,12 @@
 /**
  * Additive cloud-family discovery (ADR-084).
  *
- * The v1 location identity, stable storage key and host fence are unchanged.
- * `nano_cloud_context_v1` continues to return its exact v1 projection, containing
+ * The v1 location identity, stable storage key and local fence are unchanged.
+ * `nano_cloud_context_v1` continues to return its v1 projection, containing
  * only conversations version 1. A new client asks `nano_cloud_context_v2` for
  * the families it can actually use. Neither command authorizes an operation.
+ * Both answer context protocol 3 (`NANO_CLOUD_CONTEXT_PROTOCOL_V3`,
+ * work-location-v1.ts) with the same host `custodyStamp` for one custody.
  *
  * The HTTP context keeps conversations v1 and may add family/version pairs.
  * The Rust host intersects that declaration with implementations registered in
@@ -35,6 +37,7 @@ import type {
 export type { CloudWorkLocationV1, HostFenceV1, LocationKeyV1, RequestFenceV1, WorkLocationV1 };
 
 export const NANO_CLOUD_CONTEXT_COMMAND_V2 = 'nano_cloud_context_v2' as const;
+/** The answer protocol of `nano_cloud_context_v2` before custody stamps; refused since context protocol 3. */
 export const NANO_CLOUD_CONTEXT_PROTOCOL_V2 = 2 as const;
 
 export const CLOUD_FAMILY_VERSIONS_V2 = {
@@ -80,11 +83,14 @@ export interface CloudLocationContextV2 {
   readonly accountGeneration: number;
   /** Each pair once, including conversations v1. Both conversation versions may be present. */
   readonly families: readonly CloudFamilyV2[];
+  /** Opaque 128-bit base64url custody stamp matching v1 for this location custody. Local IPC only. */
+  readonly custodyStamp: string;
 }
 
 /** No credential, header, endpoint or selected JavaScript identity is returned. */
 export interface NanoCloudContextAnswerV2 {
-  readonly protocol: 2;
+  /** Context protocol 3; any other value is an incompatible host. */
+  readonly protocol: 3;
   /** Absent under precisely the same custody/availability rules as context v1. */
   readonly context: CloudLocationContextV2 | null;
 }

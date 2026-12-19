@@ -901,6 +901,7 @@ async fn located_with(families: Value, safe_mode: bool) -> Located {
     let fence = NanoCloudHostFenceV1 {
         location: context.location.key(),
         account_generation: Some(context.account_generation),
+        custody_stamp: context.custody_stamp,
     };
     let cloud = if safe_mode {
         NanoCloud::new(account.clone(), true)
@@ -1207,9 +1208,11 @@ async fn the_v1_context_stays_exact_and_both_projections_are_one_custody() {
     );
     assert_eq!(v1.location.key(), v2.location.key());
     assert_eq!(v1.account_generation, v2.account_generation);
+    assert_eq!(v1.custody_stamp, v2.custody_stamp);
     let fence = NanoCloudHostFenceV1 {
         location: v2.location.key(),
         account_generation: Some(v2.account_generation),
+        custody_stamp: v2.custody_stamp,
     };
     assert_eq!(fence, t.fence);
     // A handle survives further reads of either projection: the same
@@ -1246,7 +1249,10 @@ async fn the_v1_context_stays_exact_and_both_projections_are_one_custody() {
     let fence = NanoCloudHostFenceV1 {
         location: v2.location.key(),
         account_generation: Some(v2.account_generation),
+        custody_stamp: v2.custody_stamp,
     };
+    assert_ne!(fence, t.fence);
+    every_command_refused(&t, &t.fence, NanoCloudErrorCodeV1::StaleFence).await;
     every_command_refused(&t, &fence, NanoCloudErrorCodeV1::FeatureUnavailable).await;
 }
 
@@ -2125,6 +2131,7 @@ async fn another_location_drops_the_handles_and_a_sign_out_refuses_them_without_
     let fence = NanoCloudHostFenceV1 {
         location: context.location.key(),
         account_generation: Some(context.account_generation),
+        custody_stamp: context.custody_stamp,
     };
     assert_ne!(fence, t.fence);
     let before = t.rich.state().calls.len();
@@ -2180,6 +2187,7 @@ async fn relocate(t: &mut Located) {
     t.fence = NanoCloudHostFenceV1 {
         location: context.location.key(),
         account_generation: Some(context.account_generation),
+        custody_stamp: context.custody_stamp,
     };
 }
 

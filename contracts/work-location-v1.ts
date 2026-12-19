@@ -30,6 +30,19 @@
  */
 
 export const WORK_LOCATION_PROTOCOL = 1 as const;
+/** Exact wire shape of the host's opaque 128-bit base64url custody stamp (no padding). */
+export const CUSTODY_STAMP_RE_V1 = /^[A-Za-z0-9_-]{22}$/;
+
+/**
+ * Context protocol 3: the `protocol` that both `nano_cloud_context_v1` and
+ * `nano_cloud_context_v2` answer since the host issues the custody stamp.
+ * Before it those commands answered 1 and 2 and carried no stamp. The
+ * WebView accepts only this value, so a host that cannot bind a cloud fence
+ * to its custody offers no cloud location, and an older WebView refuses a
+ * protocol 3 answer instead of building a fence without the stamp. The
+ * location identity, its key and the local fence are unchanged.
+ */
+export const NANO_CLOUD_CONTEXT_PROTOCOL_V3 = 3 as const;
 
 export interface LocalWorkLocationV1 {
   readonly kind: 'local';
@@ -82,6 +95,16 @@ export interface HostFenceV1 {
    * a non-negative safe integer.
    */
   readonly accountGeneration: number | null;
+  /**
+   * Opaque 128-bit base64url custody stamp issued by the Rust host for
+   * the active cloud location (`CUSTODY_STAMP_RE_V1`, context protocol 3).
+   * Required on every cloud fence and absent (`undefined`) on a local fence.
+   * The host refuses a cloud fence without the current stamp with
+   * `stale-fence` before admission, authorization or any request. Local
+   * main-window IPC only: never persisted, logged, exported or sent over the
+   * network.
+   */
+  readonly custodyStamp?: string;
 }
 
 /**
@@ -125,4 +148,9 @@ export interface CloudLocationContextV1 {
    * the whole context invalid: the WebView refuses it and offers no cloud.
    */
   readonly families: readonly CloudFamilyV1[];
+  /**
+   * Opaque 128-bit base64url custody stamp issued by the host for this
+   * location custody (`CUSTODY_STAMP_RE_V1`). Local main-window IPC only.
+   */
+  readonly custodyStamp: string;
 }

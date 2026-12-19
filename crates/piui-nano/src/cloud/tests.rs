@@ -634,6 +634,7 @@ fn host_events_and_answers_have_the_fixture_shape() {
     let fence = NanoCloudHostFenceV1 {
         location: text(at(current, "location")).to_owned(),
         account_generation: Some(number(at(current, "accountGeneration"))),
+        custody_stamp: None,
     };
     let event = |frame: StreamFrame| {
         to_value(NanoCloudStreamEventV1 {
@@ -776,14 +777,14 @@ fn host_events_and_answers_have_the_fixture_shape() {
         (
             "context",
             to_value(NanoCloudContextAnswerV1 {
-                protocol: NanoCloudProtocolV1,
+                protocol: NanoCloudContextProtocolV3,
                 context: Some(host_context),
             }),
         ),
         (
             "context",
             to_value(NanoCloudContextAnswerV1 {
-                protocol: NanoCloudProtocolV1,
+                protocol: NanoCloudContextProtocolV3,
                 context: None,
             }),
         ),
@@ -1233,9 +1234,17 @@ async fn open_location(cloud: &NanoCloud) -> NanoCloudHostFenceV1 {
         .expect("context")
         .context
         .expect("a cloud location");
+    assert!(
+        context
+            .custody_stamp
+            .as_deref()
+            .is_some_and(crate::pkce::is_custody_stamp),
+        "host context always carries a valid opaque custody stamp"
+    );
     NanoCloudHostFenceV1 {
         location: context.location.key(),
         account_generation: Some(context.account_generation),
+        custody_stamp: context.custody_stamp,
     }
 }
 
@@ -1526,6 +1535,7 @@ async fn safe_mode_signed_out_and_stale_fences_make_no_nano_request() {
                     .wrapping_add(listed)
                     .wrapping_sub(fixture_generation)
             }),
+            custody_stamp: fence.custody_stamp.clone(),
         };
         let before = requests(&server);
         let answered = cloud.conversations(fenced(&candidate)).await;
@@ -1548,6 +1558,24 @@ async fn safe_mode_signed_out_and_stale_fences_make_no_nano_request() {
                 assert_eq!(requests(&server), before, "{}", at(case, "case"));
             }
         }
+    }
+
+    // Missing or mismatched custody stamp is refused before any network call.
+    for bad_stamp in [
+        None,
+        Some("AAAAAAAAAAAAAAAAAAAAAA".to_owned()),
+        Some(String::new()),
+    ] {
+        let candidate = NanoCloudHostFenceV1 {
+            custody_stamp: bad_stamp,
+            ..fence.clone()
+        };
+        let before = requests(&server);
+        assert_eq!(
+            refusals(&cloud, &candidate).await,
+            vec![NanoCloudErrorCodeV1::StaleFence; 7]
+        );
+        assert_eq!(requests(&server), before);
     }
 
     account.sign_out(false).await.expect("signed out");

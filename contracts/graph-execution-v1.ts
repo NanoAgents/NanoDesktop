@@ -66,6 +66,24 @@ export interface GraphCloudRunV1 {
   readonly pauseCode?: string | null;
   readonly parentRunId?: string | null;
   readonly parentStepId?: string | null;
+  /** Additive. Only on a fresh read of a top-level run; absent on older hosts and command receipts. */
+  readonly usage?: GraphCloudRunUsageV1 | null;
+}
+
+/**
+ * Attempts recorded by the server under one top-level run and its nested runs. Every number is null unless
+ * `kind` is `recorded`. `confirmedCredits` is null while any attempt is unpriced: an unknown price is never zero. * Credits may be fractional. No money, provider or model is part of this summary. Additive within port 1: a port
+ * that renders the summary marks that element `data-graph-usage`, so a host keeps its own summary when it is absent.
+ */
+export interface GraphCloudRunUsageV1 {
+  readonly kind: 'recorded' | 'partial' | 'unmetered';
+  readonly attempts?: number | null;
+  readonly unpriced?: number | null;
+  readonly confirmedCredits?: number | null;
+  readonly inputTokens?: number | null;
+  readonly outputTokens?: number | null;
+  /** Model attempts that reported no tokens. */
+  readonly withoutTokens?: number | null;
 }
 
 export interface GraphCloudResultV1 {

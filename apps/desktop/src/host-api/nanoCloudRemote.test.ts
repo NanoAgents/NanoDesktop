@@ -10,10 +10,13 @@ import { hostInvoke, hostListen } from './transport';
 
 vi.mock('./transport', () => ({ hostRemote: true, hostInvoke: vi.fn(), hostListen: vi.fn() }));
 
+const STAMP = 'rmtStamp00000000000001';
+
 it('never routes credentials, messages, files or company pages through a remote desktop peer', async () => {
-  const fence = requestFence(hostFence({
+  const location = {
     kind: 'cloud', accountId: 'usr_synthetic01', workspaceId: 'ws_synthetic01', profileId: 'prf_101',
-  }, 2), 1);
+  } as const;
+  const fence = requestFence(hostFence(location, 2, STAMP), 1);
   expect(await nanoCloudHost.context()).toBeNull();
   expect(await nanoCloudContextHost.context()).toBeNull();
   await expect(nanoCloudHost.subscribe(() => undefined)).rejects.toMatchObject({ code: 'stale-fence' });
@@ -22,8 +25,10 @@ it('never routes credentials, messages, files or company pages through a remote 
   await expect(nanoCloudRichHost.pickFiles(fence)).rejects.toMatchObject({ code: 'stale-fence' });
   await expect(cloudCaseClient(() => fence).list()).rejects.toMatchObject({ code: 'stale-fence' });
   const assistants = cloudShortcutClient({
-    location: { kind: 'cloud', accountId: 'usr_synthetic01', workspaceId: 'ws_synthetic01', profileId: 'prf_101' },
-    accountGeneration: 2, families: [
+    location,
+    accountGeneration: 2,
+    custodyStamp: STAMP,
+    families: [
       { id: 'conversations', version: 1 }, { id: 'assistantcreate', version: 1 },
       { id: 'business', version: 1 }, { id: 'businessaudit', version: 1 },
     ],

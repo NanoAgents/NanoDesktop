@@ -40,6 +40,7 @@ pub mod execution_identity;
 pub mod execution_pairing;
 pub mod execution_work;
 pub mod external_providers;
+pub mod graphs;
 pub mod loopback;
 pub mod oauth;
 pub mod openai_subscription;

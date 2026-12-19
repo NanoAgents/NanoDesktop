@@ -18,6 +18,7 @@
   import { statusLabel } from '../../features/workspace/workspaceState';
   import { Badge, Button, EmptyState, IconButton, Menu, Skeleton, matchesShortcut, toasts } from '../../lib/ui';
   import type { ConversationMessageAction } from '../../../../../contracts/conversation-presentation-v1';
+  import { WORK_TRANSFER_STATUS_COMMAND } from '../../../../../contracts/work-transfer-status-v1';
   import { readWorkspaceHistory } from '../../host-api/workspaceHistory';
   import { harnessMeta } from '../harnessMeta';
   import ApprovalCard from './ApprovalCard.svelte';
@@ -63,7 +64,7 @@
   import NanoPetStatus from '../nano/NanoPetStatus.svelte';
   import { nanoAccount } from '../nano/nanoAccount.svelte';
   import { isNativeWorkHarness, NANO_WORK_STATUS_COPY, nanoWorkRecovery } from '../nano/nanoWorkRecovery.svelte';
-  import { remoteMode } from '../nano/remoteMode';
+  import { hostSupports, remoteMode } from '../nano/remoteMode';
   import { pairedDeviceName, sessionWorkStatus } from '../nano/sessionWorkStatus';
   import WorkStatus from '../../shared/work/WorkStatus.svelte';
   import type { InteractiveAppTarget, InteractiveReplyBlock } from '../interactive/decorate';
@@ -88,8 +89,11 @@
   const store = useWorkspace();
 
   const session = $derived(store.catalog.sessions.find((item) => item.id === sessionId));
-  const canReadWorkRecovery = $derived(!remoteMode && !store.safeMode
+  // Only a chat that can move has a transfer to report. A paired viewer reads just its public state,
+  // and only from a host that declared the read; an older host leaves the computer's role unknown.
+  const transferable = $derived(!store.safeMode
     && (session?.harness === 'nano' || isNativeWorkHarness(session?.harness)));
+  const canReadWorkRecovery = $derived(transferable && (!remoteMode || hostSupports(WORK_TRANSFER_STATUS_COMMAND)));
   const workRecovery = $derived(canReadWorkRecovery ? nanoWorkRecovery.get(sessionId) : undefined);
   $effect(() => {
     if (canReadWorkRecovery && (active || workRecovery === undefined)) {
@@ -137,7 +141,8 @@
   const loadError = $derived(store.errorFor(sessionId));
   const workStatus = $derived(sessionWorkStatus(session, snapshot,
     loadingNow || !!loadError || store.safeMode || store.hasEventGap(sessionId),
-    canReadWorkRecovery ? nanoWorkRecovery.confirmed(sessionId) : null, remoteMode, $pairedDeviceName));
+    canReadWorkRecovery ? nanoWorkRecovery.confirmed(sessionId) : null, remoteMode, $pairedDeviceName,
+    transferable && !canReadWorkRecovery));
   let checkingStatus = $state(false);
 
   async function checkStatus(): Promise<void> {

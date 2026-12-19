@@ -11,6 +11,7 @@
 import type { ConversationIdentity } from '../../../../../contracts/conversation-presentation-v1';
 import type { NanoAccountStateV1 } from '../../../../../contracts/nano-account-v1';
 import {
+  CUSTODY_STAMP_RE_V1,
   LOCAL_LOCATION_KEY_V1,
   workLocationKeyV1,
   type CloudFamilyIdV1,
@@ -32,11 +33,14 @@ const FAMILY_VERSIONS: { readonly [Id in CloudFamilyIdV1]: CloudFamilyV1['versio
 /** The host's identifiers are Rust strings: they never contain a lone UTF-16 surrogate. */
 const LONE_SURROGATE = /\p{Cs}/u;
 
-const NULL_RULE = 'The local location has no account generation and a cloud location always has one.';
+const NULL_RULE = 'The local location has no account generation or custody stamp and a cloud location always has both.';
 
 const isId = (value: unknown): value is string => typeof value === 'string' && value !== '' && !LONE_SURROGATE.test(value);
 
 const isGeneration = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+
+/** Exact wire shape of a host-issued 128-bit base64url custody stamp (22 ASCII chars, no padding). */
+export const isCustodyStamp = (value: unknown): value is string => typeof value === 'string' && CUSTODY_STAMP_RE_V1.test(value);
 
 /** The values of a plain object that has exactly `keys` as own data properties, else undefined. */
 function exact(value: unknown, keys: readonly string[]): Readonly<Record<string, unknown>> | undefined {
@@ -92,13 +96,13 @@ function parseFamilies(value: unknown): readonly CloudFamilyV1[] | undefined {
  * refuses the whole payload: nothing of it is offered.
  */
 export function parseCloudLocationContext(value: unknown): CloudLocationContextV1 | undefined {
-  const context = exact(value, ['location', 'accountGeneration', 'families']);
+  const context = exact(value, ['location', 'accountGeneration', 'families', 'custodyStamp']);
   if (context === undefined) return undefined;
   const location = parseWorkLocation(context.location);
   const families = parseFamilies(context.families);
-  const { accountGeneration } = context;
-  return location?.kind === 'cloud' && isGeneration(accountGeneration) && families !== undefined
-    ? Object.freeze({ location, accountGeneration, families })
+  const { accountGeneration, custodyStamp } = context;
+  return location?.kind === 'cloud' && isGeneration(accountGeneration) && families !== undefined && isCustodyStamp(custodyStamp)
+    ? Object.freeze({ location, accountGeneration, families, custodyStamp })
     : undefined;
 }
 
@@ -121,35 +125,48 @@ function locationOfKey(key: unknown): WorkLocationV1 | undefined {
 
 function validHostFence(fence: HostFenceV1): boolean {
   const location = locationOfKey(fence.location);
-  return location !== undefined
-    && (location.kind === 'local' ? fence.accountGeneration === null : isGeneration(fence.accountGeneration));
+  if (location === undefined) return false;
+  return location.kind === 'local'
+    ? fence.accountGeneration === null && fence.custodyStamp === undefined
+    : isGeneration(fence.accountGeneration) && isCustodyStamp(fence.custodyStamp);
 }
 
-/** The part of a fence the host verifies. Throws unless exactly the local location has no account generation. */
-export function hostFence(location: WorkLocationV1, accountGeneration: number | null): HostFenceV1 {
+/** The part of a fence the host verifies. Local has neither generation nor stamp; cloud always has both. */
+export function hostFence(location: WorkLocationV1, accountGeneration: number | null, custodyStamp?: string): HostFenceV1 {
   const checked = parseWorkLocation(location);
   if (checked === undefined) throw new TypeError('A fence needs a valid work location.');
-  const fence: HostFenceV1 = Object.freeze({ location: workLocationKeyV1(checked), accountGeneration });
-  if (!validHostFence(fence)) throw new TypeError(NULL_RULE);
-  return fence;
+  if (checked.kind === 'local') {
+    if (accountGeneration !== null || custodyStamp !== undefined) throw new TypeError(NULL_RULE);
+    return Object.freeze({ location: workLocationKeyV1(checked), accountGeneration: null });
+  }
+  if (!isGeneration(accountGeneration) || !isCustodyStamp(custodyStamp)) throw new TypeError(NULL_RULE);
+  return Object.freeze({ location: workLocationKeyV1(checked), accountGeneration, custodyStamp });
 }
 
 /** A request fence: the host part and the generation of the presentation owner that issues the request. */
 export function requestFence(host: HostFenceV1, ownerGeneration: number): RequestFenceV1 {
   if (!validHostFence(host)) throw new TypeError(NULL_RULE);
   if (!isGeneration(ownerGeneration)) throw new TypeError('An owner generation is a non-negative safe integer.');
-  return Object.freeze({ location: host.location, accountGeneration: host.accountGeneration, ownerGeneration });
+  if (host.accountGeneration === null) {
+    return Object.freeze({ location: host.location, accountGeneration: null, ownerGeneration });
+  }
+  if (!isCustodyStamp(host.custodyStamp)) throw new TypeError(NULL_RULE);
+  return Object.freeze({ location: host.location, accountGeneration: host.accountGeneration, custodyStamp: host.custodyStamp, ownerGeneration });
 }
 
 /** Exactly the host part of a fence, as a command sends it: the owner generation never leaves the WebView. */
 export function hostPart(fence: HostFenceV1): HostFenceV1 {
   if (!validHostFence(fence)) throw new TypeError(NULL_RULE);
-  return Object.freeze({ location: fence.location, accountGeneration: fence.accountGeneration });
+  if (fence.accountGeneration === null) {
+    return Object.freeze({ location: fence.location, accountGeneration: null });
+  }
+  if (!isCustodyStamp(fence.custodyStamp)) throw new TypeError(NULL_RULE);
+  return Object.freeze({ location: fence.location, accountGeneration: fence.accountGeneration, custodyStamp: fence.custodyStamp });
 }
 
-/** Equal location and account generation; an owner generation is not compared. */
+/** Equal location, account generation and custody stamp; an owner generation is not compared. */
 export function sameHostFence(a: HostFenceV1, b: HostFenceV1): boolean {
-  return a.location === b.location && a.accountGeneration === b.accountGeneration;
+  return a.location === b.location && a.accountGeneration === b.accountGeneration && a.custodyStamp === b.custodyStamp;
 }
 
 export function sameRequestFence(a: RequestFenceV1, b: RequestFenceV1): boolean {
@@ -165,9 +182,17 @@ export function sameRequestFence(a: RequestFenceV1, b: RequestFenceV1): boolean 
  * neither shown, stored nor acted on.
  */
 export function accepts(current: RequestFenceV1 | undefined, issued: RequestFenceV1, echoed: unknown): boolean {
-  if (current === undefined || !sameRequestFence(current, issued)) return false;
-  const echo = exact(echoed, ['location', 'accountGeneration']);
-  return echo !== undefined && echo.location === issued.location && echo.accountGeneration === issued.accountGeneration;
+  if (current === undefined || !validHostFence(issued) || !sameRequestFence(current, issued)) return false;
+  if (issued.accountGeneration === null) {
+    const echo = exact(echoed, ['location', 'accountGeneration']);
+    return echo !== undefined && echo.location === issued.location && echo.accountGeneration === null;
+  }
+  const echo = exact(echoed, ['location', 'accountGeneration', 'custodyStamp']);
+  return echo !== undefined
+    && echo.location === issued.location
+    && echo.accountGeneration === issued.accountGeneration
+    && isCustodyStamp(echo.custodyStamp)
+    && echo.custodyStamp === issued.custodyStamp;
 }
 
 // ---- availability and capabilities -----------------------------------------
@@ -214,24 +239,23 @@ export function cloudFamily(inputs: LocationInputs, id: CloudFamilyIdV1): CloudF
  * rebinding to a live fence; it is not implemented by this helper (ADR-084).
  */
 export function mayPersist(fence: HostFenceV1): boolean {
-  return fence.location === LOCAL_LOCATION_KEY_V1 && fence.accountGeneration === null;
+  return fence.location === LOCAL_LOCATION_KEY_V1 && fence.accountGeneration === null && fence.custodyStamp === undefined;
 }
 
 /**
  * Memory for account-scoped values (drafts, cached lists, snapshots), each
- * bound to the host fence it was set under. `get` answers a value only under
- * exactly that fence: it stays with its location while the shell shows
- * another one and is shown again on return within the same account
- * generation. `retire` drops every cloud value of another account
- * generation; local values are never retired.
+ * bound to the host fence (including custody stamp) it was set under. `get`
+ * answers a value only under exactly that fence: it stays with its location
+ * while the shell shows another one and is not returned once the host
+ * rotates the custody stamp. `retire` drops every cloud value of another
+ * account generation; local values are never retired.
  */
 export class FencedValues<T> {
   private readonly entries = new Map<string, { readonly fence: HostFenceV1; readonly value: T }>();
 
   set(fence: HostFenceV1, key: string, value: T): void {
-    if (!validHostFence(fence)) throw new TypeError(NULL_RULE);
-    const bound = Object.freeze({ location: fence.location, accountGeneration: fence.accountGeneration });
-    this.entries.set(JSON.stringify([fence.location, key]), { fence: bound, value });
+    const bound = hostPart(fence);
+    this.entries.set(JSON.stringify([bound.location, key]), { fence: bound, value });
   }
 
   get(current: HostFenceV1 | undefined, key: string): T | undefined {

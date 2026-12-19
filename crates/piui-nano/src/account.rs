@@ -38,16 +38,17 @@ use crate::net::{
     API_TIMEOUT, DEVICE_HEADER, SESSION_HEADER, ServerFailure, build_client, json_answer,
 };
 use crate::oauth::{self, TokenFailure, TokenSet};
-use crate::pkce::{PkcePair, random_token};
+use crate::pkce::{PkcePair, random_custody_stamp, random_token};
 use crate::secret::SecretString;
 use crate::status::{
     NanoAccountDeviceV1, NanoAccountProtocolV1, NanoAccountStateV1, NanoAccountStatusV1,
-    NanoAccountUserV1, NanoAccountWorkspaceV1, NanoCredentialStoreV1, NanoLinkV1,
+    NanoAccountUserV1, NanoAccountWorkspaceV1, NanoBusinessProtocolV3, NanoCredentialStoreV1,
+    NanoLinkV1,
 };
 use crate::store::{CredentialStore, NanoPrefs, PrefsFile, TokenVault, default_os_store};
 use crate::wire::{
     NanoCapabilitiesV1, NanoCloudLaunchV1, NanoDictationResultV1, NanoEntitlementsV1, NanoMeV1,
-    NanoModeIdV1, NanoServerErrorCodeV1, NanoUsageV1,
+    NanoModeIdV1, NanoServerErrorCodeV1, NanoUsageV1, NanoWorkspaceRoleV1,
 };
 
 pub mod avatar;
@@ -131,6 +132,10 @@ struct State {
     avatar_epoch: u64,
     /// Changes on every account, workspace or cloud entitlement transition.
     cloud_epoch: u64,
+    /// Changes on every business ownership boundary transition, including A -> B -> A.
+    business_epoch: u64,
+    /// Opaque random stamp for the current business ownership boundary.
+    business_custody_stamp: Option<String>,
     phase: NanoAccountStateV1,
     server: Option<Arc<ServerDescription>>,
     capabilities: Option<NanoCapabilitiesV1>,
@@ -166,6 +171,34 @@ fn cloud_eligible(s: &State) -> bool {
     })
 }
 
+type BusinessCustodyKey = (
+    u64,
+    String,
+    String,
+    Option<NanoWorkspaceRoleV1>,
+    Option<String>,
+);
+
+/// What business ownership depends on: signed-in phase, account generation,
+/// selected workspace, device, and that workspace's role and profile.
+/// Any transition (including workspace A -> B -> A, role/profile refresh,
+/// offline, sign-out or expiry) rotates the opaque ownership stamp.
+fn business_custody_key(s: &State) -> Option<BusinessCustodyKey> {
+    if s.phase != NanoAccountStateV1::SignedIn {
+        return None;
+    }
+    let workspace_id = s.selected.clone()?;
+    let device_id = s.device.as_ref()?.id.clone();
+    let workspace = s.workspaces.iter().find(|w| w.id == workspace_id);
+    Some((
+        s.generation,
+        workspace_id,
+        device_id,
+        workspace.map(|w| w.role),
+        workspace.and_then(|w| w.profile_id.clone()),
+    ))
+}
+
 /// The account's side of cloud custody, read under one lock so that the
 /// epoch and what it describes belong together. A watch wakeup alone cannot
 /// tell a round trip (workspace A -> B -> A) from no change, because status
@@ -194,6 +227,7 @@ impl State {
         self.refresh_token = None;
         self.access = None;
         self.sign_in = None;
+        self.business_custody_stamp = None;
     }
 }
 
@@ -218,6 +252,11 @@ impl Inner {
             credential_store: s.credential_store,
             busy: s.busy > 0 || s.phase == NanoAccountStateV1::SigningIn,
             last_error: s.last_error,
+            business_protocol: s
+                .business_custody_stamp
+                .is_some()
+                .then_some(NanoBusinessProtocolV3),
+            business_custody_stamp: s.business_custody_stamp.clone(),
         }
     }
 
@@ -226,12 +265,22 @@ impl Inner {
         let mut s = self.lock();
         let avatar_before = avatar::custody_key(&s);
         let cloud_before = cloud_custody_key(&s);
+        let business_before = business_custody_key(&s);
         let result = change(&mut s);
         if avatar_before != avatar::custody_key(&s) {
             s.avatar_epoch += 1;
         }
         if cloud_before != cloud_custody_key(&s) {
             s.cloud_epoch += 1;
+        }
+        let business_after = business_custody_key(&s);
+        if business_before != business_after {
+            s.business_epoch += 1;
+            s.business_custody_stamp = if business_after.is_some() {
+                random_custody_stamp()
+            } else {
+                None
+            };
         }
         s.revision += 1;
         let status = self.snapshot(&s);
@@ -308,6 +357,8 @@ impl NanoAccount {
             generation: 0,
             avatar_epoch: 0,
             cloud_epoch: 0,
+            business_epoch: 0,
+            business_custody_stamp: None,
             phase: NanoAccountStateV1::SignedOut,
             server: None,
             capabilities: None,
@@ -340,6 +391,8 @@ impl NanoAccount {
             credential_store: None,
             busy: false,
             last_error: None,
+            business_protocol: None,
+            business_custody_stamp: None,
         };
         let (status_tx, _) = watch::channel(initial);
         Ok(Self {

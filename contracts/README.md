@@ -227,6 +227,40 @@ host talks to it; the WebView never does). Golden fixtures:
 `fixtures/nano-account-v1.json` and `fixtures/nano-server-v1.json`.
 A signed-out `nano` session fails before launch with `NANO_SIGN_IN_REQUIRED`.
 
+Custody binding (0.3.35). The host issues an opaque 22-character
+`custodyStamp` in local main-window IPC only. The version is bumped where the
+WebView learns the stamp, not on every fenced command:
+
+- Cloud: context protocol 3 (`NANO_CLOUD_CONTEXT_PROTOCOL_V3`,
+  `work-location-v1.ts`). `nano_cloud_context_v1` and `nano_cloud_context_v2`
+  keep their names and projections and answer `protocol: 3` (formerly 1 and
+  2) with a required `custodyStamp`. A cloud `HostFenceV1` repeats it; the
+  local fence (`["local"]`, `accountGeneration: null`, no stamp) is
+  unchanged. The WebView refuses a context answer of any other protocol, so a
+  host that cannot bind fences offers no cloud location, and an older
+  WebView refuses protocol 3. Every fenced command still decodes a fence
+  without a stamp and refuses it with `stale-fence` before admission,
+  authorization or any request.
+- Business: `NANO_BUSINESS_PROTOCOL` 3 (`nano-business-v1.ts`). Every
+  `NanoBusinessScopeV1` carries the `custodyStamp` of the same
+  `NanoAccountStatusV1`. The local status adds the optional
+  `businessProtocol: 3` exactly beside `businessCustodyStamp` (additive within
+  account protocol 1; older readers ignore both). The WebView calls the nine
+  business and work-text commands only when `businessProtocol` equals its own
+  protocol. A scope without the current stamp decodes and is refused with
+  `sign-in-required` before any local effect, token or request.
+- Neither field crosses remote access: `strip_local_custody` clears both for
+  `nano_account_status_v1` and `piui://nano-account-v1`, so the remote viewer
+  protocol and its account payload are unchanged. No HTTP route, graph
+  format, model flag or application version changes.
+
+Compatibility tests: `nanoCloudWire.test.ts`, `cloudFamilies.test.ts`,
+`nanoCloudContextClient.test.ts`, `nanoAccountClient.test.ts`,
+`cloud/tests/family_context.rs`, `account/tests.rs`, `status.rs`,
+`nano/cloud_tests.rs` and `nano/remote_tests.rs`. The golden context answers of
+`fixtures/unified-shell/nano-cloud-conversations-v1.json` are protocol 3; the
+tests add the stamp and also refuse them without it.
+
 # Dictation v1
 
 `dictation-v1.ts` is the WebView <-> host IPC of dictation sources (ADR-061):

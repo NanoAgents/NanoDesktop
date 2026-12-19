@@ -130,7 +130,10 @@
   }: Props = $props();
 
   let disposed = false;
-  onDestroy(() => { disposed = true; });
+  onDestroy(() => {
+    disposed = true;
+    cancelPrependSettle();
+  });
   const PAGE = 120;
   let limit = $state(PAGE);
   let scroller = $state<HTMLDivElement | null>(null);
@@ -309,31 +312,41 @@
       searchOrigin = null;
     }
     // Jumping to the latest message is an explicit choice: a selection no longer holds the view back.
-    if (force) selectionHold = false;
+    if (force) {
+      selectionHold = false;
+      olderRequested = false;
+      prependAnchor = undefined;
+      cancelPrependSettle();
+    }
     following = true;
     await tick();
     if (disposed || !scroller) return false;
     scroller.scrollTo({ top: scroller.scrollHeight, behavior: smooth ? 'smooth' : 'auto' });
+    if (!smooth) syncScrollMark?.();
     return true;
   }
 
   // Follow new content while the reader is at the bottom; remember the
-  // position per chat so switching chats returns to the same place. Only a
-  // reader's own gesture stops following: layout shifts from streaming text,
-  // lazily rendered rows or images must never strand the view mid-chat.
+  // position per chat so switching chats returns to the same place. Any upward
+  // scroll away from the bottom stops following regardless of input device or
+  // duration, while layout growth below never strands the view mid-chat.
   // A text selection in the transcript also holds the view: a growing reply
   // must not scroll away the words being selected. Following resumes when the
   // reader scrolls back to the bottom or jumps to the latest message.
   const NEAR_BOTTOM = 32;
+  const AT_BOTTOM = 2;
   const viewReady = $derived(blocks.length > 0 || !loading);
   let selectionHold = false;
+  let syncScrollMark: (() => void) | undefined;
+  let isRestoringView: () => boolean = () => false;
 
   // A message the reader sends is the new end of the conversation, wherever the view was: in a chat longer than
   // the screen the reader is often above the end, and the message and the agent's work under it would stay out of
   // sight. Following content never starts by itself, so sending is what starts it again. The user messages are
   // counted rather than compared by id: a snapshot that renames the same messages is not a send.
-  let sentWatch: { users: number; last: string | undefined } | undefined;
+  let sentWatch: { session: string; users: number; last: string | undefined } | undefined;
   $effect(() => {
+    const key = sessionKey;
     const list = blocks;
     const ready = viewReady;
     untrack(() => {
@@ -342,22 +355,164 @@
       for (const block of list) if (block.kind === 'user') users += 1;
       const last = list[list.length - 1];
       const known = sentWatch;
-      sentWatch = { users, last: last?.id };
-      if (known && users > known.users && last?.kind === 'user' && last.id !== known.last) void scrollToEnd();
+      sentWatch = { session: key, users, last: last?.id };
+      if (known && known.session === key && users > known.users && last?.kind === 'user' && last.id !== known.last) void scrollToEnd();
     });
   });
   const rowKey = (item: TimelineViewItem): string => (item.type === 'block' ? item.block.id : item.id);
+  const rowId = (row: (typeof rows)[number]): string => (row.type === 'insert' ? `insert:${row.id}` : rowKey(row.item));
+
+  // Keep the reader anchored on the same row when earlier messages are revealed
+  // locally (limit += PAGE) or prepended asynchronously (onLoadOlder), even
+  // while the latest turn is streaming below.
+  let olderRequested = false;
+  let prevItemsHead: { session: string; firstId: string | undefined; length: number } | undefined;
+  let prevRowsHead: { session: string; firstId: string | undefined } | undefined;
+  let prependAnchor: { id: string; top: number } | undefined;
+  let prependSettleFrame: number | undefined;
+
+  function cancelPrependSettle(): void {
+    if (prependSettleFrame !== undefined) {
+      cancelAnimationFrame(prependSettleFrame);
+      prependSettleFrame = undefined;
+    }
+  }
+
+  function capturePrependAnchor(): { id: string; top: number } | undefined {
+    if (!scroller || following || isRestoringView()) return undefined;
+    const scrollerTop = scroller.getBoundingClientRect().top;
+    for (const row of scroller.querySelectorAll<HTMLElement>('[data-row-id]')) {
+      const rect = row.getBoundingClientRect();
+      if (rect.bottom > scrollerTop + 1 && row.dataset.rowId) {
+        return { id: row.dataset.rowId, top: rect.top - scrollerTop };
+      }
+    }
+    return undefined;
+  }
+
+  function showEarlier(): void {
+    following = false;
+    olderRequested = false;
+    limit += PAGE;
+  }
+
+  function requestOlder(): void {
+    following = false;
+    olderRequested = true;
+    onLoadOlder?.();
+  }
+
+  $effect.pre(() => {
+    const key = sessionKey;
+    const allItems = items;
+    const currentRows = rows;
+    const inSearch = searching;
+    const isPrint = printMode;
+    untrack(() => {
+      if (isPrint || inSearch) {
+        prevRowsHead = undefined;
+        prependAnchor = undefined;
+        cancelPrependSettle();
+        return;
+      }
+      const firstItemId = allItems.length ? rowKey(allItems[0]) : undefined;
+      const prevItems = prevItemsHead;
+      if (prevItems && prevItems.session !== key) {
+        olderRequested = false;
+        prependAnchor = undefined;
+        cancelPrependSettle();
+      }
+      prevItemsHead = { session: key, firstId: firstItemId, length: allItems.length };
+      if (olderRequested && prevItems && prevItems.session === key && prevItems.firstId !== undefined && firstItemId !== undefined && prevItems.firstId !== firstItemId) {
+        const shift = allItems.findIndex((item) => rowKey(item) === prevItems.firstId);
+        if (shift > 0) {
+          olderRequested = false;
+          const hiddenBefore = Math.max(0, prevItems.length - limit);
+          const nextLimit = Math.max(limit, allItems.length - hiddenBefore);
+          if (nextLimit > limit) {
+            // Capture the visible anchor BEFORE raising `limit` so the DOM still
+            // holds the pre-prepend layout when Svelte renders the expanded slice.
+            if (!prependAnchor) prependAnchor = capturePrependAnchor();
+            limit = nextLimit;
+            return;
+          }
+        }
+      }
+      const firstRowId = currentRows.length ? rowId(currentRows[0]) : undefined;
+      const prevRows = prevRowsHead;
+      prevRowsHead = { session: key, firstId: firstRowId };
+      if (!prependAnchor && prevRows && prevRows.session === key && prevRows.firstId !== undefined && firstRowId !== undefined && prevRows.firstId !== firstRowId
+        && currentRows.some((row) => rowId(row) === prevRows.firstId)) {
+        prependAnchor = capturePrependAnchor();
+      }
+    });
+  });
+
+  $effect(() => {
+    void rows;
+    untrack(() => {
+      const anchor = prependAnchor;
+      if (!anchor || !scroller || disposed) return;
+      prependAnchor = undefined;
+      cancelPrependSettle();
+      const align = (): number | undefined => {
+        if (!scroller || disposed) return undefined;
+        const row = Array.from(scroller.querySelectorAll<HTMLElement>('[data-row-id]')).find((candidate) => candidate.dataset.rowId === anchor.id);
+        if (!row) return undefined;
+        const delta = row.getBoundingClientRect().top - scroller.getBoundingClientRect().top - anchor.top;
+        if (Math.abs(delta) > 0.5) scroller.scrollTop = Math.max(0, scroller.scrollTop + delta);
+        syncScrollMark?.();
+        return scroller.scrollTop;
+      };
+      const settledTop = align();
+      if (settledTop === undefined) return;
+      // Newly prepended rows just above the viewport use `content-visibility: auto`;
+      // if they resolve their real size on the next frame without scroll-anchoring
+      // adjustment, realign once while the reader has not scrolled away.
+      prependSettleFrame = requestAnimationFrame(() => {
+        prependSettleFrame = undefined;
+        if (!scroller || disposed || following || Math.abs(scroller.scrollTop - settledTop) > 1) return;
+        align();
+      });
+    });
+  });
 
   function follow(node: HTMLDivElement, params: { key: string; ready: boolean }) {
     if (printMode) return;
     let current = params.key;
     let pendingView: ReadingView | undefined;
-    let gestureAt = 0;
+    let applying = false;
+    let applyToken = 0;
+    let applyFrame: number | undefined;
     let pointerDown = false;
-    const distance = () => node.scrollHeight - node.clientHeight - node.scrollTop;
-    const pin = () => {
-      if (!selectionHold) node.scrollTop = node.scrollHeight;
+    let touching = false;
+    // A press on the scroller's own scrollbar (thumb, track or arrow) belongs to the browser: writing
+    // scrollTop under it makes a native thumb drag lose its grip, so growth waits until the press ends.
+    let scrollbarHeld = false;
+    let releaseFrame: number | undefined;
+    let lastScrollTop = node.scrollTop;
+    const distance = () => Math.max(0, node.scrollHeight - node.clientHeight - node.scrollTop);
+    let lastGap = distance();
+    const syncMark = () => {
+      lastScrollTop = node.scrollTop;
+      lastGap = distance();
     };
+    const pin = () => {
+      if (!selectionHold) {
+        node.scrollTop = node.scrollHeight;
+        syncMark();
+      }
+    };
+    const cancelApply = () => {
+      applyToken += 1;
+      applying = false;
+      if (applyFrame !== undefined) {
+        cancelAnimationFrame(applyFrame);
+        applyFrame = undefined;
+      }
+    };
+    syncScrollMark = syncMark;
+    isRestoringView = () => pendingView !== undefined;
     const selectionInside = () => {
       const selection = document.getSelection();
       return !!selection && !selection.isCollapsed && selection.rangeCount > 0 && node.contains(selection.getRangeAt(0).commonAncestorContainer);
@@ -374,6 +529,7 @@
     const restore = (view: ReadingView) => {
       const row = view.anchor ? Array.from(node.querySelectorAll<HTMLElement>('[data-row-id]')).find((candidate) => candidate.dataset.rowId === view.anchor!.id) : undefined;
       node.scrollTop = row && view.anchor ? contentTop(row) + view.anchor.offset : view.top;
+      syncMark();
     };
     let saved = '';
     let persistTimer: ReturnType<typeof setTimeout> | undefined;
@@ -419,7 +575,9 @@
       selectionHold = false;
     };
     const apply = async (ready: boolean) => {
-      if (!pendingView || !ready) return;
+      if (!pendingView || !ready || applying) return;
+      const token = ++applyToken;
+      applying = true;
       const view = pendingView;
       // The place may be in an earlier part of the chat that is not shown yet: show the page that holds it.
       const anchored = view.anchor?.id;
@@ -428,25 +586,79 @@
         if (index >= 0) limit = Math.max(limit, items.length - index);
       }
       await tick();
+      if (disposed || token !== applyToken) return;
       following = view.following;
       if (following) pin();
       else restore(view);
       // Rows render lazily; settle once more after their real sizes land.
-      requestAnimationFrame(() => {
+      applyFrame = requestAnimationFrame(() => {
+        applyFrame = undefined;
+        if (disposed || token !== applyToken) return;
         if (following) pin();
         else restore(view);
         pendingView = undefined;
+        applying = false;
       });
     };
-    const gesture = () => {
-      gestureAt = performance.now();
+    const cancelRelease = () => {
+      if (releaseFrame !== undefined) {
+        cancelAnimationFrame(releaseFrame);
+        releaseFrame = undefined;
+      }
     };
-    const onPointerDown = () => {
-      gesture();
+    // Inside the box but outside its content box: a scrollbar of the scroller, not a message.
+    const onOwnScrollbar = (event: PointerEvent): boolean => {
+      if (event.target !== node) return false;
+      const rect = node.getBoundingClientRect();
+      const left = rect.left + node.clientLeft;
+      const top = rect.top + node.clientTop;
+      return event.clientX < left || event.clientX >= left + node.clientWidth || event.clientY >= top + node.clientHeight;
+    };
+    const onPointerDown = (event: PointerEvent) => {
       pointerDown = true;
+      cancelRelease();
+      scrollbarHeld = event.pointerType !== 'touch' && event.button === 0 && onOwnScrollbar(event);
     };
     const onPointerUp = () => {
       pointerDown = false;
+      if (!scrollbarHeld) return;
+      scrollbarHeld = false;
+      // The last drag step reaches onScroll before the next frame's callbacks; only then catch up with
+      // what arrived while the scrollbar was held, and only if the reader still follows.
+      cancelRelease();
+      releaseFrame = requestAnimationFrame(() => {
+        releaseFrame = undefined;
+        if (disposed || searchOpen || pendingView || touching || scrollbarHeld || !following) return;
+        pin();
+      });
+    };
+    const onPointerMove = (event: PointerEvent) => {
+      if (pointerDown && event.pointerType === 'mouse' && event.buttons === 0) onPointerUp();
+    };
+    const onTouchStart = () => {
+      touching = true;
+    };
+    const onTouchEnd = () => {
+      touching = false;
+    };
+    const isEditableTarget = (target: EventTarget | null): boolean => (
+      target instanceof HTMLElement
+      && (target.isContentEditable || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')
+    );
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (searchOpen || pendingView || isEditableTarget(event.target)) return;
+      if (event.key === 'End' && !event.altKey && !event.shiftKey) {
+        event.preventDefault();
+        void scrollToEnd(true, false);
+        return;
+      }
+      if (!following || event.ctrlKey || event.metaKey || event.altKey) return;
+      if ((event.key === 'PageUp' || event.key === 'ArrowUp' || event.key === 'Home' || (event.key === ' ' && event.shiftKey))
+        && node.scrollTop > AT_BOTTOM) {
+        following = false;
+        onScreen = { top: Math.round(node.scrollTop) };
+        persistSoon();
+      }
     };
     let pressedRange: Pick<Range, 'startContainer' | 'startOffset' | 'endContainer' | 'endOffset'> | undefined;
     const rememberSelection = (event: PointerEvent) => {
@@ -479,47 +691,54 @@
         if (distance() <= NEAR_BOTTOM) following = true;
       }
     };
-    const onKey = (event: KeyboardEvent) => {
-      if (['ArrowUp', 'PageUp', 'Home', ' '].includes(event.key)) gesture();
-    };
-    const onWheel = (event: WheelEvent) => {
-      if (event.deltaY < 0) gesture();
-    };
-    // Focus that lands on a control scrolls it into view: the reader went there with the keyboard.
-    const onFocus = (event: FocusEvent) => {
-      inspectMessage(event);
-      if (event.target !== node) gesture();
-    };
     const onScroll = () => {
+      const top = node.scrollTop;
+      const gap = distance();
+      const prevTop = lastScrollTop;
+      const prevGap = lastGap;
+      lastScrollTop = top;
+      lastGap = gap;
       if (pendingView || searchOpen) return;
-      if (distance() <= NEAR_BOTTOM) {
+      if (top === prevTop && gap === prevGap) return;
+      const atBottom = gap <= AT_BOTTOM;
+      const movedUp = top < prevTop - 0.5;
+      const movedDown = top > prevTop + 0.5;
+      const awayFromBottom = gap > prevGap + 0.5;
+      if (movedUp && (!atBottom || awayFromBottom)) {
+        following = false;
+        onScreen = { top: Math.round(top) };
+      } else if ((atBottom && !movedUp) || (movedDown && gap <= NEAR_BOTTOM && gap < prevGap)) {
         following = true;
         // Back at the bottom by the reader's own scrolling: follow again, selection or not.
         // A drag that selects text and scrolls the view by itself does not count.
         if (!pointerDown) selectionHold = false;
-      } else if (performance.now() - gestureAt < 1_000) following = false;
-      else if (following) pin();
+      } else if (!following) {
+        onScreen = { top: Math.round(top) };
+      }
       persistSoon();
     };
     const observer = new ResizeObserver(() => {
-      if (searchOpen || !following) return;
+      if (searchOpen || pendingView || !following) return;
       // New content under a selection: stay where the reader is and offer "Latest".
       if (selectionHold) following = false;
-      else pin();
+      else if (!touching && !scrollbarHeld) pin();
     });
     observer.observe(node);
     if (node.firstElementChild) observer.observe(node.firstElementChild);
     node.addEventListener('scroll', onScroll, { passive: true });
-    node.addEventListener('wheel', onWheel, { passive: true });
-    node.addEventListener('touchmove', gesture, { passive: true });
+    node.addEventListener('keydown', onKeyDown);
+    node.addEventListener('touchstart', onTouchStart, { passive: true });
+    node.addEventListener('touchend', onTouchEnd, { passive: true });
+    node.addEventListener('touchcancel', onTouchEnd, { passive: true });
     node.addEventListener('pointerdown', onPointerDown, { passive: true });
+    document.addEventListener('pointermove', onPointerMove, { passive: true });
     document.addEventListener('pointerup', onPointerUp);
     document.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('blur', onPointerUp);
     document.addEventListener('pointerdown', rememberSelection, true);
     document.addEventListener('click', dismissSelection, true);
     document.addEventListener('selectionchange', onSelection);
-    node.addEventListener('keydown', onKey);
-    node.addEventListener('focusin', onFocus);
+    node.addEventListener('focusin', inspectMessage);
     node.addEventListener('pointerover', inspectMessage);
     load();
     void apply(params.ready);
@@ -529,24 +748,37 @@
           persist();
           current = next.key;
           onScreen = undefined;
+          limit = PAGE;
+          olderRequested = false;
+          prependAnchor = undefined;
+          cancelPrependSettle();
+          cancelApply();
           load();
         }
         void apply(next.ready);
       },
       destroy() {
+        cancelPrependSettle();
+        cancelApply();
+        cancelRelease();
         persist();
+        if (syncScrollMark === syncMark) syncScrollMark = undefined;
+        isRestoringView = () => false;
         observer.disconnect();
         node.removeEventListener('scroll', onScroll);
-        node.removeEventListener('wheel', onWheel);
-        node.removeEventListener('touchmove', gesture);
+        node.removeEventListener('keydown', onKeyDown);
+        node.removeEventListener('touchstart', onTouchStart);
+        node.removeEventListener('touchend', onTouchEnd);
+        node.removeEventListener('touchcancel', onTouchEnd);
         node.removeEventListener('pointerdown', onPointerDown);
+        document.removeEventListener('pointermove', onPointerMove);
         document.removeEventListener('pointerup', onPointerUp);
         document.removeEventListener('pointercancel', onPointerUp);
+        window.removeEventListener('blur', onPointerUp);
         document.removeEventListener('pointerdown', rememberSelection, true);
         document.removeEventListener('click', dismissSelection, true);
         document.removeEventListener('selectionchange', onSelection);
-        node.removeEventListener('keydown', onKey);
-        node.removeEventListener('focusin', onFocus);
+        node.removeEventListener('focusin', inspectMessage);
         node.removeEventListener('pointerover', inspectMessage);
       },
     };
@@ -670,7 +902,7 @@
   {/if}
 
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (The scroll region must support keyboard scrolling.) -->
-  <div class="scroller" bind:this={scroller} use:follow={{ key: sessionKey, ready: viewReady }} tabindex={printMode ? undefined : 0} role={announceMessages && !printMode ? 'log' : 'region'} aria-live={announceMessages && !printMode ? 'polite' : undefined} aria-relevant={announceMessages && !printMode ? 'additions' : undefined} aria-label={$t('Conversation messages')}>
+  <div class="scroller" class:scroller--following={following && !printMode && !searchOpen} bind:this={scroller} use:follow={{ key: sessionKey, ready: viewReady }} tabindex={printMode ? undefined : 0} role={announceMessages && !printMode ? 'log' : 'region'} aria-live={announceMessages && !printMode ? 'polite' : undefined} aria-relevant={announceMessages && !printMode ? 'additions' : undefined} aria-label={$t('Conversation messages')}>
     <div class="column">
       {#if blocks.length === 0 && loading}
         <div class="loading"><Skeleton lines={4} /></div>
@@ -680,11 +912,11 @@
 
       {#if hidden > 0 && !searching}
         <div class="earlier">
-          <Button size="sm" variant="ghost" onclick={() => (limit += PAGE)}>{$t('Show earlier messages ({0})', [hidden])}</Button>
+          <Button size="sm" variant="ghost" onclick={showEarlier}>{$t('Show earlier messages ({0})', [hidden])}</Button>
         </div>
       {:else if olderAvailable && onLoadOlder && !searching && !printMode}
         <div class="earlier">
-          <Button size="sm" variant="ghost" loading={olderLoading} onclick={onLoadOlder}>{$t('Load earlier history')}</Button>
+          <Button size="sm" variant="ghost" loading={olderLoading} onclick={requestOlder}>{$t('Load earlier history')}</Button>
         </div>
       {/if}
 
@@ -889,6 +1121,9 @@
     overflow-y: auto;
     scrollbar-gutter: stable;
     outline: none;
+  }
+  .scroller--following {
+    overflow-anchor: none;
   }
   .scroller:focus-visible { outline: 2px solid var(--piui-accent); outline-offset: -2px; }
   .column {

@@ -6,7 +6,7 @@ import { labHost } from '../../host-api/lab/labTestKit';
 import { LAB_CLOUD_APPROVAL_TRIGGER, LAB_CLOUD_REPLY, currentLabNanoCloud, type LabCloudScenario } from '../../host-api/lab/nanoCloudFake';
 import { NanoCloudOperationError, type NanoCloudConversationV1 } from '../../host-api/nanoCloudClient';
 import { createNanoCloudShellClient, type NanoCloudReadStreamAnswerV2, type NanoCloudShellClient } from '../../host-api/nanoCloudStreamClient';
-import { hostPart } from '../../shared/location/workLocation';
+import { hostFence, hostPart } from '../../shared/location/workLocation';
 import CloudComposer from './CloudComposer.svelte';
 import { CloudConversations, NEW_CONVERSATION } from './cloudConversations.svelte';
 import { cloudWorkStatus } from './cloudWorkStatus';
@@ -493,14 +493,19 @@ describe('cloud conversations on the synthetic server', () => {
 
 // ---- exact timing with a scripted client ----------------------------------------
 
+const STAMP_A = 'convStamp0000000000001';
+const STAMP_B = 'convStamp0000000000002';
+const STAMP_A2 = 'convStamp0000000000003';
 const A: CloudLocationContextV1 = {
   location: { kind: 'cloud', accountId: 'usr_a', workspaceId: 'ws_a', profileId: 'prf_1' },
   accountGeneration: 3,
   families: [{ id: 'conversations', version: 1 }],
+  custodyStamp: STAMP_A,
 };
-const B: CloudLocationContextV1 = { ...A, location: { ...A.location, workspaceId: 'ws_b', profileId: 'prf_2' } };
+const B: CloudLocationContextV1 = { ...A, location: { ...A.location, workspaceId: 'ws_b', profileId: 'prf_2' }, custodyStamp: STAMP_B };
+const A2: CloudLocationContextV1 = { ...A, custodyStamp: STAMP_A2 };
 const TURN = `${'0'.repeat(31)}a`;
-const fenceOf = (context: CloudLocationContextV1) => ({ location: workLocationKeyV1(context.location), accountGeneration: context.accountGeneration });
+const fenceOf = (context: CloudLocationContextV1) => hostFence(context.location, context.accountGeneration, context.custodyStamp);
 const row = (id: string): NanoCloudConversationV1 => ({
   id,
   title: id,
@@ -615,6 +620,20 @@ describe('cloud conversations with exact timing', () => {
     await flush();
     expect(store.listError).toBe('invalid-answer');
     expect(store.conversations.map((item) => item.id)).toEqual(['cs-b']);
+
+    store.bind(A2);
+    expect(script.pending.conversations).toHaveLength(4);
+    script.pending.conversations![3]!.resolve({ protocol: 1, fence: fenceOf(A), conversations: [row('cs-a1-stale')] });
+    await flush();
+    expect(store.listError).toBe('invalid-answer');
+    expect(store.conversations).toEqual([]);
+
+    store.refreshList();
+    expect(script.pending.conversations).toHaveLength(5);
+    script.pending.conversations![4]!.resolve({ protocol: 1, fence: fenceOf(A2), conversations: [row('cs-a2-fresh')] });
+    await flush();
+    expect(store.listError).toBeUndefined();
+    expect(store.conversations.map((item) => item.id)).toEqual(['cs-a2-fresh']);
   });
 
   it('reads nothing before the answer names the stream, then keeps exactly one read outstanding', async () => {

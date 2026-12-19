@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import type { GraphEditorDraftState } from '../../../../../contracts/graph-drafts-v1';
   import type { AgentProfile } from '../../../../../contracts/orchestration-v6';
   import { cloudProfile, replacedProfileSettings, usesCloudProfile } from './cloudCreationProfile';
@@ -7,6 +7,9 @@
   import FlowCanvas from '../../app/pipelines/canvas/FlowCanvas.svelte';
   import type { FlowApi } from '../../app/pipelines/canvas/FlowBridge.svelte';
   import { presentationEdge } from '../../app/pipelines/canvas/graphRenderIdentity';
+  import { outputConnections } from '../../app/pipelines/canvas/outputConnections';
+  import { harnessMeta } from '../../app/harnessMeta';
+  import type { GraphNode } from '../../features/orchestration/agentGraph';
   import { useTranslation } from '../../features/locale/context';
   const t = useTranslation();
   import { Button, Toaster } from '../../lib/ui';
@@ -19,14 +22,34 @@
   const id = $props.id();
   let flow = $state.raw<FlowApi | undefined>();
   let fileInput = $state<HTMLInputElement>();
-  let pending = $state<(() => void | Promise<unknown>) | undefined>();
+  /** A guarded action belongs to the editor instance it was chosen in. */
+  let pending = $state<{ owner: PortableGraphDraft; action: () => void | Promise<unknown> } | undefined>();
   let source = $state('');
   let target = $state('');
   let sourceBranch = $state('');
   let rawDocument = $state('');
   let documentOpen = $state(false);
   let lastDraftState = '';
-  let replacement = $state<{ graphId: string; nodeId: string; previous: string; profile: AgentProfile; changes: { label: string; value: string }[] } | undefined>();
+  let replacement = $state<{ owner: PortableGraphDraft; graphId: string; nodeId: string; previous: string; profile: AgentProfile; changes: { label: string; value: string }[] } | undefined>();
+  let boundEditor: PortableGraphDraft | undefined;
+
+  // An owner may hand this component another editor instance (another account,
+  // workspace or profile). Nothing chosen, typed or pending under the previous
+  // instance carries over; the new instance loads its own list.
+  $effect.pre(() => {
+    const current = editor;
+    if (current === boundEditor) return;
+    const replaced = boundEditor !== undefined;
+    boundEditor = current;
+    untrack(() => {
+      pending = undefined;
+      replacement = undefined;
+      source = target = sourceBranch = '';
+      rawDocument = '';
+      lastDraftState = '';
+      if (replaced) void current.refresh();
+    });
+  });
 
   $effect(() => {
     const state = editor.draftState();
@@ -37,12 +60,13 @@
   function chooseCloudTarget(): void {
     const node = editor.selected, capability = editor.creationProfile;
     if (!node || !capability || editor.readOnly) return;
-    replacement = { graphId: editor.graph.id, nodeId: node.id, previous: JSON.stringify(node.profile),
+    replacement = { owner: editor, graphId: editor.graph.id, nodeId: node.id, previous: JSON.stringify(node.profile),
       profile: cloudProfile(node.profile, capability), changes: replacedProfileSettings(node.profile) };
   }
 
   function confirmCloudTarget(): void {
     if (!replacement || editor.readOnly) return;
+    if (replacement.owner !== editor) { replacement = undefined; return; }
     const node = editor.graph.nodes.find(item => item.id === replacement?.nodeId);
     if (editor.graph.id !== replacement.graphId || !node || JSON.stringify(node.profile) !== replacement.previous || !editor.creationProfile) {
       editor.errors = ['The step or cloud capabilities changed. Choose the target again.'];
@@ -75,17 +99,20 @@
   });
 
   function guard(action: () => void | Promise<unknown>): void {
-    if (editor.unavailable) return;
-    if (editor.dirty) pending = action;
+    const owner = editor;
+    if (owner.unavailable) return;
+    if (owner.dirty) pending = { owner, action };
     else void action();
   }
 
   async function resolvePending(choice: 'save' | 'discard' | 'keep'): Promise<void> {
-    const action = pending;
-    if (choice === 'keep') { pending = undefined; return; }
-    if (choice === 'save' && !(await editor.save())) { pending = undefined; return; }
-    pending = undefined;
-    await action?.();
+    const chosen = pending;
+    if (!chosen || chosen.owner !== editor || choice === 'keep') { pending = undefined; return; }
+    if (choice === 'save' && !(await chosen.owner.save())) { if (pending === chosen) pending = undefined; return; }
+    // The editor may have been replaced while saving: the action never reaches another instance.
+    if (pending === chosen) pending = undefined;
+    if (chosen.owner !== editor) return;
+    await chosen.action();
   }
 
   function addAgent(screen: { x: number; y: number } | undefined = undefined): void {
@@ -105,10 +132,13 @@
     const file = input.files?.[0];
     input.value = '';
     if (!file) return;
+    const owner = editor;
     try {
       const text = await file.text();
-      guard(() => { if (editor.importText(text)) flow?.fitView(); });
-    } catch { editor.errors = ['Could not read the selected file.']; }
+      // A file chosen under one editor instance is never imported into its replacement.
+      if (owner !== editor) return;
+      guard(() => { if (owner === editor && owner.importText(text)) flow?.fitView(); });
+    } catch { if (owner === editor) editor.errors = ['Could not read the selected file.']; }
   }
 
   function exportFile(): void {
@@ -126,6 +156,39 @@
   function connect(): void {
     const error = editor.connect(source, target, sourceBranch ? `branch:${sourceBranch}` : undefined);
     editor.errors = error ? [error] : [];
+  }
+
+  /**
+   * A fitted canvas of a wide graph draws its cards too small to read. The idle
+   * details panel lists every step at the panel's own size: name, executor (as on
+   * the card) and where its result goes. The canvas, its layout and zoom stay as they are.
+   */
+  let aside = $state<HTMLElement>();
+  const stepRows = $derived.by(() => {
+    const graph = editor.graph;
+    const output = outputConnections(graph);
+    const name = (node: GraphNode | undefined): string => node?.profile.name
+      || $t(node?.kind === 'router' ? 'Router' : node?.executor?.type === 'script' ? 'Untitled script' : node?.executor?.type === 'pipeline' ? 'Untitled sub-pipeline' : 'Untitled agent');
+    return graph.nodes.map(node => ({
+      id: node.id,
+      name: name(node),
+      executor: node.kind === 'router' ? $t('Router')
+        : node.executor?.type === 'script' ? $t('Script')
+        : node.executor?.type === 'pipeline' ? $t('Sub-pipeline')
+        : [node.profile.harness === 'hermes' ? $t('Nano Cloud') : harnessMeta(node.profile.harness).short, node.profile.model].filter(Boolean).join(' · '),
+      result: [...new Set(graph.edges.filter(edge => edge.from === node.id && (edge.kind === 'result' || edge.kind === 'route')).map(edge => edge.to))]
+        .map(to => name(graph.nodes.find(item => item.id === to)))
+        .concat(output.sources.has(node.id) ? [$t('Output')] : [])
+        .join(', '),
+    }));
+  });
+
+  async function openStep(nodeId: string): Promise<void> {
+    editor.selectedId = nodeId;
+    editor.selectedEdge = '';
+    await tick();
+    // Keyboard focus follows the step into its details instead of being lost with the list.
+    aside?.querySelector<HTMLElement>(`[id="${id}-step-name"]`)?.focus();
   }
 
   function keyboard(event: KeyboardEvent): void {
@@ -206,7 +269,7 @@
 
     <div class="workspace">
       <div class="canvas-area"><FlowCanvas {editor} remoteMode={false} onAddRequest={addAgent} onready={(api) => { flow = api; }} /></div>
-      <aside aria-label={$t('Step details')}>
+      <aside aria-label={$t('Step details')} bind:this={aside}>
         {#if editor.selected}
           {@const selected = editor.selected}
           <h2>{$t('Step details')}</h2>
@@ -238,6 +301,17 @@
           <p class="hint">{$t('All step settings are preserved in the portable document below.')}</p>
         {:else}
           <p class="hint">{$t('Select a step to edit it.')}</p>
+          {#if stepRows.length}
+            <ol class="steps" aria-label={$t('Pipeline steps')}>
+              {#each stepRows as row (row.id)}
+                <li><button type="button" class="step" onclick={() => void openStep(row.id)}>
+                  <strong>{row.name}</strong>
+                  <span>{row.executor}</span>
+                  {#if row.result}<span>→ {row.result}</span>{/if}
+                </button></li>
+              {/each}
+            </ol>
+          {/if}
         {/if}
         <fieldset disabled={editor.readOnly}>
           <legend>{$t('Connect steps')}</legend>
@@ -296,5 +370,10 @@
   summary { cursor: pointer; padding: var(--piui-space-2) 0; }
   .document { display: block; box-sizing: border-box; width: 100%; min-height: 260px; margin: var(--piui-space-2) 0; font-family: var(--piui-font-mono); }
   .file-input { display: none; }
+  .steps { display: grid; gap: var(--piui-space-1); margin: 0; padding: 0; list-style: none; }
+  .step { display: grid; width: 100%; padding: var(--piui-space-2); border: 1px solid var(--piui-border); border-radius: var(--piui-radius-sm); background: var(--piui-surface-1); color: var(--piui-text); font: inherit; text-align: start; overflow-wrap: anywhere; cursor: pointer; }
+  .step:hover { border-color: var(--piui-border-strong); }
+  .step:focus-visible { outline: 2px solid var(--piui-focus); outline-offset: 2px; }
+  .step span { color: var(--piui-text-muted); font-size: var(--piui-text-xs); }
   @media (max-width: 800px) { .workspace { grid-template-columns: 1fr; } aside { border-left: 0; border-top: 1px solid var(--piui-border); } }
 </style>

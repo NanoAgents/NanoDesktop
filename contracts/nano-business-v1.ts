@@ -1,11 +1,19 @@
 /** Desktop account extension. Local and human-initiated only.
  * 2: adds the `codex-window` source and its manual read and share commands.
- * Every v1 command, field and value is unchanged. */
-export const NANO_BUSINESS_PROTOCOL = 2 as const;
+ * Every v1 command, field and value is unchanged.
+ * 3: every `NanoBusinessScopeV1` (also of nano-work-text-v1.ts) carries the
+ * `custodyStamp` of the same `NanoAccountStatusV1`, which names this protocol
+ * in `businessProtocol`. Command names and other fields are unchanged. The
+ * host refuses a scope without its current stamp with `sign-in-required`
+ * before any local effect, token or request; the WebView sends none unless
+ * `businessProtocol` equals this value. */
+export const NANO_BUSINESS_PROTOCOL = 3 as const;
 
 export interface NanoBusinessScopeV1 {
   workspaceId: string;
   deviceId: string;
+  /** Opaque 22-char base64url stamp captured from the same `NanoAccountStatusV1` snapshot. Local IPC only. */
+  custodyStamp: string;
 }
 /** `codex-window` is the account-wide Codex usage window in percent (protocol 2). */
 export type NanoCounterSourceV1 = 'codex' | 'claude' | 'pi' | 'prime' | 'acp' | 'codex-window';

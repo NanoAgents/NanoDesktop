@@ -167,13 +167,17 @@
     busy = true;
     toggleGuides(false);
     try {
-      const pending = sending.get(key);
+      const inFlight = new Map(sending);
+      let updated = await workText.offer(scope);
+      if (!active) return;
+      const member = noticeKey(key, updated.workspaceMemberId);
+      const pending = sending.get(member) ?? inFlight.get(member);
       if (pending) {
         await pending;
         if (!active) return;
+        updated = await workText.offer(scope);
+        if (!active) return;
       }
-      const updated = await workText.offer(scope);
-      if (!active) return;
       if (offer && offer.workspaceMemberId !== updated.workspaceMemberId) clear();
       if (updated.status === 'unavailable') clear();
       offer = updated;
@@ -208,7 +212,8 @@
       answer = response;
       draft = inserted = '';
       backup = undefined;
-    } catch {
+    } catch (error) {
+      if (nanoAccountError(error).code === 'safe-mode') return;
       notices.set(owner, 'unconfirmed');
       if (active) {
         backup = undefined;
@@ -235,14 +240,15 @@
   }
 
   async function send(): Promise<void> {
-    if (!usable || !offer?.version || !approved || comparison || guideOpen || meetingOpen || !draft.trim() || sending.has(key)) return;
+    if (!usable || !offer?.version || !approved || comparison || guideOpen || meetingOpen || !draft.trim()) return;
+    const owner = noticeKey(key, offer.workspaceMemberId);
+    if (sending.has(owner)) return;
     const requestId = crypto.randomUUID();
     if (!fits(draft, offer.version, requestId)) return;
-    const owner = key;
     // Keep the local source if terms changed before any text was sent.
     // The reply and uncertain paths in receive() both discard that copy.
     changed = false;
-    const pending = receive(noticeKey(owner, offer.workspaceMemberId),
+    const pending = receive(owner,
       workText.answer({ scope, requestId, version: offer.version, text: draft }));
     sending.set(owner, pending);
     busy = true;

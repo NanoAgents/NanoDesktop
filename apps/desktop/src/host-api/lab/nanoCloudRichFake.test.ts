@@ -1,14 +1,20 @@
 import { describe, expect, it } from 'vitest';
+import { NANO_CLOUD_RICH_COMMANDS_V1 } from '../../../../../contracts/nano-cloud-rich-v1';
 import type { HostFenceV1, RequestFenceV1 } from '../../../../../contracts/work-location-v1';
 import { createDesktopRichPort } from '../../app/cloud-rich/desktopRichPort';
 import { createOutgoing, createBranchModel } from '../../shared/cloud-conversations/turnTools';
 import { createUploadTray } from '../../shared/cloud-transfer/uploadTray';
-import { requestFence } from '../../shared/location/workLocation';
+import { hostFence, requestFence } from '../../shared/location/workLocation';
 import { createNanoCloudRichClient } from '../nanoCloudRichClient';
 import type { HostInvoke } from '../transport';
 import { LAB_RICH_POLICY, LAB_RICH_REPLY, createLabNanoCloudRich } from './nanoCloudRichFake';
 
-const HOST: HostFenceV1 = { location: '["cloud","usr_synthetic01","ws_synthetic01","prf_1"]', accountGeneration: 3 };
+const STAMP_1 = 'lrfStamp00000000000001';
+const STAMP_2 = 'lrfStamp00000000000002';
+const STAMP_3 = 'lrfStamp00000000000003';
+const LOCATION_1 = { kind: 'cloud', accountId: 'usr_synthetic01', workspaceId: 'ws_synthetic01', profileId: 'prf_1' } as const;
+const LOCATION_2 = { kind: 'cloud', accountId: 'usr_synthetic01', workspaceId: 'ws_synthetic02', profileId: 'prf_2' } as const;
+const HOST: HostFenceV1 = hostFence(LOCATION_1, 3, STAMP_1);
 
 /** The fake behind the real client, adapter and shared models. */
 function setup(state: { safeMode?: boolean; signedIn?: boolean; families?: { id: string; version: number }[] } = {}) {
@@ -26,7 +32,7 @@ function setup(state: { safeMode?: boolean; signedIn?: boolean; families?: { id:
     host = next;
     owner = requestFence(next, 2);
   };
-  return { fake, port, move, fence: () => owner ?? requestFence(HOST, 1), client: createNanoCloudRichClient(invoke) };
+  return { fake, port, move, fence: () => owner ?? requestFence(HOST, 1), client: createNanoCloudRichClient(invoke), invoke };
 }
 
 describe('Lab rich fake', () => {
@@ -121,11 +127,23 @@ describe('Lab rich fake', () => {
   });
 
   it('drops the handles of another location', async () => {
-    const { port, move } = setup();
+    const { fake, port, move, client, invoke } = setup();
     const picked = await port.transfer.pick();
     if (picked.outcome !== 'picked') throw new Error('picked');
-    move({ location: '["cloud","usr_synthetic01","ws_synthetic02","prf_2"]', accountGeneration: 3 });
+    move(hostFence(LOCATION_2, 3, STAMP_2));
     await expect(port.transfer.uploadStep(picked.files[1].file)).rejects.toMatchObject({ code: 'handle-unknown' });
     await expect(port.transfer.release(picked.files.map((file) => file.file))).resolves.toBe(0);
+
+    const staleFence = requestFence(HOST, 1);
+    move(hostFence(LOCATION_1, 3, STAMP_3));
+    const beforeRequests = fake.requests.length;
+    await expect(client.policy(staleFence)).rejects.toMatchObject({ code: 'stale-fence' });
+    await expect(invoke(NANO_CLOUD_RICH_COMMANDS_V1.policy, {
+      request: { fence: { location: HOST.location, accountGeneration: HOST.accountGeneration } },
+    })).rejects.toMatchObject({ code: 'stale-fence' });
+    expect(fake.requests).toHaveLength(beforeRequests);
+    await expect(port.transfer.uploadStep(picked.files[1].file)).rejects.toMatchObject({ code: 'handle-unknown' });
+    const freshPicked = await port.transfer.pick();
+    expect(freshPicked.outcome).toBe('picked');
   });
 });

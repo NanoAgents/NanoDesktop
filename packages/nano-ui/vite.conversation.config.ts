@@ -40,9 +40,10 @@ function conversationBoundary(): Plugin {
         });
         item.source = css.toString();
       }
+      // The view-only comparison is a separate entry, never a mode of mountRevisionReview.
       if (!ids.includes(normalizePath(resolve(repository, 'apps/desktop/src/features/locale/workTextGuides.ts'))) ||
           !Object.values(bundle).some(item => item.type === 'chunk' && item.isEntry
-            && item.exports.includes('workTextGuides') && item.exports.includes('mountRevisionReview'))) {
+            && item.exports.includes('workTextGuides') && item.exports.includes('mountRevisionReview') && item.exports.includes('mountRevisionRead'))) {
         this.error('The shared work text catalog or its public export is missing.');
       }
       const prefix = normalizePath(repository) + '/';
@@ -51,7 +52,7 @@ function conversationBoundary(): Plugin {
       const artifacts = Object.values(bundle).map(item => ({ path: item.fileName, sha256: hash(item.type === 'chunk' ? item.code : item.source) }));
       this.emitFile({ type: 'asset', fileName: 'conversation-manifest.json', source: JSON.stringify({
         manifestVersion: 1, package: '@piui/nano-ui', contractVersion: 1,
-        transport: 'owner-callbacks', exports: ['mountConversation', 'attachComposer', 'resizeComposer', 'mountWorkStatus', 'mountCaseFact', 'mountWorkCatalog', 'mountWorkLine', 'workChoices', 'currentWorkChoice', 'workTextGuides', 'mountMeetingNote', 'mountRevisionReview'],
+        transport: 'owner-callbacks', exports: ['mountConversation', 'attachComposer', 'resizeComposer', 'mountWorkStatus', 'mountCaseFact', 'mountWorkCatalog', 'mountWorkLine', 'workChoices', 'currentWorkChoice', 'workTextGuides', 'mountMeetingNote', 'mountRevisionReview', 'mountRevisionRead'],
         entry: 'nano-conversation.js', stylesheet: 'nano-conversation.css', sourceEncoding: 'utf8-lf',
         sourceTreeSha256: hash(JSON.stringify(sourceFiles)), sourceFiles, artifacts,
       }, null, 2) + '\n' });

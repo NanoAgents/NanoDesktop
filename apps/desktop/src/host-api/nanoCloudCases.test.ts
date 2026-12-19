@@ -4,7 +4,7 @@ import { hostFence, LOCAL_LOCATION, requestFence } from '../shared/location/work
 import { cloudCaseClient } from './nanoCloudCases';
 import type { HostInvoke } from './transport';
 
-const fence = hostFence({ kind: 'cloud', accountId: 'usr_synthetic01', workspaceId: 'ws_synthetic01', profileId: 'prf_101' }, 7);
+const fence = hostFence({ kind: 'cloud', accountId: 'usr_synthetic01', workspaceId: 'ws_synthetic01', profileId: 'prf_101' }, 7, 'AAAAAAAAAAAAAAAAAAAAAA');
 const id = '3367985b-9dc7-41fa-9215-4b85622bc031';
 const card = {
   id, title: 'Invoice', version: 1, revision: 1, state: 'review', canDecide: false, independent: false, updatedAtUtc: '2026-12-17T09:00:00Z',
