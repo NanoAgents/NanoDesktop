@@ -30,11 +30,13 @@ const typed = (id: string): TimelineBlock => ({ id, kind: 'user', label: 'You', 
 interface Scroll {
   top: number;
   readonly end: number;
+  /** Simulates lazy rows gaining their real height after the first paint. */
+  setHeight: (height: number) => void;
 }
 
 /** jsdom has no layout: give the scroll box a height and a scroll position that, like a real one, reads 0 once it is out of the page. */
-function layout(scroller: HTMLElement): Scroll {
-  const state = { top: 0, height: 40_000 };
+function layout(scroller: HTMLElement, initialHeight = 40_000): Scroll {
+  const state = { top: 0, height: initialHeight };
   const clamp = (value: number): number => Math.max(0, Math.min(value, state.height - VIEW));
   Object.defineProperties(scroller, {
     scrollHeight: { get: () => state.height, configurable: true },
@@ -46,6 +48,10 @@ function layout(scroller: HTMLElement): Scroll {
     get top() { return state.top; },
     set top(value: number) { state.top = clamp(value); },
     get end() { return state.height - VIEW; },
+    setHeight(height: number) {
+      state.height = height;
+      state.top = clamp(state.top);
+    },
   };
 }
 
@@ -61,7 +67,10 @@ interface Mounted {
 
 const open: Array<ReturnType<typeof mount>> = [];
 
-async function render(positionStore?: { read: (key: string) => undefined; write: (key: string, value: { top: number; following: boolean }) => void }): Promise<Mounted> {
+async function render(
+  positionStore?: { read: (key: string) => { top: number; following: boolean } | undefined; write: (key: string, value: { top: number; following: boolean }) => void },
+  initialHeight = 40_000,
+): Promise<Mounted> {
   const props = $state({ blocks: history(TURNS), running: false });
   const target = document.createElement('div');
   document.body.append(target);
@@ -75,7 +84,7 @@ async function render(positionStore?: { read: (key: string) => undefined; write:
   });
   open.push(app);
   const scroller = target.querySelector<HTMLElement>('.scroller')!;
-  const scroll = layout(scroller);
+  const scroll = layout(scroller, initialHeight);
   // The transcript ignores the reader until it has put the view in place, one frame after it is shown.
   await vi.waitFor(() => expect(frames.shown).toBeGreaterThan(0), { timeout: 10_000 });
   await wait();
@@ -155,6 +164,35 @@ describe('a long chat', () => {
 
     expect(view.scroll.top).toBe(20_000);
     expect(view.latest()).not.toBeNull();
+  });
+});
+
+describe('switching back to a chat', () => {
+  it('restores the reading place after lazy rows gain their real height', async () => {
+    const callbacks: ResizeObserverCallback[] = [];
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: ResizeObserverCallback) { callbacks.push(callback); }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    });
+    const view = await render({ read: () => ({ top: 300, following: false }), write: () => {} }, VIEW);
+    // WebKit measures content-visibility rows by their intrinsic size until the first paint:
+    // the restore was clamped at the top, and has to run again when the real height arrives.
+    expect(view.scroll.top).toBe(0);
+
+    view.scroll.setHeight(40_000);
+    for (const callback of callbacks) callback([], {} as ResizeObserver);
+    flushSync();
+    await wait();
+    expect(view.scroll.top).toBe(300);
+
+    // Once the reader scrolls, later layout changes leave the view where the reader put it.
+    view.readerScrollsTo(5_000);
+    view.scroll.setHeight(41_000);
+    for (const callback of callbacks) callback([], {} as ResizeObserver);
+    flushSync();
+    expect(view.scroll.top).toBe(5_000);
   });
 });
 

@@ -6,7 +6,7 @@
   interface Props {
     blocks: TimelineBlock[];
     running?: boolean;
-    positionStore?: { read(key: string): undefined; write(key: string, value: { top: number; following: boolean }): void };
+    positionStore?: { read(key: string): { top: number; following: boolean } | undefined; write(key: string, value: { top: number; following: boolean }): void };
   }
   let { blocks, running = false, positionStore }: Props = $props();
 </script>
