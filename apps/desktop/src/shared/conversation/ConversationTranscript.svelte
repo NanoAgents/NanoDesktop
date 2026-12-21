@@ -345,18 +345,37 @@
   // sight. Following content never starts by itself, so sending is what starts it again. The user messages are
   // counted rather than compared by id: a snapshot that renames the same messages is not a send.
   let sentWatch: { session: string; users: number; last: string | undefined } | undefined;
+  let sendingId: string | undefined;
+  let settleSend: (() => void) | undefined;
   $effect(() => {
     const key = sessionKey;
     const list = blocks;
     const ready = viewReady;
     untrack(() => {
       if (!ready || printMode) return;
+      const known = sentWatch;
       let users = 0;
       for (const block of list) if (block.kind === 'user') users += 1;
-      const last = list[list.length - 1];
-      const known = sentWatch;
+      const last = list.at(-1);
       sentWatch = { session: key, users, last: last?.id };
-      if (known && known.session === key && users > known.users && last?.kind === 'user' && last.id !== known.last) void scrollToEnd();
+      if (!known || known.session !== key) {
+        sendingId = undefined;
+        return;
+      }
+      // A single snapshot can append both the prompt and the first agent block.
+      // Prepending older history must not move a reader to the end.
+      if (users > known.users) {
+        const previousEnd = list.findIndex((block) => block.id === known.last);
+        if (previousEnd < 0 && known.last !== undefined && last?.kind !== 'user') return;
+        if (!list.some((block, index) => index > previousEnd && block.kind === 'user')) return;
+        sendingId = last?.kind === 'user' && last.status === 'streaming' ? last.id : undefined;
+        void scrollToEnd();
+      } else if (sendingId && (last?.id !== sendingId || last.status !== 'streaming')) {
+        sendingId = undefined;
+        // Replacing the echo can shrink and regrow the column before the browser
+        // delivers its clamped scroll position. Settle even if net height is unchanged.
+        settleSend?.();
+      }
     });
   });
   const rowKey = (item: TimelineViewItem): string => (item.type === 'block' ? item.block.id : item.id);
@@ -515,6 +534,9 @@
         cancelAnimationFrame(applyFrame);
         applyFrame = undefined;
       }
+    };
+    settleSend = () => {
+      if (following && !pendingView && !searchOpen && !touching && !pointerDown) pin();
     };
     syncScrollMark = syncMark;
     isRestoringView = () => pendingView !== undefined || settlingView !== undefined;
@@ -791,7 +813,10 @@
         cancelApply();
         cancelRelease();
         persist();
-        if (syncScrollMark === syncMark) syncScrollMark = undefined;
+        if (syncScrollMark === syncMark) {
+          syncScrollMark = undefined;
+          settleSend = undefined;
+        }
         isRestoringView = () => false;
         observer.disconnect();
         node.removeEventListener('scroll', onScroll);

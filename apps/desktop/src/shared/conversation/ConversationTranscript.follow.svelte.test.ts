@@ -141,6 +141,46 @@ describe('a long chat', () => {
     expect(view.latest()).toBeNull();
   });
 
+  it('keeps following when the viewport clamps and grows again during send', async () => {
+    const view = await render();
+    const before = view.props.blocks;
+    view.props.blocks = [...before, typed('piui-prompt-echo:1')];
+    flushSync();
+    await wait();
+    // The browser clamps the offset before delivering scroll, then the live turn arrives.
+    view.scroll.setHeight(39_500);
+    view.scroll.setHeight(40_200);
+    view.props.blocks = [...before, ...history(TURNS + 1).slice(-2)];
+    flushSync();
+    view.scroller.dispatchEvent(new Event('scroll'));
+    await wait();
+    expect(view.latest()).toBeNull();
+    expect(view.scroll.top).toBe(view.scroll.end);
+  });
+
+  it('respects manual scrolling while a send is acknowledged', async () => {
+    const view = await render();
+    const before = view.props.blocks;
+    view.props.blocks = [...before, typed('piui-prompt-echo:1')];
+    flushSync();
+    await wait();
+    view.readerScrollsTo(20_000);
+    view.props.blocks = [...before, ...history(TURNS + 1).slice(-2)];
+    flushSync();
+    await wait();
+    expect(view.scroll.top).toBe(20_000);
+    expect(view.latest()).not.toBeNull();
+  });
+
+  it('follows a new prompt batched with the first agent block', async () => {
+    const view = await render();
+    view.readerScrollsTo(20_000);
+    view.props.blocks = history(TURNS + 1);
+    flushSync();
+    await wait();
+    expect(view.scroll.top).toBe(view.scroll.end);
+  });
+
   it('leaves a reader who is reading earlier messages where they are while the agent works', async () => {
     const view = await render();
     view.readerScrollsTo(20_000);
@@ -149,6 +189,19 @@ describe('a long chat', () => {
     flushSync();
     await wait();
 
+    expect(view.scroll.top).toBe(20_000);
+    expect(view.latest()).not.toBeNull();
+  });
+
+  it('does not mistake older history plus agent progress for a send', async () => {
+    const view = await render();
+    view.readerScrollsTo(20_000);
+    view.props.blocks = [
+      { ...typed('older'), status: 'complete' }, ...view.props.blocks,
+      { id: 'thinking', kind: 'thinking', status: 'streaming', text: 'Working' },
+    ];
+    flushSync();
+    await wait();
     expect(view.scroll.top).toBe(20_000);
     expect(view.latest()).not.toBeNull();
   });

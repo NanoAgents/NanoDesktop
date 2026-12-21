@@ -78,6 +78,47 @@ test.describe('new chat', () => {
     await expect(page.getByRole('button', { name: 'GPT Lab 5 Codex High' })).toBeVisible();
   });
 
+  test('a long chat stays at the latest message across a layout clamp on send', async ({ lab, page }) => {
+    await lab.open();
+    await page.evaluate(async (path) => {
+      const { workspaceHost }: typeof import('../src/host-api/workspaceClient') = await import(path);
+      const request = workspaceHost.request;
+      const history = Array.from({ length: 800 }, (_, i) => ({
+        id: `long-${i}`, kind: i % 2 ? 'assistant' as const : 'user' as const,
+        status: 'complete' as const, label: i % 2 ? 'Agent' : 'You', text: `History ${i}`,
+      }));
+      workspaceHost.request = async (command) => {
+        const result = await request(command);
+        if (result.type !== 'session') return result;
+        return { ...result, snapshot: { ...result.snapshot, blocks: [...history, ...result.snapshot.blocks] } };
+      };
+    }, '/src/host-api/workspaceClient.ts');
+    await lab.showMoreChats('piui');
+    await lab.chat(/Route host calls through one transport/).click();
+    const transcript = page.getByRole('region', { name: 'Conversation messages' });
+    await expect(transcript.getByText('History 799', { exact: true })).toBeAttached();
+    const editor = page.getByRole('textbox', { name: 'Message' });
+    const reply = 'Visible without switching tabs';
+    await editor.fill(reply);
+    // Force a transient clamp in the same frame as the echo-to-native handoff.
+    await transcript.evaluate((node) => {
+      const observer = new MutationObserver(() => {
+        if (!node.querySelector('[data-row-id^="piui-prompt-echo:"]')) return;
+        observer.disconnect();
+        const top = node.scrollTop;
+        node.style.minHeight = `${node.clientHeight + 500}px`;
+        node.dataset.clamped = String(node.scrollTop < top);
+        node.style.minHeight = '';
+      });
+      observer.observe(node, { childList: true, subtree: true });
+    });
+    await editor.press('Enter');
+    await expect(editor).toHaveValue('');
+    await expect(transcript).toHaveAttribute('data-clamped', 'true');
+    await expect(transcript.locator('[data-row-id^="piui-prompt-echo:"]')).toHaveCount(0);
+    await expect(transcript.locator('.user').getByText(reply, { exact: true })).toBeInViewport();
+  });
+
   test('shows a reply during preparation and keeps the draft if delivery fails', async ({ lab, page }) => {
     await lab.open();
     await lab.showMoreChats('piui');

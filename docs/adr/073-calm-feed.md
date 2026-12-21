@@ -49,6 +49,11 @@ on the last answer. The web folds the agent's interim narration into that line.
 `ConversationTranscript` is also the Nano web's shared feed, so the web gets the
 same rules when it turns the shared transcript on.
 
+A new prompt resumes following the end even when the first agent block arrives
+in the same update. When a pending prompt is replaced, recheck the end after
+layout if the reader still follows it. A manual scroll away, selection or
+loading older history must not be treated as a request to jump to the end.
+
 ## Consequences
 
 A turn reads as the person's message, one line of work and the answer. The
