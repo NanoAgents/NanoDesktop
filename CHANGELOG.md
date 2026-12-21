@@ -6,7 +6,11 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
-### Added
+No changes yet.
+
+## [0.3.40] - 2026-12-22
+
+### Chats and projects
 
 - Dictation has no time limit: a long recording is transcribed in five-minute parts while you keep speaking.
 - A live level wave next to the stop button shows the microphone is heard, with a note after a few seconds of silence.
