@@ -137,6 +137,16 @@ describe('project icon markup', () => {
     for (const name of ['Black', 'Graduation cap', 'Access key']) expect(body).toContain(`aria-label="${name}"`);
   });
 
+  it('the picker checks nothing until a color and an icon are chosen, and locks while saving', () => {
+    const props = { color: undefined, icon: undefined, onColor: () => undefined, onIcon: () => undefined };
+    const open = render(ProjectMarkPicker, { props }).body;
+    expect(open).not.toContain('aria-checked="true"');
+    expect(open.match(/role="radio"/g)).toHaveLength(PROJECT_COLORS.length + PROJECT_ICONS.length);
+    expect(open).not.toContain('disabled');
+    const locked = render(ProjectMarkPicker, { props: { ...props, color: 'red', icon: 'gift', disabled: true } }).body;
+    expect(locked.match(/ disabled/g)?.length).toBeGreaterThanOrEqual(PROJECT_COLORS.length + PROJECT_ICONS.length);
+  });
+
   it('a project mark shows its icon and color, else a plain folder', () => {
     const bare = render(ProjectMark, { props: { workspaceId: 'unmarked-project' } }).body;
     expect(bare).toContain('data-mark="none"');

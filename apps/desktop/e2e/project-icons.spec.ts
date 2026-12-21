@@ -16,6 +16,7 @@ test.describe('project color and icon (ADR-101)', () => {
     expect(colors.every(Boolean)).toBe(true);
     expect(new Set(colors).size).toBe(3);
 
+    await lab.showMoreChats('piui');
     await lab.chat(PIUI_CHAT).click();
     await lab.chat(VIDEO_CHAT).click();
     const piuiTab = page.getByRole('tab', { name: PIUI_CHAT });
@@ -35,6 +36,7 @@ test.describe('project color and icon (ADR-101)', () => {
 
   test('a color and an icon chosen in the project settings reach the sidebar and the tabs, and survive a reload', async ({ lab, page }) => {
     await lab.open();
+    await lab.showMoreChats('piui');
     await lab.chat(PIUI_CHAT).click();
     const tab = page.getByRole('tab', { name: PIUI_CHAT });
     await expect(tab).toBeVisible();
@@ -116,6 +118,7 @@ test.describe('project color and icon (ADR-101)', () => {
 
   test('a long chat title is cut with an ellipsis and does not run into the next tab', async ({ lab, page }) => {
     await lab.open();
+    await lab.showMoreChats('piui');
     await lab.chat(PIUI_CHAT).click();
     await lab.chat(VIDEO_CHAT).click();
     const long = 'Listen, look at how the whole project is put together and then decide what to do about the long names';

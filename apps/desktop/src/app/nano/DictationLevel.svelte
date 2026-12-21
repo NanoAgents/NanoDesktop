@@ -13,7 +13,9 @@
 
 {#if levels.length > 0}
   <span class="level" data-dictation-level>
-    <span class="level__hint" role="status">{#if silent}{$t(DICTATION_SILENCE_COPY)}{/if}</span>
+    <!-- The live region stays in the tree from the start, so its words are announced when they appear; the visible copy is hidden from it. -->
+    <span class="visually-hidden" role="status">{#if silent}{$t(DICTATION_SILENCE_COPY)}{/if}</span>
+    {#if silent}<span class="level__hint" aria-hidden="true">{$t(DICTATION_SILENCE_COPY)}</span>{/if}
     <span class="level__bars" aria-hidden="true">
       {#each levels as level, index (index)}
         <span class="level__bar" style:--level={level} data-live={level > 0 ? '' : undefined}></span>
@@ -37,9 +39,6 @@
     font-size: var(--piui-text-xs);
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-  .level__hint:empty {
-    display: none;
   }
   .level__bars {
     display: inline-flex;

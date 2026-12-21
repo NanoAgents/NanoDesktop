@@ -6,7 +6,12 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
-No changes yet.
+### Added
+
+- Dictation has no time limit: a long recording is transcribed in five-minute parts while you keep speaking.
+- A live level wave next to the stop button shows the microphone is heard, with a note after a few seconds of silence.
+- Projects have a color and an icon, chosen in Project settings; the icon marks the project's chats on tabs and in the sidebar, and new projects start in different colors.
+- With a Nano account, a new chat is named after its topic by a model after the first reply; a name you set yourself is kept.
 
 ## [0.3.39] - 2026-12-21
 

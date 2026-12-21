@@ -23,14 +23,16 @@ describe('the level wave', () => {
     expect(body.match(/data-live/g)).toHaveLength(2);
   });
 
-  it('says nothing while the microphone delivers sound', () => {
-    expect(html(still, false)).not.toContain('Microphone hears no sound.');
+  it('keeps the live region in the tree from the start, empty while the microphone delivers sound', () => {
+    const body = html(still, false);
+    expect(body).not.toContain('Microphone hears no sound.');
+    expect(body).toMatch(/class="visually-hidden" role="status">(<!--[^>]*-->)*<\/span>/);
   });
 
-  it('says in one phrase that the microphone hears nothing, as a status', () => {
+  it('says in one phrase that the microphone hears nothing: announced in the live region, shown beside the wave', () => {
     const body = html(still, true);
-    expect(body).toContain('Microphone hears no sound.');
-    expect(body).toMatch(/role="status">(<!--[^>]*-->)*Microphone hears no sound\./);
+    expect(body).toMatch(/class="visually-hidden" role="status">(<!--[^>]*-->)*Microphone hears no sound\./);
+    expect(body).toMatch(/class="level__hint [^"]*" aria-hidden="true">Microphone hears no sound\./);
   });
 
   it('draws nothing where there is nothing to read', () => {

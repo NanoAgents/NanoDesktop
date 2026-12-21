@@ -292,7 +292,8 @@ export class Dictation {
    */
   cancel(reason: 'escape' | 'teardown' = 'escape'): void {
     if (this.phase === 'idle') return;
-    if (this.phase === 'recording') {
+    // A second cancel, while the first one still waits for a recorder, ends the recording at once.
+    if (this.phase === 'recording' && !this.halted) {
       const elapsed = Math.max(0, this.environment.now() - this.startedAt);
       if (reason === 'teardown' || elapsed >= DICTATION_KEEP_ON_ESCAPE_MS) {
         // The recorder delivers its last chunk first; `closeSegment` keeps the clip.
@@ -304,7 +305,8 @@ export class Dictation {
     // Every other cancel keeps what is in the store: a segment is stored before
     // it is uploaded. Esc on a recording or upload shorter than five seconds leaves nothing.
     const keep = reason === 'teardown' || this.recordedMs >= DICTATION_KEEP_ON_ESCAPE_MS;
-    if (!keep && this.recordingId !== '') void this.options.pending.remove(this.recordingScope, this.recordingId);
+    // Before the microphone answers there is no recording of this session yet: what the store holds is another one's.
+    if (!keep && this.phase !== 'requesting' && this.recordingId !== '') void this.options.pending.remove(this.recordingScope, this.recordingId);
     this.generation += 1;
     const open = this.openSegments();
     this.current = undefined;
@@ -496,7 +498,8 @@ export class Dictation {
       // Kept as it is, to be sent, saved or deleted by the person.
       if (clip.size > 0) void this.keep(target, clip, durationMs, 'unsent');
       else void this.options.pending.remove(segment.scope, segment.id, segment.part);
-      if (last) this.toIdle();
+      // A recorder that stopped earlier may report after the last one: the recording ends with the final report.
+      if (this.current === undefined && this.closing.size === 0) this.toIdle();
       return;
     }
     if (last) this.phase = 'sending';
@@ -509,7 +512,7 @@ export class Dictation {
     } else {
       // The clip is in the store before it leaves: an app that closes or dies during the upload loses nothing.
       await this.keep(target, clip, durationMs, kind === 'too-large' ? 'too-large' : 'unsent');
-      if (generation !== this.generation) return;
+      if (generation !== this.generation || this.halted) return;
       this.slots.set(segment.part, { part: segment.part, clip, mimeType: this.mimeType, durationMs, tooLarge: kind === 'too-large' });
     }
     this.unsettled -= 1;
@@ -572,9 +575,12 @@ export class Dictation {
     if (outcome.kind !== 'text') return;
     // Silence or noise in the middle of a long recording is no failure and holds nothing back.
     if (outcome.words === '') {
-      this.emptyClips.push(slot);
+      // Once there are words, a silent stretch is only silence: it is not kept behind them.
+      if (this.spoken || this.buffered.length > 0) void this.options.pending.remove(scope, id, slot.part);
+      else this.emptyClips.push(slot);
       return;
     }
+    this.dropSilent();
     if (this.ending) {
       this.buffered.push({ part: slot.part, words: outcome.words });
       return;
@@ -586,6 +592,12 @@ export class Dictation {
       // The words cannot go in, and the later ones must not go in ahead of them.
       this.blocked = true;
     }
+  }
+
+  /** Words have come: the silent stretches that waited for them are not kept. */
+  private dropSilent(): void {
+    for (const clip of this.emptyClips) void this.options.pending.remove(this.recordingScope, this.recordingId, clip.part);
+    this.emptyClips = [];
   }
 
   /** The recording has stopped and every segment is settled: deliver what is left and end. */
@@ -633,7 +645,6 @@ export class Dictation {
     }
     if (meter === undefined) return;
     this.meter = meter;
-    this.levels = Array.from({ length: DICTATION_LEVEL_BARS }, () => 0);
     this.levelTimer = this.environment.setInterval(() => this.sample(generation), DICTATION_LEVEL_INTERVAL_MS);
   }
 
@@ -641,18 +652,21 @@ export class Dictation {
   private sample(generation: number): void {
     const meter = this.meter;
     if (generation !== this.generation || meter === undefined) return;
-    let rms: number;
+    let rms: number | undefined;
     try {
       rms = meter.read();
     } catch {
       return;
     }
+    // A meter that is not running reads nothing: that is neither silence nor a pause.
+    if (rms === undefined) return;
     const at = this.environment.now();
     this.recentRms = [...this.recentRms.slice(-5), rms];
     this.silentSince = rms < DICTATION_SILENCE_RMS ? (this.silentSince ?? at) : undefined;
     const silent = dictationSilent(this.silentSince, at);
     if (silent !== this.silent) this.silent = silent;
-    const levels = pushLevel(this.levels, dictationLevel(rms));
+    // The wave appears with the first reading: a meter that reads nothing leaves no still wave behind.
+    const levels = pushLevel(this.levels.length === 0 ? Array.from({ length: DICTATION_LEVEL_BARS }, () => 0) : this.levels, dictationLevel(rms));
     if (levels !== this.levels) this.levels = levels;
   }
 
@@ -683,6 +697,11 @@ export class Dictation {
     this.heldId = undefined;
     this.recordingId = '';
     this.recordingScope = '';
+    this.recordedMs = 0;
+    // Nothing of this recording stays pinned in memory: what is kept is in the store.
+    this.slots = new Map();
+    this.emptyClips = [];
+    this.buffered = [];
   }
 
   private fail(kind: DictationErrorKind): void {

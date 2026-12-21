@@ -27,9 +27,12 @@ chat after what it is about, with a model.
   account generation the call started under, through the same gateway call as
   the relay. The host builds the system prompt; the WebView sends reply text
   only (at most 8 replies; the host reads 1200 characters of each and 4000 in
-  all) and never a mode, a model or a prompt. The answer is cleaned to one
-  line of at most 80 characters, without quotes, markdown, control or
-  direction characters and without a final period. No stop-word list and no
+  all, each reply within an equal share of what is left, so the newest reply
+  is always read) and never a mode, a model or a prompt. Angle brackets in
+  the text and in the current title become `‹` and `›`: no text closes a tag
+  of the prompt. The answer is cleaned to one line of at most 80 characters
+  (the first line with words once cleaned), without quotes, markdown,
+  control or direction characters and without a final period. No stop-word list and no
   pattern decides what the title says.
 - **No account, no call.** Signed out, expired, offline, in safe mode, without
   an open mode or with the gateway off, the host makes no Nano network call

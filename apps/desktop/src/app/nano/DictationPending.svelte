@@ -8,9 +8,10 @@
   import { dictationHost, type DictationClient } from '../../host-api/dictationClient';
   import { nanoAccountHost, type NanoAccountClient } from '../../host-api/nanoAccountClient';
   import { Button, toasts } from '../../lib/ui';
-  import { DICTATION_ERROR_COPY, bytesToBase64, dictationClock } from './dictation';
-  import { dictationPending, partOf, type PendingRecording, type PendingRecordings } from './dictationPendingStore.svelte';
-  import { dictationTransport, retryRecording } from './dictationTransport';
+  import { bytesToBase64, dictationClock } from './dictation';
+  import { dictationPending, type PendingRecordings } from './dictationPendingStore.svelte';
+  import { retryPending } from './dictationRetry';
+  import { dictationTransport } from './dictationTransport';
   import { dictationSource as sharedSource, type DictationSource } from './dictationSource.svelte';
 
   interface Props {
@@ -41,9 +42,11 @@
     if (recording === undefined) return '';
     // A long recording waits as several segments; the person sees one recording.
     const clock = dictationClock(pending.durationMs(scope));
-    if (recording.reason === 'unsent') return $t('Recording {0} was not sent', [clock]);
-    if (recording.reason === 'too-large') return $t('Recording {0} was too large to send', [clock]);
-    return $t('Recording {0} was not transcribed', [clock]);
+    // What went wrong with any segment, not just the first one that waits.
+    const reasons = pending.segments(scope).map((segment) => segment.reason);
+    if (reasons.includes('too-large')) return $t('Recording {0} was too large to send', [clock]);
+    if (reasons.includes('failed') || reasons.includes('empty')) return $t('Recording {0} was not transcribed', [clock]);
+    return $t('Recording {0} was not sent', [clock]);
   });
 
   /** Sends the segments that are left, in order, and puts the words in as they come; stops at the first that fails. */
@@ -53,38 +56,19 @@
     pending.hold(first.id);
     working = 'retry';
     try {
-      const transport = dictationTransport(source, client, provider);
-      const silent: PendingRecording[] = [];
-      let spoken = false;
-      for (const segment of pending.segments(first.scope)) {
-        if (pending.get(first.scope)?.id !== first.id) return;
-        const outcome = await retryRecording(segment, transport, source.maxBytes);
-        if (pending.get(first.scope)?.id !== first.id) return;
-        if (outcome.ok) {
-          // A composer that went away cannot take the words: leave the clip available there.
-          if (!alive || scope !== first.scope || onText(outcome.text, first.scope) === false) return;
-          spoken = true;
-          await pending.remove(first.scope, first.id, partOf(segment));
-          // The composer places these words before the next ones come in.
-          await new Promise<void>((resolve) => setTimeout(resolve, 0));
-        } else if (outcome.reason === 'empty') {
-          silent.push(segment);
-        } else {
-          await pending.replace(first.scope, first.id, { ...segment, reason: outcome.reason, error: outcome.error });
-          if (alive && scope === first.scope) {
-            toasts.show({ tone: 'warning', title: $t('Dictation did not finish'), description: $t(outcome.error), duration: 6000 });
-          }
-          return;
-        }
-      }
-      // Silence between words is no failure; a recording with no words at all is.
-      if (spoken) {
-        for (const segment of silent) await pending.remove(first.scope, first.id, partOf(segment));
-      } else if (silent.length > 0) {
-        for (const segment of silent) await pending.replace(first.scope, first.id, { ...segment, reason: 'empty', error: DICTATION_ERROR_COPY.empty });
-        if (alive && scope === first.scope) {
-          toasts.show({ tone: 'warning', title: $t('Dictation did not finish'), description: $t(DICTATION_ERROR_COPY.empty), duration: 6000 });
-        }
+      const run = await retryPending({
+        pending,
+        scope: first.scope,
+        id: first.id,
+        transport: () => dictationTransport(source, client, provider),
+        maxBytes: () => source.maxBytes,
+        // A composer that went away cannot take the words: leave the clip available there.
+        canGo: () => alive && scope === first.scope && source.available,
+        onText: (words) => onText(words, first.scope),
+        pause: () => new Promise<void>((resolve) => setTimeout(resolve, 0)),
+      });
+      if (run.kind === 'failed' && alive && scope === first.scope) {
+        toasts.show({ tone: 'warning', title: $t('Dictation did not finish'), description: $t(run.error), duration: 6000 });
       }
     } finally {
       pending.release(first.id);

@@ -345,10 +345,12 @@ export class PendingRecordings {
       if (this.items[scope] !== before[scope]) continue;
       // A scope holds one recording: of rows of two (an interrupted replacement), the newest stays.
       const newest = rows.reduce((latest, row) => (row.createdAt > latest.createdAt ? row : latest));
+      // A recording that is live in memory owns the keys of its scope: leftovers are not cleaned out from under it.
+      const owned = this.items[scope]?.some((item) => !this.expired(item)) ?? false;
       const live: PendingRecording[] = [];
       for (const row of rows) {
         if (row.id !== newest.id) {
-          if (!rows.some((other) => other.id === newest.id && partOf(other) === partOf(row))) void this.write(() => storage.delete(scope, partOf(row)));
+          if (!owned && !rows.some((other) => other.id === newest.id && partOf(other) === partOf(row))) void this.write(() => storage.delete(scope, partOf(row)));
           continue;
         }
         if (this.expired(row)) {

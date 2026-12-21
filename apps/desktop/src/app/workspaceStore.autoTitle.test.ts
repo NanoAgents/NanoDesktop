@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NanoAccountStatusV1 } from '../../../../contracts/nano-account-v1';
+import type { WorkspaceResult } from '../../../../contracts/workspace-v15';
 import { chatTitleHost } from '../host-api/chatTitleClient';
+import { workspaceHost } from '../host-api/workspaceClient';
 import { WorkspaceStore } from './workspaceStore.svelte';
 import { CHAT_AUTO_TITLE_KEY, parseAutoTitles } from './chat/autoTitle';
 import { nanoAccount } from './nano/nanoAccount.svelte';
@@ -41,6 +43,30 @@ async function untilIdleWithAnswer(store: WorkspaceStore, sessionId: string): Pr
     if (snapshot?.session.status === 'idle' && snapshot.blocks.some((block) => block.kind === 'assistant' && block.status === 'complete')) break;
   }
   await vi.advanceTimersByTimeAsync(500);
+}
+
+/** Steps the Lab's clock until `done`. */
+async function until(done: () => boolean): Promise<void> {
+  for (let step = 0; step < 120 && !done(); step += 1) await vi.advanceTimersByTimeAsync(250);
+}
+
+/** Holds the host's answer to a rename to `title` until `release()`. `log` lists each rename sent and finished. */
+function holdRename(title: string): { log: string[]; release(): void } {
+  const original = workspaceHost.request.bind(workspaceHost);
+  const log: string[] = [];
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  vi.spyOn(workspaceHost, 'request').mockImplementation(async (command, webDialogRequestId) => {
+    if (command.type !== 'renameSession') return original(command, webDialogRequestId);
+    log.push(`sent:${command.title}`);
+    if (command.title === title) await gate;
+    const result = await original(command, webDialogRequestId);
+    log.push(`done:${command.title}`);
+    return result;
+  });
+  return { log, release: () => release() };
 }
 
 describe('WorkspaceStore automatic chat titles', () => {
@@ -121,6 +147,110 @@ describe('WorkspaceStore automatic chat titles', () => {
     await untilIdleWithAnswer(store, byHeader);
     expect(suggest).not.toHaveBeenCalled();
     expect(titleOf(store, byHeader)).toBe('Заголовок');
+    store.dispose();
+  }, 30_000);
+
+  it('puts a rename by the person after an automatic one that is still on its way', async () => {
+    vi.spyOn(chatTitleHost, 'suggest').mockResolvedValue({ title: 'Вход по ссылке' });
+    const { store, workspaceId } = await started();
+    const held = holdRename('Вход по ссылке');
+    const id = await store.startChat({ workspaceId, harness: 'codex', permissionMode: 'native', text: FIRST, title: FIRST });
+    await until(() => held.log.length > 0);
+    expect(held.log).toEqual(['sent:Вход по ссылке']);
+
+    const manual = store.rename(id, 'Моё название');
+    expect(stored().has(id)).toBe(false);
+    await vi.advanceTimersByTimeAsync(500);
+    expect(held.log).toEqual(['sent:Вход по ссылке']);
+
+    held.release();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(await manual).toBe(true);
+    expect(held.log).toEqual(['sent:Вход по ссылке', 'done:Вход по ссылке', 'sent:Моё название', 'done:Моё название']);
+    expect(titleOf(store, id)).toBe('Моё название');
+    expect(stored().has(id)).toBe(false);
+    store.dispose();
+  }, 30_000);
+
+  it('forgets a chat before it is deleted, and an automatic rename in flight ends with it', async () => {
+    vi.spyOn(chatTitleHost, 'suggest').mockResolvedValue({ title: 'Вход по ссылке' });
+    const { store, workspaceId } = await started();
+    const held = holdRename('Вход по ссылке');
+    const id = await store.startChat({ workspaceId, harness: 'codex', permissionMode: 'native', text: FIRST, title: FIRST });
+    await until(() => held.log.length > 0);
+
+    const removing = store.deleteChat(id);
+    expect(stored().has(id)).toBe(false);
+    held.release();
+    await vi.advanceTimersByTimeAsync(500);
+    await removing;
+    await vi.advanceTimersByTimeAsync(500);
+    expect(store.snapshots[id]).toBeUndefined();
+    expect(titleOf(store, id)).toBeUndefined();
+    store.dispose();
+  }, 30_000);
+
+  it('asks the host for no rename once the store is disposed', async () => {
+    let answer: (result: { title: string }) => void = () => undefined;
+    const suggest = vi.spyOn(chatTitleHost, 'suggest').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        }),
+    );
+    const { store, workspaceId } = await started();
+    const renames = holdRename('never');
+    const id = await store.startChat({ workspaceId, harness: 'codex', permissionMode: 'native', text: FIRST, title: FIRST });
+    await until(() => suggest.mock.calls.length > 0);
+    store.dispose();
+    answer({ title: 'Вход по ссылке' });
+    await vi.advanceTimersByTimeAsync(500);
+    expect(renames.log).toEqual([]);
+    expect(titleOf(store, id)).toBe(FIRST);
+  }, 30_000);
+
+  it('does not apply the answer to a rename after the store is disposed', async () => {
+    vi.spyOn(chatTitleHost, 'suggest').mockResolvedValue({ title: 'Вход по ссылке' });
+    const { store, workspaceId } = await started();
+    const held = holdRename('Вход по ссылке');
+    await store.startChat({ workspaceId, harness: 'codex', permissionMode: 'native', text: FIRST, title: FIRST });
+    await until(() => held.log.length > 0);
+    store.dispose();
+    const snapshot = vi.spyOn(workspaceHost, 'snapshot');
+    held.release();
+    await vi.advanceTimersByTimeAsync(500);
+    expect(held.log).toContain('done:Вход по ссылке');
+    expect(snapshot).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it('counts a rename the host did not take as a failed naming', async () => {
+    vi.spyOn(chatTitleHost, 'suggest').mockResolvedValue({ title: 'Вход по ссылке' });
+    const original = workspaceHost.request.bind(workspaceHost);
+    vi.spyOn(workspaceHost, 'request').mockImplementation(async (command, webDialogRequestId) =>
+      command.type === 'renameSession' ? ({ type: 'catalog' } as unknown as WorkspaceResult) : original(command, webDialogRequestId),
+    );
+    const { store, workspaceId } = await started();
+    const id = await store.startChat({ workspaceId, harness: 'codex', permissionMode: 'native', text: FIRST, title: FIRST });
+    await untilIdleWithAnswer(store, id);
+    expect(titleOf(store, id)).toBe(FIRST);
+    expect(stored().get(id)).toMatchObject({ auto: 'pending', initialTitle: FIRST, attempts: 1 });
+    store.dispose();
+  }, 30_000);
+
+  it('reads the title of a chat from its snapshot before the catalog, and none for a deleted chat', async () => {
+    const { store } = await started();
+    const id = store.catalog.sessions[0]!.id;
+    const catalogTitle = titleOf(store, id);
+    const read = (): string | undefined => store['titleOf'](id);
+    expect(read()).toBe(catalogTitle);
+    const snapshot = await workspaceHost.snapshot(id);
+    store.snapshots = { ...store.snapshots, [id]: { ...snapshot, session: { ...snapshot.session, title: 'Свежее название' } } };
+    expect(read()).toBe('Свежее название');
+    const { [id]: _gone, ...rest } = store.snapshots;
+    store.snapshots = rest;
+    expect(read()).toBe(catalogTitle);
+    store['deleted'].add(id);
+    expect(read()).toBeUndefined();
     store.dispose();
   }, 30_000);
 

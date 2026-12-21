@@ -1,5 +1,6 @@
 import type { Locator, Page } from '@playwright/test';
-import { LAB_NANO_CHAT_TITLE } from '../src/host-api/lab/nanoAccountFake';
+/** The Lab fake's title (`LAB_NANO_CHAT_TITLE` in `src/host-api/lab/nanoAccountFake.ts`); importing that module would load JSON fixtures Node refuses here. */
+const LAB_NANO_CHAT_TITLE = 'Synthetic chat title';
 import { expect, test, type Lab } from './fixtures';
 
 // The Lab's fake Nano account names every conversation `LAB_NANO_CHAT_TITLE`: the host's model call is not

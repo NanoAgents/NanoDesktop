@@ -2,8 +2,8 @@ import { dictationRms, dictationRmsFromBytes } from './dictation';
 
 /** Reads how loud the stream is that is being recorded. */
 export interface LevelMeter {
-  /** Root-mean-square of the latest samples, 0..1. */
-  read(): number;
+  /** Root-mean-square of the latest samples, 0..1; undefined while the audio context is not running (it reads zeros then). */
+  read(): number | undefined;
   /** Lets go of the audio context. */
   close(): void;
 }
@@ -31,6 +31,11 @@ export function createLevelMeter(stream: MediaStream, scope: { readonly AudioCon
     const bytes = new Uint8Array(analyser.fftSize);
     return {
       read() {
+        if (opened.state !== 'running') {
+          // A context that the window left suspended is started again; until it runs, nothing is read.
+          if (opened.state === 'suspended') void opened.resume().catch(() => undefined);
+          return undefined;
+        }
         if (typeof analyser.getFloatTimeDomainData === 'function') {
           analyser.getFloatTimeDomainData(floats);
           return dictationRms(floats);

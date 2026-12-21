@@ -32,7 +32,7 @@ pub const MAX_TITLE_CHARS: usize = 80;
 /// The most bytes of text the host accepts from the WebView before it trims.
 const MAX_REQUEST_BYTES: usize = 64 * 1024;
 /// A title is a few words; the budget leaves room for a mode that reasons.
-const MAX_TOKENS: u32 = 96;
+const MAX_TOKENS: u32 = 512;
 const TEMPERATURE: f64 = 0.2;
 const TITLE_TIMEOUT: Duration = Duration::from_secs(30);
 
@@ -127,9 +127,17 @@ fn shorten(text: &str, max: usize) -> String {
     format!("{}…", head.trim_end())
 }
 
+/// Angle brackets become single guillemets. No text can then open or close a
+/// tag of the prompt, however it is spelled, cased or split.
+fn neutralize(text: &str) -> String {
+    text.replace('<', "‹").replace('>', "›")
+}
+
 impl ChatTitleInput {
     /// The conversation as the model reads it: one line per reply, each cut to
-    /// [`MAX_MESSAGE_CHARS`], all within [`MAX_INPUT_CHARS`].
+    /// [`MAX_MESSAGE_CHARS`], all within [`MAX_INPUT_CHARS`]. Every reply gets
+    /// an equal share of what is left, and a short one leaves its share to the
+    /// replies after it, so the newest reply is always read.
     ///
     /// # Errors
     /// [`NanoError::Invalid`] for no replies, too many, an oversized payload
@@ -142,34 +150,33 @@ impl ChatTitleInput {
         if bytes > MAX_REQUEST_BYTES {
             return Err(NanoError::Invalid);
         }
+        let replies: Vec<(ChatTitleRole, String)> = self
+            .messages
+            .iter()
+            .map(|message| (message.role, neutralize(&flatten(&message.text))))
+            .filter(|(_, text)| !text.is_empty())
+            .collect();
+        if replies.is_empty() {
+            return Err(NanoError::Invalid);
+        }
+        let count = replies.len();
         let mut budget = MAX_INPUT_CHARS;
-        let mut lines = Vec::new();
-        for message in &self.messages {
-            if budget == 0 {
-                break;
-            }
-            // Text that closes the tag could address the model as if it were instructions.
-            let text = flatten(&message.text.replace("</conversation>", ""));
-            if text.is_empty() {
-                continue;
-            }
-            let text = shorten(&text, MAX_MESSAGE_CHARS.min(budget));
+        let mut lines = Vec::with_capacity(count);
+        for (index, (role, text)) in replies.into_iter().enumerate() {
+            let text = shorten(&text, MAX_MESSAGE_CHARS.min(budget / (count - index)));
             budget = budget.saturating_sub(text.chars().count());
-            let who = match message.role {
+            let who = match role {
                 ChatTitleRole::User => "User",
                 ChatTitleRole::Assistant => "Assistant",
             };
             lines.push(format!("{who}: {text}"));
-        }
-        if lines.is_empty() {
-            return Err(NanoError::Invalid);
         }
         Ok(lines.join("\n"))
     }
 
     /// The title to keep or change, cleaned; `None` when there is none.
     fn current(&self) -> Option<String> {
-        let title = clean_title(self.current_title.as_deref()?);
+        let title = neutralize(&clean_title(self.current_title.as_deref()?));
         (!title.is_empty()).then_some(title)
     }
 }
@@ -195,10 +202,7 @@ pub(crate) fn request_body(mode: &NanoModeV1, input: &ChatTitleInput) -> Result<
     let mut user = format!("<conversation>\n{conversation}\n</conversation>");
     if let Some(title) = &current {
         system.push_str(REFINE_PROMPT);
-        user.push_str(&format!(
-            "\n<title>{}</title>",
-            title.replace("</title>", "")
-        ));
+        user.push_str(&format!("\n<title>{title}</title>"));
     }
     let mut body = json!({
         "model": mode.id.as_str(),
@@ -220,18 +224,34 @@ pub(crate) fn request_body(mode: &NanoModeV1, input: &ChatTitleInput) -> Result<
 
 const WRAPPERS: [char; 11] = ['"', '\'', '`', '*', '«', '»', '“', '”', '„', '‘', '’'];
 
-/// One clean line of at most [`MAX_TITLE_CHARS`] characters from a model
-/// answer: the first line with words, without markdown, quotes or a final
-/// period. Empty when the answer has no words.
-pub(crate) fn clean_title(raw: &str) -> String {
-    let Some(line) = raw.lines().map(flatten).find(|line| !line.is_empty()) else {
+fn is_wrapper(c: char) -> bool {
+    WRAPPERS.contains(&c) || c.is_whitespace()
+}
+
+/// One line of a model answer without markdown marks, quotes, a final period
+/// or the opening `#`; empty when it has no words or only opens a code fence.
+fn clean_line(line: &str) -> String {
+    let line = flatten(line);
+    if line
+        .strip_prefix("```")
+        .is_some_and(|rest| !rest.contains("```"))
+    {
         return String::new();
-    };
-    let title = line.trim_start_matches('#').trim();
-    let title = title.trim_matches(|c: char| {
-        WRAPPERS.contains(&c) || c.is_whitespace() || c == '.' || c == '。'
-    });
+    }
+    let title = line
+        .trim_start_matches(|c: char| c == '#' || is_wrapper(c))
+        .trim_end_matches(|c: char| is_wrapper(c) || c == '.' || c == '。');
     shorten(title, MAX_TITLE_CHARS)
+}
+
+/// One clean line of at most [`MAX_TITLE_CHARS`] characters from a model
+/// answer: the first line with words once cleaned, without markdown, quotes
+/// or a final period. Empty when the answer has no words.
+pub(crate) fn clean_title(raw: &str) -> String {
+    raw.lines()
+        .map(clean_line)
+        .find(|line| !line.is_empty())
+        .unwrap_or_default()
 }
 
 #[derive(Deserialize)]

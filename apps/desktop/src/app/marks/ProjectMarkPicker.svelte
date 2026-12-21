@@ -2,16 +2,20 @@
   import { t } from '../../features/locale/language';
   import { Input } from '../../lib/ui';
   import Mark from './Mark.svelte';
-  import { PROJECT_COLORS, searchProjectIcons, type ProjectColor, type ProjectIcon } from './projectIcons';
+  import { DEFAULT_COLOR_ORDER, PROJECT_COLORS, searchProjectIcons, type ProjectColor, type ProjectIcon } from './projectIcons';
   import { roving } from './roving';
 
   interface Props {
-    color: ProjectColor;
-    icon: ProjectIcon;
+    /** Undefined: nothing is checked yet. */
+    color: ProjectColor | undefined;
+    icon: ProjectIcon | undefined;
+    disabled?: boolean;
     onColor: (color: ProjectColor) => void;
     onIcon: (icon: ProjectIcon) => void;
   }
-  let { color, icon, onColor, onIcon }: Props = $props();
+  let { color, icon, disabled = false, onColor, onIcon }: Props = $props();
+  /** The icons are drawn in the chosen color, else in the first of the defaults. */
+  const shown = $derived(color ?? DEFAULT_COLOR_ORDER[0] ?? 'blue');
 
   const COLUMNS = 8;
   let query = $state('');
@@ -38,13 +42,14 @@
         aria-checked={color === value}
         aria-label={$t(colorNames[value])}
         data-color={value}
+        {disabled}
         class="swatch"
         style="--swatch: var(--piui-mark-{value})"
         onclick={() => onColor(value)}
       ></button>
     {/each}
   </div>
-  <Input type="search" size="sm" bind:value={query} aria-label={$t('Search icons')} placeholder={$t('Search')} autocomplete="off" />
+  <Input type="search" size="sm" bind:value={query} aria-label={$t('Search icons')} placeholder={$t('Search')} autocomplete="off" {disabled} />
   <!-- A new group per search, so the roving tab stop starts again on the chosen or first icon. -->
   {#key query}
     <div class="grid" role="radiogroup" aria-label={$t('Icon')} {@attach roving(COLUMNS)}>
@@ -56,10 +61,11 @@
           aria-label={$t(item.label)}
           title={$t(item.label)}
           data-icon={item.id}
+          {disabled}
           class="cell"
           onclick={() => onIcon(item.id)}
         >
-          <Mark mark={{ kind: 'icon', icon: item.id, color }} size={24} />
+          <Mark mark={{ kind: 'icon', icon: item.id, color: shown }} size={24} />
         </button>
       {/each}
     </div>
@@ -122,6 +128,11 @@
   .cell[aria-checked='true'] {
     background: var(--piui-selected);
     box-shadow: inset 0 0 0 1px var(--piui-focus);
+  }
+  .swatch:disabled,
+  .cell:disabled {
+    opacity: 0.5;
+    pointer-events: none;
   }
   .swatch:focus-visible,
   .cell:focus-visible {

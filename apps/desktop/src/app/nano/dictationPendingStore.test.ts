@@ -386,6 +386,20 @@ describe('pending recordings: segments of one recording', () => {
     expect([...rows.values()].map((item) => item.id).sort()).toEqual(['long', 'long', 'long']);
   });
 
+  it('does not clean leftovers of another recording out from under one that is live in memory', async () => {
+    // Leftover rows of an interrupted replacement, one of them newer than the live segment.
+    const leftover = recording('chat:1', { id: 'older', part: 0, createdAt: NOW - 1 });
+    const { storage, rows, state } = memoryStorage([leftover]);
+    const store = new PendingRecordings(storage, () => NOW);
+    const live = segment(1, { createdAt: NOW - 5_000 });
+    await store.put(live);
+    await store.refresh();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(state.deleted).toEqual([]);
+    expect(rows.get(pendingRowKey('chat:1', 1))).toBe(live);
+    expect(store.segments('chat:1')).toEqual([live]);
+  });
+
   it('rejects a segment with a part that is not a whole number', async () => {
     const { storage } = memoryStorage([segment(0), recording('chat:2', { part: -1 }), recording('chat:3', { part: 1.5 })]);
     const store = new PendingRecordings(storage, () => NOW);

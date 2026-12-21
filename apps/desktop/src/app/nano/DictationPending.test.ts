@@ -60,4 +60,15 @@ describe('the unsent recording bar', () => {
     expect(body).toContain('Recording 15:00 was not transcribed');
     expect(body.match(/<button/g)).toHaveLength(3);
   });
+
+  it('names what went wrong with any segment, not only the first one that waits', async () => {
+    const pending = new PendingRecordings(undefined, () => 2);
+    const reasons: PendingReason[] = ['unsent', 'unsent', 'too-large'];
+    for (const [part, reason] of reasons.entries()) {
+      await pending.put({ id: 'long', scope: SCOPE, part, blob: new Blob([new Uint8Array(3)]), mimeType: 'audio/webm', durationMs: 60_000, createdAt: 1, reason });
+    }
+    const source = new DictationSource({ settings: async () => { throw new Error('not read'); } }, { canDictate: true, dictationMaxBytes: 5_000_000 });
+    expect(render(DictationPending, { props: { scope: SCOPE, onText: () => undefined, source, pending } }).body).toContain('Recording 3:00 was too large to send');
+  });
 });
+
