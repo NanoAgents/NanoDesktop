@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { getContext, tick } from 'svelte';
+  import Building from '@lucide/svelte/icons/building';
+  import Search from '@lucide/svelte/icons/search';
   import X from '@lucide/svelte/icons/x';
   import SlidersHorizontal from '@lucide/svelte/icons/sliders-horizontal';
   import Bot from '@lucide/svelte/icons/bot';
@@ -24,7 +26,10 @@
   import { t, language, setLanguage, type Language } from '../../features/locale/language';
   import type { Preferences } from '../../host-api/types';
   import type { WorkspaceSummary } from '../../../../../contracts/workspace-v15';
-  import { Badge, Button, IconButton, Kbd, Segmented, Switch } from '../../lib/ui';
+  import { workLocationKeyV1 } from '../../../../../contracts/work-location-v1';
+  import type { CloudLocationContextV2 } from '../../../../../contracts/work-location-v2';
+  import { Badge, Button, IconButton, Input, Kbd, Segmented, Switch } from '../../lib/ui';
+  import { LOCATION_CONTEXT, type LocationHandle } from '../location/context';
   import { interactiveAnswers } from '../interactive/interactiveAnswers.svelte';
   import { sessionLinks } from '../links/sessionLinks.svelte';
   import { remoteMode } from '../nano/remoteMode';
@@ -33,6 +38,8 @@
   import HarnessesSettings from '../settings/HarnessesSettings.svelte';
   import AboutSettings from '../settings/AboutSettings.svelte';
   import NanoAccountSettings from '../settings/NanoAccountSettings.svelte';
+  import NanoCompanySettings from '../settings/NanoCompanySettings.svelte';
+  import { filterSettingsSections } from '../settings/settingsNavigation';
   import Blocks from '@lucide/svelte/icons/blocks';
   import PluginsSettings from '../plugins/PluginsSettings.svelte';
   import PluginThemeRow from '../plugins/PluginThemeRow.svelte';
@@ -48,12 +55,15 @@
   }
   let { section, onTrust }: Props = $props();
   const store = useWorkspace();
+  const location = getContext<LocationHandle | undefined>(LOCATION_CONTEXT);
   let receiveWorkOpen = $state(false);
+  let settingsQuery = $state('');
   $effect(() => { if (section === 'general') { void interactiveAnswers.load(); void sessionLinks.loadSettings(); } });
 
   const allSections: { id: SettingsSection; label: string; icon: typeof Info }[] = [
     { id: 'general', label: 'General', icon: SlidersHorizontal },
     { id: 'nano', label: 'Nano account', icon: UserRound },
+    { id: 'company', label: 'Company', icon: Building },
     { id: 'harnesses', label: 'Harnesses', icon: Bot },
     { id: 'extensions', label: 'Extensions', icon: Puzzle },
     { id: 'plugins', label: 'Plugins', icon: Blocks },
@@ -81,6 +91,35 @@
   // What Simple hides stays while it is open or has something in it.
   const sections = $derived(allSections.filter(({ id }) => id === section
     || !(id === 'extensions' ? interfaceMode.hides('extensions') : id === 'worktrees' ? worktreesHidden : id === 'macros' && macrosHidden)));
+  const visibleSections = $derived(filterSettingsSections(sections, settingsQuery, (key) => $t(key)));
+
+  function openSection(next: SettingsSection): void {
+    settingsQuery = '';
+    store.navigate({ name: 'settings', section: next });
+  }
+
+  function openCompanyCases(offered: CloudLocationContextV2): void {
+    const currentLocation = location?.current;
+    if (!currentLocation) return;
+    const key = workLocationKeyV1(offered.location);
+    store.guard(() => {
+      if (currentLocation.select(key)) currentLocation.openCases();
+    });
+  }
+
+  function handleSearchKeydown(event: KeyboardEvent): void {
+    if (event.isComposing) return;
+    if (event.key === 'Escape' && settingsQuery) {
+      event.preventDefault();
+      event.stopPropagation();
+      settingsQuery = '';
+      return;
+    }
+    if (event.key === 'Enter' && settingsQuery.trim() && visibleSections.length > 0) {
+      event.preventDefault();
+      store.navigate({ name: 'settings', section: visibleSections[0]!.id });
+    }
+  }
 
   async function closeSettings(): Promise<void> {
     store.closeSettings();
@@ -140,16 +179,41 @@
       <h1 id="settings-title">{$t('Settings')}</h1>
       <IconButton label={$t('Close settings')} variant="subtle" onclick={closeSettings}><X /></IconButton>
     </div>
-    {#each sections as item (item.id)}
-      <button
-        type="button"
-        aria-current={section === item.id ? 'page' : undefined}
-        onclick={() => store.navigate({ name: 'settings', section: item.id })}
+    <div class="settings__search">
+      <Input
+        size="sm"
+        type="search"
+        aria-label={$t('Search settings')}
+        placeholder={$t('Search settings…')}
+        autocomplete="off"
+        spellcheck={false}
+        bind:value={settingsQuery}
+        onkeydown={handleSearchKeydown}
       >
-        <item.icon size={15} />
-        <span>{$t(item.label)}</span>
-      </button>
-    {/each}
+        {#snippet leading()}<Search />{/snippet}
+        {#snippet trailing()}
+          {#if settingsQuery}
+            <button type="button" class="settings__clear" aria-label={$t('Clear search')} onclick={() => (settingsQuery = '')}>
+              <X size={13} />
+            </button>
+          {/if}
+        {/snippet}
+      </Input>
+    </div>
+    <div class="settings__list">
+      {#each visibleSections as item (item.id)}
+        <button
+          type="button"
+          aria-current={section === item.id ? 'page' : undefined}
+          onclick={() => store.navigate({ name: 'settings', section: item.id })}
+        >
+          <item.icon size={15} />
+          <span>{$t(item.label)}</span>
+        </button>
+      {:else}
+        <p class="settings__empty" role="status">{$t('No matching settings')}</p>
+      {/each}
+    </div>
   </nav>
 
   <div class="settings__body">
@@ -292,13 +356,25 @@
         </div>
       </div>
     {:else if section === 'nano'}
-      <NanoAccountSettings safeMode={store.safeMode} onOpenUpdates={() => store.navigate({ name: 'settings', section: 'about' })} onReceiveWork={() => (receiveWorkOpen = true)} />
+      <NanoAccountSettings
+        safeMode={store.safeMode}
+        onOpenUpdates={() => openSection('about')}
+        onOpenCompany={() => openSection('company')}
+        onReceiveWork={() => (receiveWorkOpen = true)}
+      />
       {#if receiveWorkOpen}
         {#await import('./ReceiveNanoWorkDialog.svelte') then dialog}
           <dialog.default onClose={() => (receiveWorkOpen = false)} trustProject={(id) => store.trustProject(id)}
             onReceived={(id) => { receiveWorkOpen = false; void store.openSession(id); }} />
         {/await}
       {/if}
+    {:else if section === 'company'}
+      <NanoCompanySettings
+        safeMode={store.safeMode}
+        onOpenNanoAccount={() => openSection('nano')}
+        onOpenUpdates={() => openSection('about')}
+        onOpenCompanyCases={openCompanyCases}
+      />
     {:else if section === 'harnesses'}
       <HarnessesSettings
         onOpenNanoAccount={() => store.navigate({ name: 'settings', section: 'nano' })}
@@ -375,7 +451,9 @@
   .settings__nav {
     display: grid;
     align-content: start;
-    gap: 1px;
+    gap: var(--piui-space-2);
+    min-height: 0;
+    overflow-y: auto;
     padding: var(--piui-space-6) var(--piui-space-2);
     border-right: 1px solid var(--piui-border-subtle);
   }
@@ -385,14 +463,33 @@
     justify-content: space-between;
     gap: var(--piui-space-2);
     padding: 0 var(--piui-space-2);
-    margin-bottom: var(--piui-space-3);
   }
   .settings__nav h1 {
     margin: 0;
     font-size: var(--piui-text-xl);
     font-weight: var(--piui-weight-semibold);
   }
-  .settings__nav button {
+  .settings__search {
+    padding: 0 var(--piui-space-1);
+  }
+  .settings__clear {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px;
+    border: 0;
+    border-radius: var(--piui-radius-xs);
+    background: transparent;
+    color: var(--piui-text-muted);
+  }
+  .settings__clear:hover {
+    color: var(--piui-text);
+  }
+  .settings__list {
+    display: grid;
+    gap: 1px;
+  }
+  .settings__list button {
     display: flex;
     align-items: center;
     gap: 10px;
@@ -404,13 +501,19 @@
     color: var(--piui-text-muted);
     text-align: left;
   }
-  .settings__nav button:hover {
+  .settings__list button:hover {
     background: var(--piui-hover);
     color: var(--piui-text);
   }
-  .settings__nav button[aria-current='page'] {
+  .settings__list button[aria-current='page'] {
     background: var(--piui-selected);
     color: var(--piui-text);
+  }
+  .settings__empty {
+    margin: 0;
+    padding: var(--piui-space-2);
+    color: var(--piui-text-muted);
+    font-size: var(--piui-text-sm);
   }
   .settings__body {
     min-height: 0;
@@ -510,5 +613,41 @@
   }
   .error {
     color: var(--piui-danger);
+  }
+  @media (max-width: 760px) {
+    .settings {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
+    }
+    .settings__nav {
+      overflow: visible;
+      padding: var(--piui-space-3) var(--piui-space-4);
+      border-right: 0;
+      border-bottom: 1px solid var(--piui-border-subtle);
+    }
+    .settings__title,
+    .settings__search {
+      padding: 0;
+    }
+    .settings__list {
+      display: flex;
+      overflow-x: auto;
+      gap: var(--piui-space-1);
+      padding-bottom: 2px;
+      scrollbar-width: thin;
+    }
+    .settings__list button {
+      flex: none;
+      white-space: nowrap;
+    }
+    .settings__body {
+      padding: var(--piui-space-4) var(--piui-space-4) var(--piui-space-8);
+    }
+  }
+  @media (max-width: 560px) {
+    .row {
+      flex-wrap: wrap;
+      gap: var(--piui-space-2);
+    }
   }
 </style>

@@ -94,7 +94,7 @@ export const harnessesRu: Readonly<Record<string, string>> = {
   'Could not open a terminal. Run the command yourself.': 'Не удалось открыть терминал. Выполните команду вручную.',
   'A terminal app was not found. Run the command yourself.': 'Терминал не найден. Выполните команду вручную.',
   'Safe mode is on: Nano Desktop starts no agent program.': 'Включён безопасный режим: Nano Desktop не запускает программы агентов.',
-  'Open Nano account': 'Открыть аккаунт Nano',
+  'Open Nano account': 'Открыть аккаунт Нано',
 
   // Linux discovery (ADR-063): the login shell's PATH, Node.js for every bridge.
   'Node.js was not found. Install Node.js or set PIUI_NODE to its full path, then choose Check again.':

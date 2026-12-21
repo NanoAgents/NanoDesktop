@@ -9,6 +9,7 @@
   import { caseMoney } from '../../shared/work/caseFact';
   import { CaseBookmarkState, bookmarkNoteText } from './caseBookmark.svelte';
   import type { CaseFeed } from './caseFeed.svelte';
+  import CaseKnowledge from './CaseKnowledge.svelte';
 
   let { feed, view }: { feed: CaseFeed; view: CaseView } = $props();
   let filter = $state('all');
@@ -62,6 +63,20 @@
       case 'unknown': return 'Missing rate';
       default: return 'Needs review';
     }
+  }
+
+  /** Keep only a single-line service name within the host IPC limit; otherwise omit it so the row stays searchable. */
+  function seedService(value: string): string | null {
+    const trimmed = value.trim();
+    let count = 0;
+    for (const ch of trimmed) {
+      const code = ch.codePointAt(0) ?? 0;
+      if (code === 0x0a || code === 0x0d || (code <= 0x1f && code !== 0x09) || (code >= 0x7f && code <= 0x9f)) {
+        return null;
+      }
+      if (++count > 200) return null;
+    }
+    return count > 0 ? trimmed : null;
   }
 
   function move(next: number, origin: number | undefined = undefined) {
@@ -204,6 +219,12 @@
           <p>{$t('Missing rate')}</p>
         {/each}
       </div>
+    {/if}
+    {#if feed.knowledge}
+      {#key `${view.card.id}/${view.card.revision}/${line}`}
+        <CaseKnowledge {feed} {view}
+          seed={{ question: $t('Basis for line {0}: {1}', [item.reference, item.service]), service: seedService(item.service), onDate: item.date }} />
+      {/key}
     {/if}
   {:else}
     <p>{$t('No matching lines')}</p>

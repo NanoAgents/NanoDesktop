@@ -8,6 +8,14 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 No changes yet.
 
+## [0.3.39] - 2026-12-21
+
+### Company
+
+- Settings → Company brings together workspace selection, spending, practice limits and tools available to your role.
+- On Windows and Linux, save a company HTTPS portal address and open it in a separate window with its own sign-in. Personal chats, local tools and updates keep their existing connections.
+- Work cases can show permitted knowledge sources on servers that support them.
+
 ## [0.3.38] - 2026-12-20
 
 ### Work cases

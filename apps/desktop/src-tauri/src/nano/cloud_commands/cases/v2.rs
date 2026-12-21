@@ -6,9 +6,10 @@ use super::{NanoHost, decode};
 use piui_nano::cloud::business_v2::{
     BookmarkRequest, CaseAnswer, CaseBookmark, CaseChanges, CaseDesk, CaseError, CaseIssue,
     CaseReceipt, CaseSources, CaseView, ChangesRequest, MarkRequest, PickRequest, Picked,
-    PostRequest, ReceiptRequest, ReleaseRequest, SaveRequest, SourcesRequest, WorkAppendRequest,
-    WorkCaseFeed, WorkCreateRequest, WorkFeedRequest, WorkPickRequest, WorkReleaseRequest,
-    WorkSaveMaterialRequest,
+    PostRequest, ReceiptRequest, ReleaseRequest, SaveRequest, SourceAccess, SourceBundle,
+    SourceOpenRequest, SourceQuestionRequest, SourceVerifyRequest, SourcesRequest, VerifiedSource,
+    WorkAppendRequest, WorkCaseFeed, WorkCreateRequest, WorkFeedRequest, WorkPickRequest,
+    WorkReleaseRequest, WorkSaveMaterialRequest,
 };
 use piui_nano::cloud::{NanoCloudFencedRequestV1, business::NanoCloudCaseRequestV1};
 use serde_json::Value;
@@ -214,6 +215,46 @@ pub async fn nano_cloud_work_save_v1(
     .await
     .map_err(|_| CaseIssue::FileUnavailable)?;
     cloud.complete_work_save(ticket, path).await
+}
+
+/// Search areas of confirmed company sources for the open case (`businesssources` 1).
+#[tauri::command]
+pub async fn nano_cloud_sources_access_v1(
+    host: State<'_, Arc<NanoHost>>,
+    request: Option<Value>,
+) -> Answer<SourceAccess> {
+    let request: NanoCloudFencedRequestV1 = decode(request)?;
+    host.cloud_host()?.cloud.source_access(request).await
+}
+
+/// Server answer by confirmed sources only: no model, 0 credits, explicit consent.
+#[tauri::command]
+pub async fn nano_cloud_sources_answer_v1(
+    host: State<'_, Arc<NanoHost>>,
+    request: Option<Value>,
+) -> Answer<SourceBundle> {
+    let request: SourceQuestionRequest = decode(request)?;
+    host.cloud_host()?.cloud.source_answer(request).await
+}
+
+/// Re-check a shown bundle by its coordinates and context key.
+#[tauri::command]
+pub async fn nano_cloud_sources_verify_v1(
+    host: State<'_, Arc<NanoHost>>,
+    request: Option<Value>,
+) -> Answer<SourceAccess> {
+    let request: SourceVerifyRequest = decode(request)?;
+    host.cloud_host()?.cloud.source_verify(request).await
+}
+
+/// Open one source of the shown bundle with a fresh rights check.
+#[tauri::command]
+pub async fn nano_cloud_sources_open_v1(
+    host: State<'_, Arc<NanoHost>>,
+    request: Option<Value>,
+) -> Answer<VerifiedSource> {
+    let request: SourceOpenRequest = decode(request)?;
+    host.cloud_host()?.cloud.source_open(request).await
 }
 
 #[cfg(test)]

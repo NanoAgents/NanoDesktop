@@ -3,10 +3,18 @@ import { expect, test, type Lab } from './fixtures';
 async function workPanel(lab: Lab, fixture: string) {
   await lab.open('demo', '&nano=signed-in&nanoBusiness=' + fixture);
   const sections = await lab.openSettings();
-  await sections.getByRole('button', { name: 'Nano account', exact: true }).press('Enter');
+  await sections.getByRole('button', { name: 'Company', exact: true }).press('Enter');
   const panel = lab.page.getByRole('region', { name: 'One work request' });
   await panel.getByRole('button', { name: 'Open', exact: true }).click();
   return panel;
+}
+
+async function signOutAndReturnToCompany({ page }: Lab) {
+  const sections = page.getByRole('navigation', { name: 'Settings sections' });
+  await sections.getByRole('button', { name: 'Nano account', exact: true }).press('Enter');
+  await page.getByRole('button', { name: 'Sign out', exact: true }).press('Enter');
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  await sections.getByRole('button', { name: 'Company', exact: true }).press('Enter');
 }
 
 test('the employee sees payer, both recipients and balance, then confirms the final text once', async ({ lab, page }) => {
@@ -34,7 +42,7 @@ test('the employee sees payer, both recipients and balance, then confirms the fi
   await panel.getByRole('button', { name: 'Start a new request' }).click();
   await expect(field).toHaveValue('');
   await expect(approval).not.toBeChecked();
-  await page.getByRole('button', { name: 'Sign out', exact: true }).press('Enter');
+  await signOutAndReturnToCompany(lab);
   await expect(panel).toHaveCount(0);
 });
 
@@ -59,7 +67,7 @@ test('lost answers keep one reserve and refreshing terms never resends', async (
   await lab.chat('Plan a weekend in Lisbon').click();
   await expect(panel).toHaveCount(0);
   const sections = await lab.openSettings();
-  await sections.getByRole('button', { name: 'Nano account', exact: true }).press('Enter');
+  await sections.getByRole('button', { name: 'Company', exact: true }).press('Enter');
   await expect(panel.getByRole('alert')).toContainText('It will not be sent again automatically.');
   await panel.getByRole('button', { name: 'Start a new request' }).click();
   await expect(panel.getByRole('textbox')).toHaveValue('');
@@ -104,8 +112,10 @@ test('returning to settings discloses a late paid reply without leaking its cont
   await lab.chat('Plan a weekend in Lisbon').click();
   await expect(panel).toHaveCount(0);
   const sections = await lab.openSettings();
-  await sections.getByRole('button', { name: 'Nano account', exact: true }).press('Enter');
-  await expect(page.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
+  await sections.getByRole('button', { name: 'Company', exact: true }).press('Enter');
+  // The request panel waits for the outstanding reply. Check the signed-in
+  // workspace before resolving the simulated request.
+  await expect(page.getByRole('combobox', { name: 'Organization or workspace' })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Send work text' })).toHaveCount(0);
   await page.evaluate(() => window.dispatchEvent(new Event('lab-work-text-release')));
   await expect(panel.getByRole('alert')).toContainText('The answer was not saved.');
@@ -314,7 +324,7 @@ test('open a reply with its original, never send a second request, discard it on
   await lab.chat('Plan a weekend in Lisbon').click();
   await expect(panel).toHaveCount(0);
   const sections = await lab.openSettings();
-  await sections.getByRole('button', { name: 'Nano account', exact: true }).press('Enter');
+  await sections.getByRole('button', { name: 'Company', exact: true }).press('Enter');
   await panel.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(panel.getByRole('textbox', { name: 'Work text' })).toHaveValue('');
   await expect(review).toHaveCount(0);
@@ -347,7 +357,7 @@ test('compare pasted documents without a draft, keep the original readable after
   await expect(field).toHaveValue('Revised manually');
   await expect(button('Send work text')).toBeDisabled();
   expect(await page.evaluate(() => /OriginalOnlyMarker|NewTextOnlyMarker/.test(JSON.stringify([localStorage, sessionStorage])))).toBe(false);
-  await page.getByRole('button', { name: 'Sign out', exact: true }).press('Enter');
+  await signOutAndReturnToCompany(lab);
   await expect(panel).toHaveCount(0);
 });
 

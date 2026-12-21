@@ -19,10 +19,15 @@
   import { nanoAccountError } from '../../host-api/nanoAccountClient';
   import { workText, type NanoBusinessScopeV1, type NanoWorkTextAnswerV1, type NanoWorkTextOfferV1 } from '../../host-api/subscriptionCounters';
 
-  let { scope, origin, maxRequestBytes }: {
+  let { scope, origin, maxRequestBytes, onAvailabilityChange = undefined }: {
     scope: NanoBusinessScopeV1; origin: string; maxRequestBytes?: number;
+    onAvailabilityChange?: (state: 'loading' | 'available' | 'unavailable') => void;
   } = $props();
   let offer = $state.raw<NanoWorkTextOfferV1>();
+  let loaded = $state(false);
+  $effect(() => {
+    onAvailabilityChange?.(!loaded ? 'loading' : offer ? 'available' : 'unavailable');
+  });
   let expanded = $state(false);
   let busy = $state(false);
   let stale = $state(false);
@@ -194,6 +199,7 @@
       stale = true;
     } finally {
       busy = false;
+      if (active) loaded = true;
     }
   }
 

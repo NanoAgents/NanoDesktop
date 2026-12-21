@@ -11,15 +11,22 @@
     type NanoCounterViewV1,
   } from '../../host-api/subscriptionCounters';
 
-  let { scope, workspaceName }: { scope: NanoBusinessScopeV1; workspaceName: string } = $props();
+  let { scope, workspaceName, onAvailabilityChange = undefined }: {
+    scope: NanoBusinessScopeV1; workspaceName: string;
+    onAvailabilityChange?: (state: 'loading' | 'available' | 'unavailable') => void;
+  } = $props();
   const names: Record<NanoCounterSourceV1, string> = {
     codex: 'Codex', claude: 'Claude Code', pi: 'Pi', acp: 'ACP', prime: 'Prime', 'codex-window': 'Codex',
   };
   const locale = $derived($language === 'ru' ? 'ru-RU' : 'en-US');
   let items = $state<NanoCounterViewV1[]>([]);
   let busy = $state(false);
+  let loaded = $state(false);
   let failure = $state(false);
   let alive = true;
+  $effect(() => {
+    onAvailabilityChange?.(!loaded ? 'loading' : items.length > 0 ? 'available' : 'unavailable');
+  });
 
   const date = (value: string): string => new Date(value).toLocaleString(locale);
   const amount = (value: number | null): string => value === null ? $t('Unavailable') : value.toLocaleString(locale);
@@ -38,6 +45,7 @@
       failure = items.length > 0;
     } finally {
       busy = false;
+      if (alive) loaded = true;
     }
   }
 

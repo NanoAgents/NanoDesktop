@@ -185,7 +185,7 @@ describe('Settings → Nano account', () => {
   it('speaks Russian', async () => {
     setLanguage('ru');
     const signedOut = html(await started('signed-out'));
-    expect(signedOut).toContain('Аккаунт Nano');
+    expect(signedOut).toContain('Аккаунт Нано');
     expect(signedOut).toContain('Войти');
     expect(signedOut).toContain('Создать аккаунт');
     const signedIn = html(await started('signed-in'));

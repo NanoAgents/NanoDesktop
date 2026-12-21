@@ -21,6 +21,7 @@ mod board_runs;
 mod board_sessions;
 mod catalog_watch;
 mod chat_link;
+mod company;
 mod computer_use;
 #[doc(hidden)]
 pub use computer_use::{
@@ -888,7 +889,10 @@ pub fn run() -> Result<(), tauri::Error> {
     // A replaced main-window document leaves no cloud stream reader behind.
     builder = builder.plugin(nano::cloud_commands::reader_release_plugin::<tauri::Wry>());
     let app = builder
-        .on_window_event(background::on_window_event)
+        .on_window_event(|window, event| {
+            background::on_window_event(window, event);
+            company::on_window_event(window, event);
+        })
         .setup(move |app| {
             #[cfg(debug_assertions)]
             if let Some(e2e_directories) = &e2e_directories {
@@ -1117,6 +1121,7 @@ pub fn run() -> Result<(), tauri::Error> {
             app.manage(trigger_engine.clone());
             background::setup(app.handle(), safe_mode, autostart_allowed);
             app_update::install(app, &app_data_dir, safe_mode);
+            company::install(app, &app_data_dir, safe_mode, e2e_isolated);
             workspace_api::composer_inputs::watch_file_drops(app.handle());
             // Packages are verified off the first-paint path (read only, even
             // in safe mode, so the list stays readable).
@@ -1250,6 +1255,10 @@ pub fn run() -> Result<(), tauri::Error> {
             nano::cloud_commands::cases::v2::nano_cloud_work_pick_v1,
             nano::cloud_commands::cases::v2::nano_cloud_work_release_v1,
             nano::cloud_commands::cases::v2::nano_cloud_work_save_v1,
+            nano::cloud_commands::cases::v2::nano_cloud_sources_access_v1,
+            nano::cloud_commands::cases::v2::nano_cloud_sources_answer_v1,
+            nano::cloud_commands::cases::v2::nano_cloud_sources_verify_v1,
+            nano::cloud_commands::cases::v2::nano_cloud_sources_open_v1,
             nano::cloud_commands::cases::nano_cloud_open_target_v1,
             nano::cloud_commands::cases::nano_cloud_open_assistant_v1,
             nano::cloud_commands::cases::nano_cloud_open_business_section_v1,
@@ -1294,6 +1303,10 @@ pub fn run() -> Result<(), tauri::Error> {
             workspace_api::composer_inputs::workspace_composer_paste_target_v1,
             workspace_api::chat_files::workspace_chat_files_v1,
             chat_link::chat_open_link_v1,
+            company::nano_company_status_v1,
+            company::nano_company_save_v1,
+            company::nano_company_open_v1,
+            company::nano_company_forget_v1,
             site_browser::site_browser_open_v1,
             site_browser::site_browser_open_link_v1,
             site_browser::site_browser_hide_v1,
@@ -1372,6 +1385,7 @@ pub fn run() -> Result<(), tauri::Error> {
             }
             api.prevent_exit();
             if state.begin_shutdown() {
+                let company_cleanup = company::prepare_exit_cleanup(app);
                 app.state::<orchestration_scheduler::OrchestrationScheduler>()
                     .begin_shutdown();
                 if let Some(engine) = app.try_state::<orchestration_triggers::TriggerEngine>() {
@@ -1389,7 +1403,10 @@ pub fn run() -> Result<(), tauri::Error> {
                 let app = app.clone();
                 tauri::async_runtime::spawn(async move {
                     let state = app.state::<HostState>();
-                    api::shutdown_application_runtimes(&state).await;
+                    tokio::join!(
+                        api::shutdown_application_runtimes(&state),
+                        company::finish_exit_cleanup(company_cleanup),
+                    );
                     state.finish_shutdown();
                     app.exit(code.unwrap_or_default());
                 });
