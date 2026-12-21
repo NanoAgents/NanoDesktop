@@ -52,8 +52,7 @@ import { rememberHarnessNames } from './harnessMeta';
 import { newChatPlacement, type PlacementRequest } from './worktrees/newChatPlacement.svelte';
 import { placementRequest, placements } from './worktrees/placements.svelte';
 import { REMOTE_UNAVAILABLE_COPY, remoteMode, routeAvailable } from './nano/remoteMode';
-import { nanoAccount } from './nano/nanoAccount.svelte';
-import type { ChatAutoTitles } from './chat/autoTitle';
+import type { AutoTitleWiring } from './chat/autoTitleWiring';
 
 export type PipelineSection = 'systems' | 'runs' | 'schedules' | 'agents' | 'teams' | 'pipelines';
 export type SettingsSection = 'general' | 'nano' | 'company' | 'harnesses' | 'extensions' | 'projects' | 'worktrees' | 'background' | 'notifications' | 'macros' | 'dictation' | 'shortcuts' | 'about' | 'plugins';
@@ -272,24 +271,28 @@ export class WorkspaceStore {
   private unlistenRegistry: (() => void) | undefined;
   private disposed = false;
   private preferencesRequest = 0;
-  /** Automatic renames waiting for the host; a rename by the person goes after them. */
-  private readonly automaticRenames = new Map<string, Promise<boolean>>();
-  /** Names the chats started here after their first answer (ADR-102). */
-  /** Loaded once the catalog is known (first-screen budget); until then no chat can be due for a name. */
-  private autoTitles: ChatAutoTitles | undefined;
-  private autoTitlesLoading: Promise<ChatAutoTitles> | undefined;
+  /** Names the chats started here after their first answer (ADR-102); loaded once the catalog is known (first-screen budget). */
+  private autoTitles: AutoTitleWiring | undefined;
+  private autoTitlesLoading: Promise<AutoTitleWiring> | undefined;
 
-  private loadAutoTitles(): Promise<ChatAutoTitles> {
+  private loadAutoTitles(): Promise<AutoTitleWiring> {
     if (this.autoTitles) return Promise.resolve(this.autoTitles);
-    this.autoTitlesLoading ??= Promise.all([import('./chat/autoTitle'), import('../host-api/chatTitleClient')]).then(
-      ([{ ChatAutoTitles, autoTitleAvailable }, { chatTitleHost }]) => {
-        this.autoTitles = new ChatAutoTitles({
-          storage: () => (typeof localStorage === 'undefined' ? undefined : localStorage),
+    this.autoTitlesLoading ??= import('./chat/autoTitleWiring').then(
+      ({ wireAutoTitles }) => {
+        this.autoTitles = wireAutoTitles({
           // The remote viewer reaches only the remote allowlist; it names no chats.
-          available: () => !this.disposed && !remoteMode && autoTitleAvailable(nanoAccount.status, this.catalog.safeMode),
-          suggest: async (request) => (await chatTitleHost.suggest(request)).title,
+          enabled: () => !this.disposed && !remoteMode,
+          safeMode: () => this.catalog.safeMode,
+          live: (sessionId) => !this.disposed && !this.deleted.has(sessionId),
           titleOf: (sessionId) => this.titleOf(sessionId),
-          rename: (sessionId, title) => this.renameAutomatically(sessionId, title),
+          rename: async (sessionId, title, still) => {
+            const result = await workspaceHost.request({ type: 'renameSession', sessionId, title });
+            if (!still()) return false;
+            if (result.type === 'session') this.storeSnapshot(result.snapshot);
+            else if (result.type === 'accepted') await this.reconcileSession(sessionId);
+            else return false;
+            return true;
+          },
         });
         // Chats already open may have answered while the code loaded.
         for (const snapshot of Object.values(this.snapshots)) this.observeTitle(snapshot);
@@ -305,8 +308,8 @@ export class WorkspaceStore {
 
   /** Forgets a chat now when the code is here, else as soon as it is. */
   private forgetAutoTitle(sessionId: string): void {
-    if (this.autoTitles) this.autoTitles.forget(sessionId);
-    else void this.loadAutoTitles().then((titles) => titles.forget(sessionId), () => undefined);
+    if (this.autoTitles) this.autoTitles.titles.forget(sessionId);
+    else void this.loadAutoTitles().then(({ titles }) => titles.forget(sessionId), () => undefined);
   }
 
   constructor() {
@@ -795,7 +798,7 @@ export class WorkspaceStore {
   }
 
   private observeTitle(snapshot: SessionSnapshot): void {
-    const titles = this.autoTitles;
+    const titles = this.autoTitles?.titles;
     if (titles?.tracks(snapshot.session.id)) void titles.observe(snapshot).catch(() => undefined);
   }
 
@@ -803,35 +806,6 @@ export class WorkspaceStore {
   private titleOf(sessionId: string): string | undefined {
     if (this.deleted.has(sessionId)) return undefined;
     return this.snapshots[sessionId]?.session.title ?? this.catalog.sessions.find((session) => session.id === sessionId)?.title;
-  }
-
-  /** The automation may still write to the chat: the store lives, the chat is not deleted and nobody named it. */
-  private mayRenameAutomatically(sessionId: string): boolean {
-    return !this.disposed && !this.deleted.has(sessionId) && this.autoTitles?.tracks(sessionId) === true;
-  }
-
-  /** Renames a chat for the automatic title: no busy flag, no error text; the person is not told. True only when the host took the title. */
-  private async renameAutomatically(sessionId: string, title: string): Promise<boolean> {
-    if (!this.mayRenameAutomatically(sessionId)) return false;
-    const renamed = (async (): Promise<boolean> => {
-      try {
-        const result = await workspaceHost.request({ type: 'renameSession', sessionId, title });
-        // The person renamed or deleted the chat, or the store closed, while the host answered.
-        if (!this.mayRenameAutomatically(sessionId)) return false;
-        if (result.type === 'session') this.storeSnapshot(result.snapshot);
-        else if (result.type === 'accepted') await this.reconcileSession(sessionId);
-        else return false;
-        return true;
-      } catch {
-        return false;
-      }
-    })();
-    this.automaticRenames.set(sessionId, renamed);
-    try {
-      return await renamed;
-    } finally {
-      if (this.automaticRenames.get(sessionId) === renamed) this.automaticRenames.delete(sessionId);
-    }
   }
 
   async reconcileSession(sessionId: string, allowClosedReopen = false): Promise<void> {
@@ -1073,14 +1047,19 @@ export class WorkspaceStore {
     const outcome = await this.createChat(placement ? { ...request, placement } : request, { open: true, ...(request.title ? { title: request.title } : {}) });
     if (placement) newChatPlacement.started(request.workspaceId);
     if (outcome.error) this.sessionError = outcome.error;
-    if (outcome.sessionId) this.registerAutoTitle(outcome.sessionId, request.title);
+    if (outcome.sessionId) await this.registerAutoTitle(outcome.sessionId, request.title);
     return outcome.sessionId;
   }
 
   /** Only a chat started from the new-chat composer is named automatically; its own first title is the one to replace. */
-  private registerAutoTitle(sessionId: string, requested: string | undefined): void {
+  private async registerAutoTitle(sessionId: string, requested: string | undefined): Promise<void> {
     const title = this.catalog.sessions.find((session) => session.id === sessionId)?.title ?? this.snapshots[sessionId]?.session.title ?? requested;
-    if (title !== undefined) void this.loadAutoTitles().then((titles) => titles.register(sessionId, title), () => undefined);
+    if (title === undefined) return;
+    try {
+      (await this.loadAutoTitles()).titles.register(sessionId, title);
+    } catch {
+      // Without its code the chat keeps the title it has.
+    }
   }
 
   /** A chat created through placement v1, as a v15 create result. */
@@ -1261,7 +1240,7 @@ export class WorkspaceStore {
     this.sessionActionBusy = true;
     try {
       // The host takes the person's title after an automatic one still on its way.
-      await this.automaticRenames.get(sessionId);
+      await this.autoTitles?.settled(sessionId);
       const result = await workspaceHost.request({ type: 'renameSession', sessionId, title: trimmed });
       if (result.type === 'session') this.storeSnapshot(result.snapshot);
       else if (result.type === 'accepted') await this.reconcileSession(sessionId);
@@ -1283,7 +1262,7 @@ export class WorkspaceStore {
     this.sessionActionBusy = true;
     try {
       // The host takes the person's title after an automatic one still on its way.
-      await this.automaticRenames.get(sessionId);
+      await this.autoTitles?.settled(sessionId);
       const result = await workspaceHost.request({ type: 'renameSession', sessionId, title: trimmed });
       if (result.type === 'session') this.storeSnapshot(result.snapshot);
       else if (result.type === 'accepted') await this.reconcileSession(sessionId);

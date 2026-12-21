@@ -33,7 +33,6 @@
   import { remoteShell } from '../nano/remoteShell.svelte';
   import { chipFor, creditsText } from '../nano/nanoView';
   import Mark from '../marks/Mark.svelte';
-  import ProjectMark from '../marks/ProjectMark.svelte';
   import { marks } from '../marks/marks.svelte';
 
   interface Props {
@@ -497,7 +496,7 @@
         title={name}
       >
         <span class="chevron" class:chevron--open={!collapsed}><ChevronRight size={12} /></span>
-        {#if !workspace.personal}<ProjectMark workspaceId={workspace.id} size={18} />{:else if projectMark}<Mark mark={projectMark} size={15} />{:else}<Icon size={15} />{/if}
+        {#if projectMark}<Mark mark={projectMark} size={projectMark.kind === 'icon' ? 18 : 15} />{:else}<Icon size={15} />{/if}
         <span class="project__name">{name}</span>
         {#if workspace.missing}
           <span class="tag">{$t('Missing')}</span>
