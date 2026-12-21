@@ -287,11 +287,7 @@ export class WorkspaceStore {
           titleOf: (sessionId) => this.titleOf(sessionId),
           rename: async (sessionId, title, still) => {
             const result = await workspaceHost.request({ type: 'renameSession', sessionId, title });
-            if (!still()) return false;
-            if (result.type === 'session') this.storeSnapshot(result.snapshot);
-            else if (result.type === 'accepted') await this.reconcileSession(sessionId);
-            else return false;
-            return true;
+            return still() && (await this.applyRename(sessionId, result));
           },
         });
         // Chats already open may have answered while the code loaded.
@@ -738,7 +734,7 @@ export class WorkspaceStore {
       this.catalog = next;
       lazyPipelines.code?.chatPipelines.recheckAutomatic((workspaceId, sessionId) => this.automaticAllowed(workspaceId, sessionId));
       this.catalogKnown = true;
-      if (!this.autoTitles) void this.loadAutoTitles().catch(() => undefined);
+      void this.loadAutoTitles().catch(() => undefined);
       // Chats whose lead is gone (deleted from another window or a restart) lose their cached Fusion role.
       fusionMembership.prune(new Set(next.sessions.map((session) => session.id)));
       // The project chosen for Home, not the open chat's, which only shadows it while the chat is open.
@@ -1243,9 +1239,7 @@ export class WorkspaceStore {
     try {
       // The host takes the person's title after an automatic one still on its way.
       await this.autoTitles?.settled(sessionId);
-      const result = await workspaceHost.request({ type: 'renameSession', sessionId, title: trimmed });
-      if (result.type === 'session') this.storeSnapshot(result.snapshot);
-      else if (result.type === 'accepted') await this.reconcileSession(sessionId);
+      await this.applyRename(sessionId, await workspaceHost.request({ type: 'renameSession', sessionId, title: trimmed }));
       return true;
     } catch (error) {
       this.sessionError = errorMessage(error);
@@ -1253,6 +1247,14 @@ export class WorkspaceStore {
     } finally {
       this.sessionActionBusy = false;
     }
+  }
+
+  /** Puts the host's answer to a rename into the store; false when the host answered anything else. */
+  private async applyRename(sessionId: string, result: WorkspaceResult): Promise<boolean> {
+    if (result.type === 'session') this.storeSnapshot(result.snapshot);
+    else if (result.type === 'accepted') await this.reconcileSession(sessionId);
+    else return false;
+    return true;
   }
 
   /** Renames a chat from the list. Returns the error text instead of writing `sessionError`, which belongs to the selected chat. */
@@ -1265,9 +1267,7 @@ export class WorkspaceStore {
     try {
       // The host takes the person's title after an automatic one still on its way.
       await this.autoTitles?.settled(sessionId);
-      const result = await workspaceHost.request({ type: 'renameSession', sessionId, title: trimmed });
-      if (result.type === 'session') this.storeSnapshot(result.snapshot);
-      else if (result.type === 'accepted') await this.reconcileSession(sessionId);
+      await this.applyRename(sessionId, await workspaceHost.request({ type: 'renameSession', sessionId, title: trimmed }));
       return undefined;
     } catch (error) {
       return errorMessage(error);
