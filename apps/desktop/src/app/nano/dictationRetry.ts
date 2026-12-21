@@ -25,21 +25,23 @@ export async function retryPending(options: {
   /** Read for every segment: the source that is active now. */
   readonly transport: () => DictationTransport;
   readonly maxBytes: () => number | undefined;
-  /** False once nothing may be sent or inserted any more. */
-  readonly canGo: () => boolean;
+  /** False once nothing may be uploaded any more (the composer left, the source went away). */
+  readonly canSend: () => boolean;
+  /** False once words may not be put in any more (the composer left); words already paid for still go in when only the source went away. */
+  readonly canDeliver: () => boolean;
   /** Takes the words; false when they could not be put in. */
   readonly onText: (text: string) => boolean | void;
   /** A turn for the composer to place words before the next ones come. */
   readonly pause: () => Promise<void>;
 }): Promise<RetryRun> {
   const { pending, scope, id } = options;
-  const gone = (): boolean => !options.canGo() || pending.get(scope)?.id !== id;
+  const replaced = (): boolean => pending.get(scope)?.id !== id;
   const silent: PendingRecording[] = [];
   let spoken = false;
   for (const segment of pending.segments(scope)) {
-    if (gone()) return { kind: 'stopped' };
+    if (!options.canSend() || replaced()) return { kind: 'stopped' };
     const outcome = await retryRecording(segment, options.transport(), options.maxBytes());
-    if (gone()) return { kind: 'stopped' };
+    if (!options.canDeliver() || replaced()) return { kind: 'stopped' };
     if (outcome.ok) {
       if (options.onText(outcome.text) === false) return { kind: 'stopped' };
       spoken = true;

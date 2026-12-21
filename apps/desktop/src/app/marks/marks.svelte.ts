@@ -21,6 +21,11 @@ const MAX_KEY = 512;
 const MAX_EMOJI_UNITS = 16;
 const MAX_ENTRIES = 5000;
 
+/** A key a mark may be stored under. */
+export function storableKey(id: string): boolean {
+  return id !== '__proto__' && id !== '' && id.length <= MAX_KEY;
+}
+
 const segmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : undefined;
 
 function oneGrapheme(value: string): boolean {
@@ -63,7 +68,7 @@ function parseGroup(value: unknown): { known: Record<string, Mark>; rest: RawGro
   let count = 0;
   for (const [id, raw] of Object.entries(value)) {
     if (count >= MAX_ENTRIES) break;
-    if (id === '__proto__' || id === '' || id.length > MAX_KEY) continue;
+    if (!storableKey(id)) continue;
     const mark = validMark(raw);
     if (mark) known[id] = mark;
     else rest[id] = raw;
@@ -163,7 +168,9 @@ export class Marks {
 
   /** Writes several new project marks at once (`projectDefaults.ts`); a project that has one keeps it. */
   addProjects(added: Readonly<Record<string, Mark>>): void {
-    const entries = Object.entries(added).filter(([id, mark]) => id !== '__proto__' && id !== '' && id.length <= MAX_KEY && !this.storesProject(id) && validMark(mark));
+    const entries = Object.entries(added)
+      .filter(([id, mark]) => storableKey(id) && !this.storesProject(id) && validMark(mark))
+      .slice(0, Math.max(0, this.projectRoom()));
     if (entries.length === 0) return;
     const map = { ...this.map, projects: { ...this.map.projects, ...Object.fromEntries(entries) } };
     this.map = map;
@@ -192,7 +199,7 @@ export class Marks {
   }
 
   private update(group: keyof MarksMap, id: string, mark: Mark | undefined): void {
-    if (id === '__proto__' || id === '' || id.length > MAX_KEY) return;
+    if (!storableKey(id)) return;
     const next = mark === undefined ? undefined : validMark(mark);
     if (mark !== undefined && next === undefined) return;
     const current = Object.hasOwn(this.map[group], id) ? this.map[group][id] : undefined;

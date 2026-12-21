@@ -37,7 +37,8 @@ const run = (pending: PendingRecordings, over: Partial<Parameters<typeof retryPe
     id: 'long',
     transport: () => transportOf(['one', 'two', 'three']),
     maxBytes: () => undefined,
-    canGo: () => true,
+    canSend: () => true,
+    canDeliver: () => true,
     onText: () => undefined,
     pause: async () => undefined,
     ...over,
@@ -72,17 +73,42 @@ describe('retrying a recording of several segments', () => {
       transport: () => transportOf(['one', 'two', 'three'], sent),
       // The composer goes away while the first words are put in.
       onText: () => void (allowed = false),
-      canGo: () => allowed,
+      canSend: () => allowed,
+      canDeliver: () => allowed,
     });
     expect(result).toEqual({ kind: 'stopped' });
     expect(sent).toEqual([0]);
     expect(pending.segments(SCOPE).map(partOf)).toEqual([1, 2]);
   });
 
+  it('puts in words already transcribed when the source goes away during the upload, and sends nothing after them', async () => {
+    const pending = await filled(2);
+    let available = true;
+    const sent: number[] = [];
+    const words: string[] = [];
+    const transport = transportOf(['one', 'two'], sent);
+    const result = await run(pending, {
+      transport: () => ({
+        dictate: async (request) => {
+          const answer = await transport.dictate(request);
+          // The plan ran out while this segment was being transcribed.
+          available = false;
+          return answer;
+        },
+      }),
+      canSend: () => available,
+      onText: (text) => void words.push(text),
+    });
+    expect(result).toEqual({ kind: 'stopped' });
+    expect(words).toEqual(['one']);
+    expect(sent).toEqual([0]);
+    expect(pending.segments(SCOPE).map(partOf)).toEqual([1]);
+  });
+
   it('uploads nothing when it may not go on from the start', async () => {
     const pending = await filled(2);
     const sent: number[] = [];
-    await expect(run(pending, { transport: () => transportOf(['one', 'two'], sent), canGo: () => false })).resolves.toEqual({ kind: 'stopped' });
+    await expect(run(pending, { transport: () => transportOf(['one', 'two'], sent), canSend: () => false })).resolves.toEqual({ kind: 'stopped' });
     expect(sent).toEqual([]);
     expect(pending.segments(SCOPE)).toHaveLength(2);
   });

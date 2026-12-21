@@ -63,7 +63,8 @@
         transport: () => dictationTransport(source, client, provider),
         maxBytes: () => source.maxBytes,
         // A composer that went away cannot take the words: leave the clip available there.
-        canGo: () => alive && scope === first.scope && source.available,
+        canSend: () => alive && scope === first.scope && source.available,
+        canDeliver: () => alive && scope === first.scope,
         onText: (words) => onText(words, first.scope),
         pause: () => new Promise<void>((resolve) => setTimeout(resolve, 0)),
       });

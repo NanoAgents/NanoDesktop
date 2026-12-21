@@ -658,8 +658,11 @@ export class Dictation {
     } catch {
       return;
     }
-    // A meter that is not running reads nothing: that is neither silence nor a pause.
-    if (rms === undefined) return;
+    // A meter that is not running reads nothing: that is neither silence nor a pause, and a quiet stretch before it does not carry over.
+    if (rms === undefined) {
+      this.silentSince = undefined;
+      return;
+    }
     const at = this.environment.now();
     this.recentRms = [...this.recentRms.slice(-5), rms];
     this.silentSince = rms < DICTATION_SILENCE_RMS ? (this.silentSince ?? at) : undefined;

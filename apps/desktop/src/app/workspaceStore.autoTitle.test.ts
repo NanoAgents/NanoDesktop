@@ -256,6 +256,26 @@ describe('WorkspaceStore automatic chat titles', () => {
     store.dispose();
   }, 30_000);
 
+  it('leaves alone a chat renamed by the person before the naming code came', async () => {
+    const suggest = vi.spyOn(chatTitleHost, 'suggest').mockResolvedValue({ title: 'Вход по ссылке' });
+    const store = new WorkspaceStore();
+    // The code is slow to come: the chat is started and renamed meanwhile.
+    let arrive: () => void = () => undefined;
+    const late = new Promise<void>((resolve) => (arrive = resolve));
+    const load = store['loadAutoTitles'].bind(store);
+    store['loadAutoTitles'] = () => late.then(load);
+    await store.start();
+    const workspaceId = store.catalog.workspaces.find((workspace) => workspace.trust === 'trusted' && !workspace.personal)!.id;
+    const id = await store.startChat({ workspaceId, harness: 'codex', permissionMode: 'native', text: FIRST, title: FIRST });
+    expect(await store.renameChat(id, 'Моё название')).toBeUndefined();
+    arrive();
+    await untilIdleWithAnswer(store, id);
+    expect(suggest).not.toHaveBeenCalled();
+    expect(stored().has(id)).toBe(false);
+    expect(titleOf(store, id)).toBe('Моё название');
+    store.dispose();
+  }, 30_000);
+
   it('does not register chats created by other flows, and forgets a deleted chat', async () => {
     const suggest = vi.spyOn(chatTitleHost, 'suggest').mockResolvedValue({ title: 'Вход по ссылке' });
     const { store, workspaceId } = await started();

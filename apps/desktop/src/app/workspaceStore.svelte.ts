@@ -274,6 +274,8 @@ export class WorkspaceStore {
   /** Names the chats started here after their first answer (ADR-102); loaded once the catalog is known (first-screen budget). */
   private autoTitles: AutoTitleWiring | undefined;
   private autoTitlesLoading: Promise<AutoTitleWiring> | undefined;
+  /** Chats renamed or deleted here: never named again, even by a registration still on its way. */
+  private readonly forgottenAutoTitles = new Set<string>();
 
   private loadAutoTitles(): Promise<AutoTitleWiring> {
     if (this.autoTitles) return Promise.resolve(this.autoTitles);
@@ -290,6 +292,7 @@ export class WorkspaceStore {
             return still() && (await this.applyRename(sessionId, result));
           },
         });
+        for (const sessionId of this.forgottenAutoTitles) this.autoTitles.titles.forget(sessionId);
         // Chats already open may have answered while the code loaded.
         for (const snapshot of Object.values(this.snapshots)) this.observeTitle(snapshot);
         return this.autoTitles;
@@ -304,8 +307,8 @@ export class WorkspaceStore {
 
   /** Forgets a chat now when the code is here, else as soon as it is. */
   private forgetAutoTitle(sessionId: string): void {
-    if (this.autoTitles) this.autoTitles.titles.forget(sessionId);
-    else void this.loadAutoTitles().then(({ titles }) => titles.forget(sessionId), () => undefined);
+    this.forgottenAutoTitles.add(sessionId);
+    this.autoTitles?.titles.forget(sessionId);
   }
 
   constructor() {
@@ -1049,10 +1052,11 @@ export class WorkspaceStore {
 
   /** Only a chat started from the new-chat composer is named automatically; its own first title is the one to replace. */
   private registerAutoTitle(sessionId: string, requested: string | undefined): void {
-    const title = this.catalog.sessions.find((session) => session.id === sessionId)?.title ?? this.snapshots[sessionId]?.session.title ?? requested;
+    const title = this.titleOf(sessionId) ?? requested;
     if (title === undefined) return;
     // Never holds up the new chat; without its code the chat keeps the title it has.
     void this.loadAutoTitles().then(({ titles }) => {
+      if (this.disposed || this.forgottenAutoTitles.has(sessionId)) return;
       titles.register(sessionId, title);
       // The first answer may have come while the code loaded.
       const snapshot = this.snapshots[sessionId];

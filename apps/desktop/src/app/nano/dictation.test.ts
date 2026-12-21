@@ -1251,6 +1251,21 @@ describe('the level of the recorded stream', () => {
     expect(test.session.silent).toBe(false);
   });
 
+  it('counts silence again from the start after the meter stopped reading for a while', async () => {
+    const test = rig({ meter: true });
+    await test.session.start();
+    test.advance(80);
+    test.advance(2_000);
+    // The audio context is suspended (a device switch, sleep): no readings at all.
+    test.level.rms = undefined;
+    test.advance(5_000);
+    test.level.rms = 0;
+    test.advance(80);
+    expect(test.session.silent).toBe(false);
+    test.advance(3_000);
+    expect(test.session.silent).toBe(true);
+  });
+
   it('lets go of the audio context when the recording is cancelled', async () => {
     const test = rig({ meter: true });
     await test.session.start();

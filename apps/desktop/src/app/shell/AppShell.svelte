@@ -305,10 +305,12 @@
   }
 
   // Each project gets its own color the moment the catalog shows it; a color a person chose is never replaced.
+  const projectIds = (): string[] => store.catalog.workspaces.filter((workspace) => !workspace.personal).map((workspace) => workspace.id);
   $effect(() => {
     if (!store.catalogKnown) return;
-    const ids = store.catalog.workspaces.filter((workspace) => !workspace.personal).map((workspace) => workspace.id);
-    void import('../marks/projectDefaults').then(({ ensureProjectDefaults }) => ensureProjectDefaults(marks, ids), () => undefined);
+    // Read again when the code comes: a project removed meanwhile gets no mark.
+    projectIds();
+    void import('../marks/projectDefaults').then(({ ensureProjectDefaults }) => ensureProjectDefaults(marks, projectIds()), () => undefined);
   });
 
   onMount(() => {

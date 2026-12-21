@@ -1,4 +1,4 @@
-import type { Mark, Marks } from './marks.svelte';
+import { storableKey, type Mark, type Marks } from './marks.svelte';
 import { DEFAULT_ICON, nextProjectColor, type ProjectColor } from './projectIcons';
 
 /**
@@ -16,7 +16,7 @@ export function ensureProjectDefaults(marks: Marks, projectIds: readonly string[
   let room = marks.projectRoom();
   for (const id of projectIds) {
     if (room <= 0) break;
-    if (id === '__proto__' || id === '' || marks.storesProject(id) || Object.hasOwn(added, id)) continue;
+    if (!storableKey(id) || marks.storesProject(id) || Object.hasOwn(added, id)) continue;
     const color = nextProjectColor(used);
     used.push(color);
     added[id] = { kind: 'icon', icon: DEFAULT_ICON, color };
