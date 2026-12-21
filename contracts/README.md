@@ -254,6 +254,13 @@ WebView learns the stamp, not on every fenced command:
   protocol and its account payload are unchanged. No HTTP route, graph
   format, model flag or application version changes.
 
+Chat names (ADR-102, additive, protocol stays 1). `nano_chat_title_v1`
+takes `{ request: { messages: [{ role, text }], currentTitle? } }` and answers `{ title }`: the host
+names a chat with one non-streaming completion of the cheapest open Nano mode (`free`, `fast`, `auto`) through
+the gateway route the relay uses. The WebView sends reply text only. Signed out and in safe mode it rejects
+with `sign-in-required` or `safe-mode` before any network call. Tests: `chatTitleClient.test.ts`,
+`nanoAccountFake.test.ts`, `chat_title/tests.rs`, `nano/chat_title.rs`.
+
 Compatibility tests: `nanoCloudWire.test.ts`, `cloudFamilies.test.ts`,
 `nanoCloudContextClient.test.ts`, `nanoAccountClient.test.ts`,
 `cloud/tests/family_context.rs`, `account/tests.rs`, `status.rs`,

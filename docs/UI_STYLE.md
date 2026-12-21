@@ -38,7 +38,8 @@ gauges, current selection and popovers, never a whole screen of glow.
   New chat, Search, Inbox, Pipelines, Runs, Automations and a More menu for
   other views. Rail buttons have an accessible name and a tooltip, never a
   caption; exactly one carries `aria-current="page"`. The list beside it keeps
-  a New chat row, projects with their chats, the account chip and Settings. In
+  projects with their chats and one footer row: the account chip, the update
+  button while an update is offered, and Settings as an icon (ADR-103). In
   a narrow window the rail stays and only the list becomes a drawer. On wide
   windows, drag the list's right edge or use its arrow keys to resize it.
   The width is remembered. Home on the separator or a double click restores
@@ -54,7 +55,9 @@ gauges, current selection and popovers, never a whole screen of glow.
   belong to the selected graph node. Do not stack unrelated inspectors.
 - Chat tabs share one width (120–220px), including pinned tabs. Use hover and
   selection backgrounds instead of dividers. Scroll horizontally at minimum width.
-- Projects have folder icons, consistent rows, hover and selection. Chats use
+- Projects wear a color and an icon (a folder by default, ADR-101) on a tinted
+  badge, with consistent rows, hover and selection. A chat's tab shows its
+  project's badge; an open chat names its harness in its header. Chats use
   a conversation icon. Remove duplicate captions and status noise.
 - Use explicit labels: Library, Instructions, Input, Permissions, Resources.
   Do not hide the only configuration path behind Advanced. Secondary details

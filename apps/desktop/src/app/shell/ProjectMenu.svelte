@@ -6,7 +6,6 @@
   import PinOff from '@lucide/svelte/icons/pin-off';
   import ScrollText from '@lucide/svelte/icons/scroll-text';
   import ShieldCheck from '@lucide/svelte/icons/shield-check';
-  import SmilePlus from '@lucide/svelte/icons/smile-plus';
   import UsersRound from '@lucide/svelte/icons/users-round';
   import Workflow from '@lucide/svelte/icons/workflow';
   import ArchiveBox from '@lucide/svelte/icons/archive';
@@ -28,10 +27,9 @@
     onTrust: (workspace: WorkspaceSummary) => void;
     onNavigate: () => void;
     onDialog: (request: ProjectDialogRequest) => void;
-    onMark: (target: { kind: 'project'; id: string }) => void;
     onArchive: (workspaceId: string) => void;
   }
-  let { workspace, name, archivedCount, boards, onTrust, onNavigate, onDialog, onMark, onArchive }: Props = $props();
+  let { workspace, name, archivedCount, boards, onTrust, onNavigate, onDialog, onArchive }: Props = $props();
   const store = useWorkspace();
 
   function go(action: () => void): void {
@@ -71,7 +69,7 @@
     ];
   }
 
-  /** Rename, pin and remove act on PiUI's registry only, never on the folder. */
+  /** Settings (name, color, icon), pin and remove act on PiUI's registry only, never on the folder. */
   function manageItems(): MenuEntry[] {
     const pinned = isPinned(store.projectSummaries, workspace.id);
     return [
@@ -80,8 +78,7 @@
         && hostSupports('workspace_native_sessions_v1', 'workspace_bind_native_session_v1')
         ? [{ label: $t('Open existing session…'), icon: ScrollText, onSelect: () => onDialog({ kind: 'open-native', workspace }) }]
         : []),
-      ...(interfaceMode.hides('marks') ? [] : [{ label: $t('Mark…'), icon: SmilePlus, onSelect: () => onMark({ kind: 'project', id: workspace.id }) }]),
-      { label: $t('Rename…'), icon: Pencil, onSelect: () => onDialog({ kind: 'rename', workspace }) },
+      { label: $t('Project settings…'), icon: Pencil, onSelect: () => onDialog({ kind: 'settings', workspace }) },
       {
         label: pinned ? $t('Unpin') : $t('Pin to top'),
         icon: pinned ? PinOff : Pin,

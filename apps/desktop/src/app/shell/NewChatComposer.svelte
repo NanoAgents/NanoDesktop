@@ -28,7 +28,7 @@
   import { WorkspaceOperationError, workspaceError } from '../../host-api/workspaceClient';
   import AttachButton from '../chat/composer/AttachButton.svelte';
   import { readPastedAttachments, unreadableClipboardImage } from '../chat/composer/clipboardImages';
-  import { insertAtCaret } from '../nano/dictation';
+  import { insertAtCaret } from '../nano/insertAtCaret';
   import { dictationSource } from '../nano/dictationSource.svelte';
   import { nanoAccount } from '../nano/nanoAccount.svelte';
   import { remoteMode } from '../nano/remoteMode';

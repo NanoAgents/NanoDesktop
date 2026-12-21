@@ -3,7 +3,6 @@
   import SquarePen from '@lucide/svelte/icons/square-pen';
   import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
   import Folder from '@lucide/svelte/icons/folder';
-  import FolderOpen from '@lucide/svelte/icons/folder-open';
   import MessagesSquare from '@lucide/svelte/icons/messages-square';
   import Settings from '@lucide/svelte/icons/settings';
   import Plus from '@lucide/svelte/icons/plus';
@@ -146,7 +145,7 @@
 
   let projectDialog = $state<ProjectDialogRequest | undefined>();
   // Both are loaded on first use, like the project dialogs.
-  let markTarget = $state<{ kind: 'project' | 'session'; id: string } | undefined>();
+  let markTarget = $state<{ kind: 'session'; id: string } | undefined>();
   let renamingId = $state<string | undefined>();
   let renameBusy = $state(false);
   let chatTooltip = $state<{ sessionId: string; clipped: boolean; left: number; top: number } | undefined>();
@@ -155,35 +154,14 @@
   let ChatRowMenu = $state<typeof import('./ChatMenu.svelte').default | undefined>();
   let ProjectMenu = $state<typeof import('./ProjectMenu.svelte').default | undefined>();
   let UpdateButton = $state<typeof import('../settings/SidebarUpdateButton.svelte').default | undefined>();
-  // Update code never ships in the first paint: the button loads well after it, outside a remote browser.
-  $effect(() => {
-    if (remoteMode) return;
-    let alive = true;
-    const timer = setTimeout(() => {
-      void import('../settings/SidebarUpdateButton.svelte')
-        .then((module) => {
-          if (alive) UpdateButton = module.default;
-        })
-        .catch(() => undefined);
-    }, 4000);
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
-  });
-  // Loaded after first paint; until then a chat row is still a plain button.
+  // Loaded after first paint; until then a chat row is still a plain button and no update shows.
   $effect(() => {
     let alive = true;
-    void import('./ChatMenu.svelte')
-      .then((module) => {
-        if (alive) ChatRowMenu = module.default;
-      })
-      .catch(() => undefined);
-    void import('./ProjectMenu.svelte')
-      .then((module) => {
-        if (alive) ProjectMenu = module.default;
-      })
-      .catch(() => undefined);
+    const load = <T,>(module: Promise<{ default: T }>, show: (component: T) => void): void =>
+      void module.then((loaded) => alive && show(loaded.default), () => undefined);
+    load(import('./ChatMenu.svelte'), (component) => (ChatRowMenu = component));
+    load(import('./ProjectMenu.svelte'), (component) => (ProjectMenu = component));
+    load(import('../settings/SidebarUpdateButton.svelte'), (component) => (UpdateButton = component));
     return () => {
       alive = false;
     };
@@ -370,7 +348,6 @@
       <UpdateButton />
     {/if}
     <IconButton
-      class="footer__settings"
       label={$t('Settings')}
       shortcut="Mod+,"
       aria-current={route.name === 'settings' ? 'page' : undefined}
@@ -518,7 +495,9 @@
         onclick={() => store.toggleProject(workspace.id)}
         title={name}
       >
-        {#if projectMark}<Mark mark={projectMark} size={16} />{:else if Icon === Folder && !collapsed}<FolderOpen size={16} />{:else}<Icon size={16} />{/if}
+        <span class="project__icon">
+          {#if projectMark}<Mark mark={projectMark} size={projectMark.kind === 'icon' ? 18 : 16} open={!collapsed} />{:else}<Icon size={16} />{/if}
+        </span>
         <span class="project__name">{name}</span>
         {#if workspace.missing}
           <span class="tag">{$t('Missing')}</span>
@@ -537,7 +516,6 @@
             {onTrust}
             {onNavigate}
             onDialog={(request) => (projectDialog = request)}
-            onMark={(target) => (markTarget = target)}
             onArchive={openArchive}
           />
         {:else}
@@ -629,14 +607,6 @@
     padding: var(--piui-space-2) 0;
     border-top: 1px solid var(--piui-border-subtle);
   }
-  .footer .nano-chip {
-    flex: 1;
-    min-width: 0;
-  }
-  .footer :global(.footer__settings[aria-current='page']) {
-    background: var(--piui-selected);
-    color: var(--piui-text);
-  }
   .nav-item {
     display: flex;
     align-items: center;
@@ -653,11 +623,14 @@
       background-color var(--piui-duration-fast) var(--piui-ease-out),
       color var(--piui-duration-fast) var(--piui-ease-out);
   }
-  .nav-item:hover {
+  .nav-item:hover,
+  .chat:hover,
+  .chat__toggle:hover,
+  .chats__more:hover {
     background: var(--piui-hover);
     color: var(--piui-text);
   }
-  .nav-item[aria-current='page'] {
+  .footer :global([aria-current='page']) {
     background: var(--piui-selected);
     color: var(--piui-text);
   }
@@ -800,36 +773,29 @@
   .project__row:hover {
     background: var(--piui-hover);
   }
-  /* Row actions take no width until the row is hovered or focused, so the name keeps the whole row. */
-  .project__row :global(.project-new-chat),
+  .project__row :global(.project-new-chat) {
+    flex: none;
+    margin-inline-end: 2px;
+  }
+  /* Options and board take no width until the row is hovered or focused, so the name keeps the row. */
   .project__row .project__actions {
     position: absolute;
     top: 50%;
+    right: calc(var(--piui-control-md) + 4px);
     transform: translateY(-50%);
     opacity: 0;
   }
-  .project__row :global(.project-new-chat) {
-    right: 2px;
-    width: 26px;
-    height: 26px;
-  }
-  .project__row .project__actions {
-    right: 30px;
-  }
-  .project__row:hover :global(.project-new-chat),
-  .project__row:focus-within :global(.project-new-chat),
   .project__row:hover .project__actions,
   .project__row:focus-within .project__actions {
     opacity: 1;
   }
   .project__row:hover .project__toggle,
   .project__row:focus-within .project__toggle {
-    padding-right: 84px;
+    padding-right: 52px;
   }
   @media (hover: none) {
-    .project__row .project__actions,
-    .project__row :global(.project-new-chat) { opacity: 1; }
-    .project__row .project__toggle { padding-right: 120px; }
+    .project__row .project__actions { position: static; transform: none; opacity: 1; }
+    .project__row .project__toggle { padding-right: var(--piui-space-2) !important; }
     .project__actions :global(.tiny-action),
     .project__row :global(.project-new-chat) { min-width: 44px; min-height: 44px; }
   }
@@ -850,6 +816,13 @@
   .project__toggle :global(svg) {
     flex: none;
     color: var(--piui-text-muted);
+  }
+  .project__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 18px;
   }
   .project__name {
     flex: 1;
@@ -883,7 +856,7 @@
     grid-template-columns: minmax(0, 1fr);
     gap: 0;
     margin: 0;
-    padding: 0 0 6px 24px;
+    padding: 0 0 6px 26px;
     list-style: none;
   }
   .chat {
@@ -900,10 +873,6 @@
     background: transparent;
     color: var(--piui-text-muted);
     text-align: left;
-  }
-  .chat:hover {
-    background: var(--piui-hover);
-    color: var(--piui-text);
   }
   .chat--current {
     background: var(--piui-selected);
@@ -943,9 +912,6 @@
     pointer-events: none;
     opacity: 0;
     transition: opacity var(--piui-duration-fast) var(--piui-ease-out);
-  }
-  .chat__end:empty {
-    display: none;
   }
   .chats > li:has(> .chat__toggle) > .chat__actions {
     right: 32px;
@@ -999,10 +965,6 @@
     color: var(--piui-text-muted);
     font-size: var(--piui-text-xs);
   }
-  .chat__toggle:hover {
-    background: var(--piui-hover);
-    color: var(--piui-text);
-  }
   .chat__count {
     font-variant-numeric: tabular-nums;
   }
@@ -1031,10 +993,6 @@
     display: flex;
     align-items: center;
     gap: var(--piui-space-1);
-  }
-  .chats__more:hover {
-    background: var(--piui-hover);
-    color: var(--piui-text);
   }
   .hint {
     padding: var(--piui-space-2);

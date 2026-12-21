@@ -406,6 +406,9 @@
         {#if titled}
           <HarnessMark kind={session.harness} size={20} decorative={false} />
           {#if sessionMark}<Mark mark={sessionMark} size={18} />{/if}
+        {:else}
+          <!-- The tab shows the project, so the harness is named here. -->
+          <span class="chat__harness"><HarnessMark kind={session.harness} size={18} />{harnessMeta(session.harness).label}</span>
         {/if}
         {#if renaming}
           <input
@@ -757,6 +760,17 @@
     min-height: var(--piui-control-lg);
     padding: var(--piui-space-1) var(--piui-space-3) 0 var(--piui-space-4);
     flex: none;
+  }
+  .chat__harness {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--piui-space-2);
+    min-width: 0;
+    overflow: hidden;
+    color: var(--piui-text-muted);
+    font-size: var(--piui-text-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
   .chat__head--titled {
     height: var(--piui-header-height);

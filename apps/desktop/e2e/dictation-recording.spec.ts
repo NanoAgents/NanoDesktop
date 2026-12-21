@@ -98,3 +98,31 @@ test('the new-chat composer offers the same three buttons while recording', asyn
   await expect.poll(() => barButtons(page)).toEqual(before);
   lab.expectNoErrors();
 });
+
+const wave = (page: Page): Locator => page.locator('[data-dictation-level]');
+
+test('a wave of the microphone level shows while recording, moves with the sound and is gone after Stop', async ({ lab, page }) => {
+  await openChat(lab);
+  await expect(wave(page)).toHaveCount(0);
+  await dictate(page).click();
+  await expectRecording(page);
+  await expect(wave(page)).toBeVisible();
+  await expect(wave(page).locator('[aria-hidden="true"] > span')).toHaveCount(20);
+  // Chromium's fake microphone beeps: the bars it raises are marked live.
+  await expect.poll(() => wave(page).locator('[data-live]').count(), { timeout: 10_000 }).toBeGreaterThan(0);
+
+  await cancel(page).click();
+  await expect(dictate(page)).toBeVisible();
+  await expect(wave(page)).toHaveCount(0);
+  lab.expectNoErrors();
+});
+
+test('the new-chat composer shows the same wave while recording', async ({ lab, page }) => {
+  await openNewChat(lab);
+  await dictate(page).click();
+  await expectRecording(page);
+  await expect(wave(page)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(wave(page)).toHaveCount(0);
+  lab.expectNoErrors();
+});

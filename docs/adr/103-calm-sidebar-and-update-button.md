@@ -14,12 +14,12 @@ saw that an update existed.
 ## Decision
 
 1. **List.** Projects and chats use 14px rows of 30px. A project name has
-   regular weight; there is no chevron, an open folder icon marks an expanded
-   project. Chat titles start on the same vertical as project names. Linked
+   regular weight; there is no chevron, the default folder (ADR-101) is
+   drawn open while a project is expanded. Chat titles start on the same vertical as project names. Linked
    chats are indented without a tree line. The section heading is sentence case.
 2. **Width goes to titles.** A chat's status dot sits in the indent left of its
-   title. A project's options, board and new-chat buttons are positioned over
-   the row and shown only on hover or focus (always on touch screens).
+   title. A project's options and board buttons are positioned over the row and
+   shown on hover or focus (always on touch screens); New chat stays visible.
 3. **Footer.** One row: the account, then the update button when there is one,
    then Settings as an icon button with a tooltip and an accessible name.
 4. **Update button.** `SidebarUpdateButton` loads well after first paint, never
@@ -35,5 +35,5 @@ saw that an update existed.
 ## Consequences
 
 An installed release contacts the configured update feed without an opt-in;
-builds without updater keys still make no request. Lab specs locate Settings by
-its exact accessible name.
+builds without updater keys still make no request. The Nano Cloud sidebar keeps its own
+footer.

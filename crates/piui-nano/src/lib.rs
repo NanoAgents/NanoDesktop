@@ -28,6 +28,7 @@
 
 pub mod account;
 pub mod agent_dir;
+pub mod chat_title;
 pub mod cloud;
 pub mod config;
 pub mod connected_host;
@@ -60,6 +61,7 @@ mod testing;
 
 pub use account::{AccountGeneration, NanoAccount, OpenBrowser};
 pub use agent_dir::{AgentDirError, PreparedAgentDir, prepare_pi_agent_dir};
+pub use chat_title::{ChatTitleInput, ChatTitleMessage, ChatTitleRole};
 pub use config::NanoConfig;
 pub use context_transfers::{
     ArchiveLimit, ArchiveReceipt, ContextTransferClient, ContextTransferError,

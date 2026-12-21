@@ -1,3 +1,5 @@
+import { isProjectColor, isProjectIcon, type ProjectColor, type ProjectIcon } from './projectIcons';
+
 /** Marks on chats and projects: local UI metadata per device, never sent to a harness or the host. */
 export const MARKS_STORAGE_KEY = 'piui.marks.v1';
 
@@ -5,7 +7,11 @@ export const MARK_SHAPES = ['circle', 'square', 'diamond', 'triangle', 'star', '
 export const MARK_COLORS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'gray'] as const;
 export type MarkShape = (typeof MARK_SHAPES)[number];
 export type MarkColor = (typeof MARK_COLORS)[number];
-export type Mark = { kind: 'emoji'; value: string } | { kind: 'shape'; shape: MarkShape; color: MarkColor };
+/** An icon on a colored badge: how a project looks in the sidebar and on its chats' tabs (ADR-101). */
+export type Mark =
+  | { kind: 'emoji'; value: string }
+  | { kind: 'shape'; shape: MarkShape; color: MarkColor }
+  | { kind: 'icon'; icon: ProjectIcon; color: ProjectColor };
 export interface MarksMap {
   projects: Record<string, Mark>;
   sessions: Record<string, Mark>;
@@ -14,6 +20,11 @@ export interface MarksMap {
 const MAX_KEY = 512;
 const MAX_EMOJI_UNITS = 16;
 const MAX_ENTRIES = 5000;
+
+/** A key a mark may be stored under. */
+export function storableKey(id: string): boolean {
+  return id !== '__proto__' && id !== '' && id.length <= MAX_KEY;
+}
 
 const segmenter = typeof Intl !== 'undefined' && 'Segmenter' in Intl ? new Intl.Segmenter(undefined, { granularity: 'grapheme' }) : undefined;
 
@@ -36,6 +47,10 @@ export function validMark(value: unknown): Mark | undefined {
       return { kind: 'shape', shape: shape as MarkShape, color: color as MarkColor };
     }
   }
+  if (entry.kind === 'icon') {
+    const { icon, color } = entry;
+    if (isProjectIcon(icon) && isProjectColor(color)) return { kind: 'icon', icon, color };
+  }
   return undefined;
 }
 
@@ -53,7 +68,7 @@ function parseGroup(value: unknown): { known: Record<string, Mark>; rest: RawGro
   let count = 0;
   for (const [id, raw] of Object.entries(value)) {
     if (count >= MAX_ENTRIES) break;
-    if (id === '__proto__' || id === '' || id.length > MAX_KEY) continue;
+    if (!storableKey(id)) continue;
     const mark = validMark(raw);
     if (mark) known[id] = mark;
     else rest[id] = raw;
@@ -141,6 +156,27 @@ export class Marks {
     this.update('sessions', id, undefined);
   }
 
+  /** Whether a project has a mark of any build, a newer build's included. */
+  storesProject(id: string): boolean {
+    return Object.hasOwn(this.map.projects, id) || Object.hasOwn(this.rest.projects, id);
+  }
+
+  /** Room left for new project marks. */
+  projectRoom(): number {
+    return MAX_ENTRIES - this.size('projects');
+  }
+
+  /** Writes several new project marks at once (`projectDefaults.ts`); a project that has one keeps it. */
+  addProjects(added: Readonly<Record<string, Mark>>): void {
+    const entries = Object.entries(added)
+      .filter(([id, mark]) => storableKey(id) && !this.storesProject(id) && validMark(mark))
+      .slice(0, Math.max(0, this.projectRoom()));
+    if (entries.length === 0) return;
+    const map = { ...this.map, projects: { ...this.map.projects, ...Object.fromEntries(entries) } };
+    this.map = map;
+    writeStored(map, this.rest);
+  }
+
   private size(group: keyof MarksMap): number {
     return Object.keys(this.map[group]).length + Object.keys(this.rest[group]).length;
   }
@@ -163,7 +199,7 @@ export class Marks {
   }
 
   private update(group: keyof MarksMap, id: string, mark: Mark | undefined): void {
-    if (id === '__proto__' || id === '' || id.length > MAX_KEY) return;
+    if (!storableKey(id)) return;
     const next = mark === undefined ? undefined : validMark(mark);
     if (mark !== undefined && next === undefined) return;
     const current = Object.hasOwn(this.map[group], id) ? this.map[group][id] : undefined;

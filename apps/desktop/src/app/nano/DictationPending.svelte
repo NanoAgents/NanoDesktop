@@ -10,7 +10,8 @@
   import { Button, toasts } from '../../lib/ui';
   import { bytesToBase64, dictationClock } from './dictation';
   import { dictationPending, type PendingRecordings } from './dictationPendingStore.svelte';
-  import { dictationTransport, retryRecording } from './dictationTransport';
+  import { retryPending } from './dictationRetry';
+  import { dictationTransport } from './dictationTransport';
   import { dictationSource as sharedSource, type DictationSource } from './dictationSource.svelte';
 
   interface Props {
@@ -39,45 +40,57 @@
 
   const text = $derived.by(() => {
     if (recording === undefined) return '';
-    const clock = dictationClock(recording.durationMs);
-    if (recording.reason === 'unsent') return $t('Recording {0} was not sent', [clock]);
-    if (recording.reason === 'too-large') return $t('Recording {0} was too large to send', [clock]);
-    return $t('Recording {0} was not transcribed', [clock]);
+    // A long recording waits as several segments; the person sees one recording.
+    const clock = dictationClock(pending.durationMs(scope));
+    // What went wrong with any segment, not just the first one that waits.
+    const reasons = pending.segments(scope).map((segment) => segment.reason);
+    if (reasons.includes('too-large')) return $t('Recording {0} was too large to send', [clock]);
+    if (reasons.includes('failed') || reasons.includes('empty')) return $t('Recording {0} was not transcribed', [clock]);
+    return $t('Recording {0} was not sent', [clock]);
   });
 
+  /** Sends the segments that are left, in order, and puts the words in as they come; stops at the first that fails. */
   async function retry(): Promise<void> {
-    const current = recording;
-    if (current === undefined || working !== undefined || pending.visible(current.scope)?.id !== current.id) return;
-    pending.hold(current.id);
+    const first = recording;
+    if (first === undefined || working !== undefined || pending.visible(first.scope)?.id !== first.id) return;
+    pending.hold(first.id);
     working = 'retry';
     try {
-      const outcome = await retryRecording(current, dictationTransport(source, client, provider), source.maxBytes);
-      if (pending.get(current.scope)?.id !== current.id) return;
-      if (outcome.ok) {
+      const run = await retryPending({
+        pending,
+        scope: first.scope,
+        id: first.id,
+        transport: () => dictationTransport(source, client, provider),
+        maxBytes: () => source.maxBytes,
         // A composer that went away cannot take the words: leave the clip available there.
-        if (alive && scope === current.scope && onText(outcome.text, current.scope) !== false) {
-          await pending.remove(current.scope, current.id);
-        }
-      } else {
-        await pending.replace(current.scope, current.id, { ...current, reason: outcome.reason, error: outcome.error });
-        if (alive && scope === current.scope) {
-          toasts.show({ tone: 'warning', title: $t('Dictation did not finish'), description: $t(outcome.error), duration: 6000 });
-        }
+        canSend: () => alive && scope === first.scope && source.available,
+        canDeliver: () => alive && scope === first.scope,
+        onText: (words) => onText(words, first.scope),
+        pause: () => new Promise<void>((resolve) => setTimeout(resolve, 0)),
+      });
+      if (run.kind === 'failed' && alive && scope === first.scope) {
+        toasts.show({ tone: 'warning', title: $t('Dictation did not finish'), description: $t(run.error), duration: 6000 });
       }
     } finally {
-      pending.release(current.id);
+      pending.release(first.id);
       working = undefined;
     }
   }
 
+  /** Saves what is left, a file for each segment; the person is asked for each name and stops by closing a dialog. */
   async function save(): Promise<void> {
-    const current = recording;
-    if (current === undefined || working !== undefined) return;
+    const segments = pending.segments(scope);
+    if (segments.length === 0 || working !== undefined) return;
     working = 'save';
     try {
-      const audioBase64 = bytesToBase64(new Uint8Array(await current.blob.arrayBuffer()));
-      const { saved } = await provider.saveRecording({ audioBase64, mimeType: current.mimeType });
-      if (saved) toasts.show({ tone: 'success', title: $t('Audio saved.'), duration: 4500 });
+      let saved = 0;
+      for (const segment of segments) {
+        const audioBase64 = bytesToBase64(new Uint8Array(await segment.blob.arrayBuffer()));
+        const answer = await provider.saveRecording({ audioBase64, mimeType: segment.mimeType });
+        if (!answer.saved) break;
+        saved += 1;
+      }
+      if (saved > 0) toasts.show({ tone: 'success', title: $t('Audio saved.'), duration: 4500 });
     } catch {
       toasts.show({ tone: 'warning', title: $t('Could not save the audio.'), duration: 6000 });
     }

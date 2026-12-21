@@ -56,7 +56,7 @@ export class Lab {
 
   /** A rail entry by its accessible name; Settings stays in the sidebar footer. */
   nav(label: 'New chat' | 'Search' | 'Inbox' | 'Pipelines' | 'Runs' | 'Automations' | 'Settings'): Locator {
-    if (label === 'Settings') return this.sidebar.getByRole('button', { name: 'Settings', exact: true });
+    if (label === 'Settings') return this.sidebar.getByRole('button', { name: /^Settings( Ctrl\+\S+)?$/ });
     // The inbox name carries its count ("Inbox 1 waiting").
     return this.rail.getByRole('button', { name: new RegExp(`^${label}(?: \\d+ waiting)?$`) });
   }

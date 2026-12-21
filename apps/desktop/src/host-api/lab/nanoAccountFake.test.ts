@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NANO_ACCOUNT_EVENT_V1, createNanoAccountClient, decodeNanoAccountStatus, type NanoAccountClient, type NanoAccountEventV1, type NanoAccountStatusV1 } from '../nanoAccountClient';
+import { createChatTitleClient } from '../chatTitleClient';
 import {
+  LAB_NANO_CHAT_TITLE,
   LAB_NANO_DICTATION_TEXT,
   LAB_NANO_SCENARIOS,
   LAB_NANO_SIGN_IN_MS,
@@ -137,6 +139,32 @@ describe('Nano account in the UI Lab', () => {
     await expect(labClient('exhausted').client.dictate({ audioBase64: 'AAEC', mimeType: 'audio/webm' })).rejects.toMatchObject({ code: 'credits-exhausted' });
     const { invoke } = labClient('signed-in');
     await expect(invoke('nano_dictation_v1', { request: { audioBase64: 'AA' } })).rejects.toBeTruthy();
+  });
+
+  it('names a chat with one fixed synthetic title, keeps a given one, and refuses without an account', async () => {
+    const asking = (nano: LabNanoScenario, scenario: LabScenarioName = 'demo') => {
+      const { invoke } = labClient(nano, scenario);
+      return createChatTitleClient((command, args) => invoke(command, args) as never);
+    };
+    const first = { messages: [{ role: 'user', text: 'слушай, смотри, вход не работает' }, { role: 'assistant', text: 'Проверю.' }] } as const;
+    const named = asking('signed-in').suggest(first);
+    await vi.advanceTimersByTimeAsync(300);
+    await expect(named).resolves.toEqual({ title: LAB_NANO_CHAT_TITLE });
+    const kept = asking('free').suggest({ ...first, currentTitle: 'Вход по ссылке' });
+    await vi.advanceTimersByTimeAsync(300);
+    await expect(kept).resolves.toEqual({ title: 'Вход по ссылке' });
+    await expect(asking('signed-out').suggest(first)).rejects.toMatchObject({ code: 'sign-in-required' });
+    await expect(asking('expired').suggest(first)).rejects.toMatchObject({ code: 'device-revoked' });
+    await expect(asking('signed-in', 'demo').suggest({ messages: [] })).rejects.toMatchObject({ code: 'invalid' });
+    const { invoke } = labClient('signed-in');
+    await expect(invoke('nano_chat_title_v1', { request: { messages: [{ role: 'system', text: 'x' }] } })).rejects.toBeTruthy();
+    await expect(invoke('nano_chat_title_v1', { request: { messages: [], model: 'smart' } })).rejects.toBeTruthy();
+    await expect(labClient('signed-in', 'demo').invoke('nano_chat_title_v1', {})).rejects.toBeTruthy();
+  });
+
+  it('refuses a chat title in safe mode', async () => {
+    const { invoke } = labClient('signed-in', 'safe');
+    await expect(invoke('nano_chat_title_v1', { request: { messages: [{ role: 'user', text: 'hello' }] } })).rejects.toMatchObject({ code: 'safe-mode' });
   });
 
   it('opens the cloud as a no-op when the plan includes it and refuses otherwise', async () => {

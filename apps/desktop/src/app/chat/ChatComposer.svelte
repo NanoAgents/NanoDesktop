@@ -27,7 +27,7 @@
   import AttachButton from './composer/AttachButton.svelte';
   import DictateButton from '../nano/DictateButton.svelte';
   import DictationPending from '../nano/DictationPending.svelte';
-  import { insertAtCaret } from '../nano/dictation';
+  import { insertAtCaret } from '../nano/insertAtCaret';
   import AttachmentChips from './composer/AttachmentChips.svelte';
   import AttachmentNotices from './composer/AttachmentNotices.svelte';
   import MentionMenu from './composer/MentionMenu.svelte';

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { MARK_COLORS } from './marks.svelte';
+import { PROJECT_COLORS } from './projectIcons';
 
 const css = readFileSync(new URL('../../styles/tokens.css', import.meta.url), 'utf8');
 const marks = css.slice(css.indexOf('/* Marks:'));
@@ -31,7 +32,7 @@ describe('mark colors', () => {
   };
   for (const [name, values] of Object.entries(palettes)) {
     it(`is defined and visible on the sidebar and panels in ${name}`, () => {
-      for (const color of MARK_COLORS) {
+      for (const color of new Set<string>([...MARK_COLORS, ...PROJECT_COLORS])) {
         const mark = values[`--piui-mark-${color}`];
         expect(mark, `${name}: ${color}`).toBeDefined();
         // WCAG 2.2 SC 1.4.11, graphical objects.

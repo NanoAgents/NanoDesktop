@@ -158,3 +158,56 @@ test('a recording that failed to transcribe stays in the composer and Retry puts
   await expect(bar).toHaveCount(0);
   lab.expectNoErrors();
 });
+
+test('a long recording kept as segments is retried in order, and a failed segment keeps the ones after it', async ({ lab, page }) => {
+  await lab.open();
+  await openDictation(lab);
+  await source(page).selectOption('openai');
+  await keyGroup(page).getByRole('button', { name: 'Set API key…', exact: true }).press('Enter');
+  await expect(keyGroup(page).getByRole('status')).toHaveText('Saved');
+
+  // Rows as the app writes them: the first segment under the scope itself (as an older version did), later ones under a key
+  // that adds the part, with the real scope in `ownerScope`.
+  const scope = `chat:${labUuid('demo:session:transport')}`;
+  const segments = ['first part', 'FAIL-ONCE second part', 'third part'].map((audio, part) => ({
+    id: 'seeded-long',
+    scope: part === 0 ? scope : `${scope}${String.fromCharCode(0)}${part}`,
+    ...(part === 0 ? {} : { ownerScope: scope, part }),
+    audio,
+    durationMs: 300_000,
+    createdAt: Date.now(),
+    reason: 'unsent',
+  }));
+  await page.evaluate(async (rows) => {
+    const database = await new Promise<IDBDatabase>((resolve, reject) => {
+      const opening = indexedDB.open('piui-dictation-pending', 1);
+      opening.onupgradeneeded = () => opening.result.createObjectStore('recordings', { keyPath: 'scope' });
+      opening.onsuccess = () => resolve(opening.result);
+      opening.onerror = () => reject(opening.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const transaction = database.transaction('recordings', 'readwrite');
+      for (const { audio, ...row } of rows) transaction.objectStore('recordings').put({ ...row, blob: new Blob([audio], { type: 'audio/webm' }), mimeType: 'audio/webm' });
+      transaction.oncomplete = () => resolve();
+      transaction.onerror = () => reject(transaction.error);
+    });
+    database.close();
+  }, segments);
+
+  await openChat(lab);
+  const bar = page.getByRole('group', { name: 'Unsent recording', exact: true });
+  const draft = page.getByRole('textbox', { name: 'Message', exact: true });
+  const words = 'This is synthetic dictated text.';
+  await expect(bar).toContainText('Recording 15:00 was not sent');
+
+  // The first segment's words go in, the second is refused once: the bar keeps it and the third.
+  await bar.getByRole('button', { name: 'Retry', exact: true }).press('Enter');
+  await expect(page.getByText('The speech service is not working right now. Try again later.')).toBeVisible();
+  await expect(draft).toHaveValue(words);
+  await expect(bar).toContainText('Recording 10:00 was not transcribed');
+
+  await bar.getByRole('button', { name: 'Retry', exact: true }).press('Enter');
+  await expect(draft).toHaveValue(`${words} ${words} ${words}`);
+  await expect(bar).toHaveCount(0);
+  lab.expectNoErrors();
+});

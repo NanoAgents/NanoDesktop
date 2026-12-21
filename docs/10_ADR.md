@@ -2212,6 +2212,21 @@ disposable profile directory per open. Platforms without host-isolated WebView p
 Public Nano account, relay, remote access, dictation, keychain and updater are unchanged.
 See [the decision](adr/099-nano-company-window.md).
 
+## ADR-100 — Dictation without a length limit, and a live level
+
+A recording has no time limit: it is cut into segments of five minutes (earlier when one nears the size the source
+accepts), the next recorder starting on the same microphone stream before the old one stops. A closed segment is
+transcribed in the background, one request at a time and in order, while the recording goes on; its words go into the
+composer as they arrive. A segment that cannot be transcribed stays in the pending store with every later one, so the
+words never come out of order and nothing is lost (ADR-066). The composer bar shows a wave of the recorded stream's
+level, and one phrase after three seconds of silence. See [the decision](adr/100-long-dictation-and-level.md).
+
+## ADR-102 — Chat names written by the model
+
+A chat started here is named by the model of the signed-in Nano account after its first answer, and once more
+after its third; the host asks the cheapest open mode and the person's own name is never replaced. Signed out,
+in safe mode or on any failure the title stays and nothing is shown. See [the decision](adr/102-chat-auto-titles.md).
+
 ## ADR-103 — Calm sidebar list and update button
 
 Sidebar rows lose chevrons, bold project names and right-edge status, so titles keep the row; Settings

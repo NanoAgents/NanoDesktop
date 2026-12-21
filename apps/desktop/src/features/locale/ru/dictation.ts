@@ -31,7 +31,7 @@ export const dictationRu: Readonly<Record<string, string>> = {
     'Не удалось связаться с сервисом распознавания. Проверьте соединение и адрес.',
   'The speech service sent an answer Nano Desktop could not read.': 'Сервис распознавания прислал ответ, который Nano Desktop не смог прочитать.',
   'Dictation could not be completed.': 'Не удалось выполнить диктовку.',
-  'Recording limit reached.': 'Достигнут предел длины записи.',
+  'Microphone hears no sound.': 'Микрофон не слышит звук.',
   'Send, save or delete the previous recording first.': 'Сначала отправьте, сохраните или удалите предыдущую запись.',
   'Unsent recording': 'Неотправленная запись',
   'Recording {0} was not transcribed': 'Запись {0} не расшифрована',

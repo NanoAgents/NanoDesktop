@@ -38,6 +38,8 @@ type RegistrationObserver = Box<dyn Fn(&str) + Send + Sync>;
 pub(crate) enum Gateway {
     /// A small JSON completion.
     Json,
+    /// This JSON body once, then a small JSON completion again.
+    Answer(Value),
     /// An SSE body fed by the test through this receiver.
     Stream(mpsc::UnboundedReceiver<Bytes>),
     /// A refusal with this status and server error code.
@@ -530,6 +532,7 @@ fn gateway_answer(s: &mut FakeState) -> GatewayAnswer {
             200,
             &json!({ "id": "cmpl", "object": "chat.completion", "choices": [] }),
         ),
+        Gateway::Answer(body) => json_response(200, &body),
         Gateway::Refuse(status, code) => {
             s.gateway = Gateway::Refuse(status, code);
             error(status, code)
