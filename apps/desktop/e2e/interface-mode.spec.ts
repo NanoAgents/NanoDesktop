@@ -127,7 +127,7 @@ test.describe('Simple', () => {
     await page.keyboard.press('Escape');
     await lab.sidebar.getByRole('button', { name: 'Options for piui' }).click();
     const menu = page.getByRole('menu');
-    await expect(menu.getByRole('menuitem', { name: 'Rename…' })).toBeVisible();
+    await expect(menu.getByRole('menuitem', { name: 'Project settings…' })).toBeVisible();
     for (const name of ['Board', 'Enable board', 'Team', 'Pipelines', 'Session history', 'Mark…']) {
       await expect(menu.getByRole('menuitem', { name, exact: true })).toHaveCount(0);
     }

@@ -23,6 +23,14 @@
  * `nano_cloud_open_v1`. Each answers {@link NanoAccountStatusV1}, except
  * `nano_cloud_open_v1`, which answers nothing. Requests reject unknown fields;
  * failures reject with `{ code }` ({@link NanoAccountErrorCodeV1}).
+ *
+ * `nano_chat_title_v1` (ADR-102; additive, protocol stays 1) takes
+ * `{ request: NanoChatTitleRequestV1 }` and answers {@link NanoChatTitleAnswerV1}.
+ * The host names a chat with one short completion of the cheapest Nano mode the
+ * account may use (`free`, then `fast`, then `auto`; never `smart`). The WebView
+ * sends reply text only: never a mode, a model, an address or a prompt. Signed
+ * out and in safe mode it makes no Nano call and rejects with `sign-in-required`
+ * or `safe-mode`.
  */
 import type {
   NanoCapabilitiesV1,
@@ -158,6 +166,32 @@ export interface NanoSelectWorkspaceRequestV1 {
 
 export interface NanoOpenLinkRequestV1 {
   readonly link: NanoLinkV1;
+}
+
+/** The most replies one `nano_chat_title_v1` request carries. */
+export const NANO_CHAT_TITLE_MAX_MESSAGES_V1 = 8 as const;
+/** The longest title the host returns, in characters. */
+export const NANO_CHAT_TITLE_MAX_CHARS_V1 = 80 as const;
+
+export interface NanoChatTitleMessageV1 {
+  readonly role: 'user' | 'assistant';
+  readonly text: string;
+}
+
+/**
+ * The first replies of a chat. The host reads at most 4000 characters of them
+ * (1200 of each reply) and rejects `invalid` for none, more than
+ * {@link NANO_CHAT_TITLE_MAX_MESSAGES_V1}, or no words. `currentTitle` names a
+ * chat again: the model answers with it unchanged when it still fits.
+ */
+export interface NanoChatTitleRequestV1 {
+  readonly messages: readonly NanoChatTitleMessageV1[];
+  readonly currentTitle?: string;
+}
+
+/** One line of at most {@link NANO_CHAT_TITLE_MAX_CHARS_V1} characters, without control characters. */
+export interface NanoChatTitleAnswerV1 {
+  readonly title: string;
 }
 
 /** Whether a Nano mode can start a turn now, from the status alone. */

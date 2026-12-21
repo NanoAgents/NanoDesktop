@@ -371,6 +371,14 @@ website. `403 feature_not_in_plan` when `features.cloud` is false.
 `POST /api/desktop/v1/workspaces/{workspaceId}/gateway/v1/chat/completions` and
 `GET /api/desktop/v1/workspaces/{workspaceId}/gateway/v1/models`. See section 5.
 
+The desktop host also sends one short, non-streaming chat completion itself to
+name a chat (ADR-102): the same route, `model` set to the cheapest open mode
+(`free`, then `fast`, then `auto`), `temperature` 0.2, a `max_tokens` of 96, a
+system prompt and the first replies of the chat (at most 4000 characters), with
+`X-Nano-Device` and a fresh `X-Nano-Session`. The server treats it as any other
+completion: the mode is metered like any request of that mode, and it is never
+a streaming call.
+
 For servers that expose additional dialects, authenticated
 `GET /api/desktop/v1/workspaces/{workspaceId}/gateway/v1/capabilities`
 returns `{"dialects":{"chat-completions":["free"],"responses":["free"]}}`

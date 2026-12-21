@@ -145,7 +145,7 @@
 
   let projectDialog = $state<ProjectDialogRequest | undefined>();
   // Both are loaded on first use, like the project dialogs.
-  let markTarget = $state<{ kind: 'project' | 'session'; id: string } | undefined>();
+  let markTarget = $state<{ kind: 'session'; id: string } | undefined>();
   let renamingId = $state<string | undefined>();
   let renameBusy = $state(false);
   let chatTooltip = $state<{ sessionId: string; clipped: boolean; left: number; top: number } | undefined>();
@@ -496,7 +496,7 @@
         title={name}
       >
         <span class="chevron" class:chevron--open={!collapsed}><ChevronRight size={12} /></span>
-        {#if projectMark}<Mark mark={projectMark} size={15} />{:else}<Icon size={15} />{/if}
+        {#if projectMark}<Mark mark={projectMark} size={projectMark.kind === 'icon' ? 18 : 15} />{:else}<Icon size={15} />{/if}
         <span class="project__name">{name}</span>
         {#if workspace.missing}
           <span class="tag">{$t('Missing')}</span>
@@ -515,7 +515,6 @@
             {onTrust}
             {onNavigate}
             onDialog={(request) => (projectDialog = request)}
-            onMark={(target) => (markTarget = target)}
             onArchive={openArchive}
           />
         {:else}

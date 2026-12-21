@@ -8,13 +8,13 @@
   import { roving } from './roving';
 
   interface Props {
-    target: { kind: 'project' | 'session'; id: string };
+    target: { kind: 'session'; id: string };
     onClose: () => void;
   }
   let { target, onClose }: Props = $props();
 
-  const current = $derived(target.kind === 'project' ? marks.project(target.id) : marks.session(target.id));
-  const start = untrack(() => startingChoice(target.kind === 'project' ? marks.project(target.id) : marks.session(target.id)));
+  const current = $derived(marks.session(target.id));
+  const start = untrack(() => startingChoice(marks.session(target.id)));
   let color = $state<MarkColor>(start.color);
   const shape = $derived(current?.kind === 'shape' ? current.shape : undefined);
 
@@ -39,8 +39,7 @@
   };
 
   function apply(mark: MarkValue | undefined): void {
-    if (target.kind === 'project') marks.setProject(target.id, mark);
-    else marks.setSession(target.id, mark);
+    marks.setSession(target.id, mark);
     onClose();
   }
   function chooseColor(value: MarkColor): void {

@@ -4,7 +4,7 @@
   import MarkChoices from './MarkChoices.svelte';
 
   interface Props {
-    target: { kind: 'project' | 'session'; id: string };
+    target: { kind: 'session'; id: string };
     onClose: () => void;
   }
   let { target, onClose }: Props = $props();

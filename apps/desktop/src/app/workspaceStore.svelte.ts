@@ -52,6 +52,7 @@ import { rememberHarnessNames } from './harnessMeta';
 import { newChatPlacement, type PlacementRequest } from './worktrees/newChatPlacement.svelte';
 import { placementRequest, placements } from './worktrees/placements.svelte';
 import { REMOTE_UNAVAILABLE_COPY, remoteMode, routeAvailable } from './nano/remoteMode';
+import type { AutoTitleWiring } from './chat/autoTitleWiring';
 
 export type PipelineSection = 'systems' | 'runs' | 'schedules' | 'agents' | 'teams' | 'pipelines';
 export type SettingsSection = 'general' | 'nano' | 'company' | 'harnesses' | 'extensions' | 'projects' | 'worktrees' | 'background' | 'notifications' | 'macros' | 'dictation' | 'shortcuts' | 'about' | 'plugins';
@@ -270,6 +271,45 @@ export class WorkspaceStore {
   private unlistenRegistry: (() => void) | undefined;
   private disposed = false;
   private preferencesRequest = 0;
+  /** Names the chats started here after their first answer (ADR-102); loaded once the catalog is known (first-screen budget). */
+  private autoTitles: AutoTitleWiring | undefined;
+  private autoTitlesLoading: Promise<AutoTitleWiring> | undefined;
+  /** Chats renamed or deleted here: never named again, even by a registration still on its way. */
+  private readonly forgottenAutoTitles = new Set<string>();
+
+  private loadAutoTitles(): Promise<AutoTitleWiring> {
+    if (this.autoTitles) return Promise.resolve(this.autoTitles);
+    this.autoTitlesLoading ??= import('./chat/autoTitleWiring').then(
+      ({ wireAutoTitles }) => {
+        this.autoTitles = wireAutoTitles({
+          // The remote viewer reaches only the remote allowlist; it names no chats.
+          enabled: () => !this.disposed && !remoteMode,
+          safeMode: () => this.catalog.safeMode,
+          live: (sessionId) => !this.disposed && !this.deleted.has(sessionId),
+          titleOf: (sessionId) => this.titleOf(sessionId),
+          rename: async (sessionId, title, still) => {
+            const result = await workspaceHost.request({ type: 'renameSession', sessionId, title });
+            return still() && (await this.applyRename(sessionId, result));
+          },
+        });
+        for (const sessionId of this.forgottenAutoTitles) this.autoTitles.titles.forget(sessionId);
+        // Chats already open may have answered while the code loaded.
+        for (const snapshot of Object.values(this.snapshots)) this.observeTitle(snapshot);
+        return this.autoTitles;
+      },
+      (error: unknown) => {
+        this.autoTitlesLoading = undefined;
+        throw error;
+      },
+    );
+    return this.autoTitlesLoading;
+  }
+
+  /** Forgets a chat now when the code is here, else as soon as it is. */
+  private forgetAutoTitle(sessionId: string): void {
+    this.forgottenAutoTitles.add(sessionId);
+    this.autoTitles?.titles.forget(sessionId);
+  }
 
   constructor() {
     this.restoreChatPreferences();
@@ -697,6 +737,7 @@ export class WorkspaceStore {
       this.catalog = next;
       lazyPipelines.code?.chatPipelines.recheckAutomatic((workspaceId, sessionId) => this.automaticAllowed(workspaceId, sessionId));
       this.catalogKnown = true;
+      void this.loadAutoTitles().catch(() => undefined);
       // Chats whose lead is gone (deleted from another window or a restart) lose their cached Fusion role.
       fusionMembership.prune(new Set(next.sessions.map((session) => session.id)));
       // The project chosen for Home, not the open chat's, which only shadows it while the chat is open.
@@ -750,7 +791,20 @@ export class WorkspaceStore {
     if (queued.length > 0) {
       this.applyEvents([...queued].sort((left, right) => left.revision - right.revision));
     }
-    this.observeAutomatic(this.snapshots[next.session.id] ?? next);
+    const stored = this.snapshots[next.session.id] ?? next;
+    this.observeAutomatic(stored);
+    this.observeTitle(stored);
+  }
+
+  private observeTitle(snapshot: SessionSnapshot): void {
+    const titles = this.autoTitles?.titles;
+    if (titles?.tracks(snapshot.session.id)) void titles.observe(snapshot).catch(() => undefined);
+  }
+
+  /** The title a chat shows now. A snapshot can lead the catalog, so it is read first. */
+  private titleOf(sessionId: string): string | undefined {
+    if (this.deleted.has(sessionId)) return undefined;
+    return this.snapshots[sessionId]?.session.title ?? this.catalog.sessions.find((session) => session.id === sessionId)?.title;
   }
 
   async reconcileSession(sessionId: string, allowClosedReopen = false): Promise<void> {
@@ -831,7 +885,9 @@ export class WorkspaceStore {
       this.catalog = catalog;
       for (const id of updatedSessions) {
         const snapshot = snapshots[id];
-        if (snapshot) this.observeAutomatic(snapshot);
+        if (!snapshot) continue;
+        this.observeAutomatic(snapshot);
+        this.observeTitle(snapshot);
       }
     }
   }
@@ -990,7 +1046,22 @@ export class WorkspaceStore {
     const outcome = await this.createChat(placement ? { ...request, placement } : request, { open: true, ...(request.title ? { title: request.title } : {}) });
     if (placement) newChatPlacement.started(request.workspaceId);
     if (outcome.error) this.sessionError = outcome.error;
+    if (outcome.sessionId) this.registerAutoTitle(outcome.sessionId, request.title);
     return outcome.sessionId;
+  }
+
+  /** Only a chat started from the new-chat composer is named automatically; its own first title is the one to replace. */
+  private registerAutoTitle(sessionId: string, requested: string | undefined): void {
+    const title = this.titleOf(sessionId) ?? requested;
+    if (title === undefined) return;
+    // Never holds up the new chat; without its code the chat keeps the title it has.
+    void this.loadAutoTitles().then(({ titles }) => {
+      if (this.disposed || this.forgottenAutoTitles.has(sessionId)) return;
+      titles.register(sessionId, title);
+      // The first answer may have come while the code loaded.
+      const snapshot = this.snapshots[sessionId];
+      if (snapshot) this.observeTitle(snapshot);
+    }, () => undefined);
   }
 
   /** A chat created through placement v1, as a v15 create result. */
@@ -1167,11 +1238,12 @@ export class WorkspaceStore {
   async rename(sessionId: string, title: string): Promise<boolean> {
     const trimmed = title.trim();
     if (!trimmed || this.sessionActionBusy) return false;
+    this.forgetAutoTitle(sessionId);
     this.sessionActionBusy = true;
     try {
-      const result = await workspaceHost.request({ type: 'renameSession', sessionId, title: trimmed });
-      if (result.type === 'session') this.storeSnapshot(result.snapshot);
-      else if (result.type === 'accepted') await this.reconcileSession(sessionId);
+      // The host takes the person's title after an automatic one still on its way.
+      await this.autoTitles?.settled(sessionId);
+      await this.applyRename(sessionId, await workspaceHost.request({ type: 'renameSession', sessionId, title: trimmed }));
       return true;
     } catch (error) {
       this.sessionError = errorMessage(error);
@@ -1181,16 +1253,25 @@ export class WorkspaceStore {
     }
   }
 
+  /** Puts the host's answer to a rename into the store; false when the host answered anything else. */
+  private async applyRename(sessionId: string, result: WorkspaceResult): Promise<boolean> {
+    if (result.type === 'session') this.storeSnapshot(result.snapshot);
+    else if (result.type === 'accepted') await this.reconcileSession(sessionId);
+    else return false;
+    return true;
+  }
+
   /** Renames a chat from the list. Returns the error text instead of writing `sessionError`, which belongs to the selected chat. */
   async renameChat(sessionId: string, title: string): Promise<string | undefined> {
     const trimmed = title.trim();
     if (!trimmed) return 'Enter a chat title.';
     if (this.sessionActionBusy) return 'Another chat action is still in progress. Try again in a moment.';
+    this.forgetAutoTitle(sessionId);
     this.sessionActionBusy = true;
     try {
-      const result = await workspaceHost.request({ type: 'renameSession', sessionId, title: trimmed });
-      if (result.type === 'session') this.storeSnapshot(result.snapshot);
-      else if (result.type === 'accepted') await this.reconcileSession(sessionId);
+      // The host takes the person's title after an automatic one still on its way.
+      await this.autoTitles?.settled(sessionId);
+      await this.applyRename(sessionId, await workspaceHost.request({ type: 'renameSession', sessionId, title: trimmed }));
       return undefined;
     } catch (error) {
       return errorMessage(error);
@@ -1238,6 +1319,7 @@ export class WorkspaceStore {
   async deleteChat(sessionId: string): Promise<void> {
     refuseRemote();
     lazyPipelines.code?.chatPipelines.cancelAutomatic(sessionId);
+    this.forgetAutoTitle(sessionId);
     await deleteWorkspaceSession(sessionId);
     this.deleted.add(sessionId);
     this.forgetChatPreferences(sessionId);

@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import {
   PENDING_LIFETIME_MS,
   PendingRecordings,
+  fromPendingRow,
   indexedDbPendingStorage,
+  partOf,
+  pendingRowKey,
+  toPendingRow,
   type PendingRecording,
   type PendingStorage,
 } from './dictationPendingStore.svelte';
@@ -24,7 +28,7 @@ function recording(scope: string, patch: Partial<PendingRecording> = {}): Pendin
 
 /** A storage over a map; `broken` makes every call fail, as an unavailable IndexedDB does. */
 function memoryStorage(initial: PendingRecording[] = []) {
-  const rows = new Map(initial.map((item) => [item.scope, item]));
+  const rows = new Map(initial.map((item) => [pendingRowKey(item.scope, partOf(item)), item]));
   const state = { broken: false, deleted: [] as string[] };
   const guard = (): void => {
     if (state.broken) throw new Error('storage unavailable');
@@ -36,12 +40,12 @@ function memoryStorage(initial: PendingRecording[] = []) {
     },
     put: async (item) => {
       guard();
-      rows.set(item.scope, item);
+      rows.set(pendingRowKey(item.scope, partOf(item)), item);
     },
-    delete: async (scope) => {
+    delete: async (scope, part) => {
       guard();
       state.deleted.push(scope);
-      rows.delete(scope);
+      for (const [key, row] of [...rows]) if (row.scope === scope && (part === undefined || partOf(row) === part)) rows.delete(key);
     },
   };
   return { storage, rows, state };
@@ -276,5 +280,166 @@ describe('pending recordings: order, expiry, durability, holds', () => {
     expect(store.get('chat:1')).toBe(clip);
     store.release('held');
     expect(store.visible('chat:1')).toBe(clip);
+  });
+});
+
+describe('pending recordings: segments of one recording', () => {
+  const segment = (part: number, patch: Partial<PendingRecording> = {}): PendingRecording =>
+    recording('chat:1', { id: 'long', part, durationMs: 300_000, reason: 'unsent', ...patch });
+
+  it('holds the segments of a scope in the order they were said', async () => {
+    const { storage, rows } = memoryStorage();
+    const store = new PendingRecordings(storage, () => NOW);
+    const [second, first, third] = [segment(1), segment(0), segment(2)];
+    for (const item of [second, first, third]) await store.put(item as PendingRecording);
+    expect(store.segments('chat:1')).toEqual([first, second, third]);
+    expect(store.get('chat:1')).toBe(first);
+    expect(store.visible('chat:1')).toBe(first);
+    expect(store.durationMs('chat:1')).toBe(900_000);
+    expect(rows.size).toBe(3);
+    expect(store.segments('chat:2')).toEqual([]);
+    expect(store.durationMs('chat:2')).toBe(0);
+  });
+
+  it('replaces a segment with the same part and leaves the others', async () => {
+    const store = new PendingRecordings(undefined, () => NOW);
+    await store.put(segment(0));
+    await store.put(segment(1));
+    const failed = segment(1, { reason: 'failed', error: 'x' });
+    await store.put(failed);
+    expect(store.segments('chat:1')).toHaveLength(2);
+    expect(store.segments('chat:1')[1]).toBe(failed);
+    await expect(store.replace('chat:1', 'long', segment(0, { reason: 'empty' }))).resolves.toBe(false);
+    expect(store.segments('chat:1')[0]?.reason).toBe('empty');
+  });
+
+  it('removes one segment, or the whole recording, only for its own id', async () => {
+    const { storage, rows } = memoryStorage();
+    const store = new PendingRecordings(storage, () => NOW);
+    for (const part of [0, 1, 2]) await store.put(segment(part));
+    await store.remove('chat:1', 'other', 1);
+    expect(store.segments('chat:1')).toHaveLength(3);
+    await store.remove('chat:1', 'long', 0);
+    expect(store.segments('chat:1').map(partOf)).toEqual([1, 2]);
+    expect([...rows.values()].map(partOf).sort()).toEqual([1, 2]);
+    await store.remove('chat:1', 'long', 7);
+    expect(store.segments('chat:1')).toHaveLength(2);
+    await store.remove('chat:1', 'long');
+    expect(store.get('chat:1')).toBeUndefined();
+    expect(rows.size).toBe(0);
+  });
+
+  it('lets a new recording replace the old one of the scope in memory and in the storage', async () => {
+    const { storage, rows } = memoryStorage();
+    const store = new PendingRecordings(storage, () => NOW);
+    for (const part of [0, 1, 2]) await store.put(segment(part));
+    await store.put(recording('chat:1', { id: 'next', part: 0 }));
+    expect(store.segments('chat:1').map((item) => item.id)).toEqual(['next']);
+    expect([...rows.values()].map((item) => item.id)).toEqual(['next']);
+  });
+
+  it('holds the whole recording by its id', async () => {
+    const store = new PendingRecordings(undefined, () => NOW);
+    for (const part of [0, 1]) await store.put(segment(part));
+    store.hold('long');
+    expect(store.visible('chat:1')).toBeUndefined();
+    expect(store.segments('chat:1')).toHaveLength(2);
+    store.release('long');
+    expect(store.visible('chat:1')?.id).toBe('long');
+  });
+
+  it('forgets an expired segment and keeps the others', async () => {
+    const { storage, rows } = memoryStorage();
+    const store = new PendingRecordings(storage, () => NOW);
+    await store.put(segment(0, { createdAt: NOW - PENDING_LIFETIME_MS - 1 }));
+    await store.put(segment(1));
+    expect(store.segments('chat:1').map(partOf)).toEqual([1]);
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect([...rows.values()].map(partOf)).toEqual([1]);
+  });
+
+  it('says a scope is in memory only while any of its segments is', async () => {
+    const { storage, state } = memoryStorage();
+    const store = new PendingRecordings(storage, () => NOW);
+    await store.put(segment(0));
+    expect(store.isVolatile('chat:1')).toBe(false);
+    state.broken = true;
+    await store.put(segment(1));
+    expect(store.isVolatile('chat:1')).toBe(true);
+    state.broken = false;
+    // A good write of another segment does not make the failed one safe.
+    await store.put(segment(2));
+    expect(store.isVolatile('chat:1')).toBe(true);
+    await store.put(segment(1));
+    expect(store.isVolatile('chat:1')).toBe(false);
+    expect(store.isVolatile('chat:10')).toBe(false);
+  });
+
+  it('loads the segments of a recording back in order and ignores rows of an older recording that were left behind', async () => {
+    const stale = recording('chat:1', { id: 'older', part: 5, createdAt: NOW - 1_000 });
+    const { storage, rows } = memoryStorage([segment(2), stale, segment(0), segment(1)]);
+    const store = new PendingRecordings(storage, () => NOW);
+    await store.load();
+    expect(store.segments('chat:1').map(partOf)).toEqual([0, 1, 2]);
+    expect(new Set(store.segments('chat:1').map((item) => item.id))).toEqual(new Set(['long']));
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect([...rows.values()].map((item) => item.id).sort()).toEqual(['long', 'long', 'long']);
+  });
+
+  it('does not clean leftovers of another recording out from under one that is live in memory', async () => {
+    // Leftover rows of an interrupted replacement, one of them newer than the live segment.
+    const leftover = recording('chat:1', { id: 'older', part: 0, createdAt: NOW - 1 });
+    const { storage, rows, state } = memoryStorage([leftover]);
+    const store = new PendingRecordings(storage, () => NOW);
+    const live = segment(1, { createdAt: NOW - 5_000 });
+    await store.put(live);
+    await store.refresh();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    expect(state.deleted).toEqual([]);
+    expect(rows.get(pendingRowKey('chat:1', 1))).toBe(live);
+    expect(store.segments('chat:1')).toEqual([live]);
+  });
+
+  it('rejects a segment with a part that is not a whole number', async () => {
+    const { storage } = memoryStorage([segment(0), recording('chat:2', { part: -1 }), recording('chat:3', { part: 1.5 })]);
+    const store = new PendingRecordings(storage, () => NOW);
+    await store.load();
+    expect(store.get('chat:1')).toBeDefined();
+    expect(store.get('chat:2')).toBeUndefined();
+    expect(store.get('chat:3')).toBeUndefined();
+  });
+});
+
+describe('pending recordings saved before segments existed', () => {
+  /** A row as the previous version wrote it: the scope is the key, there is no part and no owner. */
+  const legacyRow = { id: 'old', scope: 'chat:1', blob: new Blob([new Uint8Array([1])]), mimeType: 'audio/webm', durationMs: 540_000, createdAt: NOW, reason: 'failed', error: 'x' };
+
+  it('reads an old row as the first and only segment of its recording', () => {
+    const loaded = fromPendingRow(legacyRow) as PendingRecording;
+    expect(loaded).toMatchObject({ id: 'old', scope: 'chat:1', part: 0, durationMs: 540_000, reason: 'failed' });
+    expect(Object.keys(loaded)).not.toContain('ownerScope');
+  });
+
+  it('shows an old clip in the unsent bar of its composer and lets it be retried and removed', async () => {
+    const { storage, rows } = memoryStorage([fromPendingRow(legacyRow) as PendingRecording]);
+    const store = new PendingRecordings(storage, () => NOW);
+    await store.load();
+    expect(store.visible('chat:1')?.id).toBe('old');
+    expect(store.segments('chat:1')).toHaveLength(1);
+    expect(store.durationMs('chat:1')).toBe(540_000);
+    await store.remove('chat:1', 'old');
+    expect(rows.size).toBe(0);
+  });
+
+  it('keeps the scope as the key of the first segment, so a database row of the old format stays valid', () => {
+    expect(pendingRowKey('chat:1', 0)).toBe('chat:1');
+    expect(pendingRowKey('chat:1', 3)).toBe(`chat:1${String.fromCharCode(0)}3`);
+    const first = toPendingRow(recording('chat:1', { part: 0 }));
+    expect(first).toMatchObject({ scope: 'chat:1', ownerScope: 'chat:1', part: 0 });
+    const later = toPendingRow(recording('chat:1', { id: 'long', part: 3 }));
+    expect(later).toMatchObject({ scope: pendingRowKey('chat:1', 3), ownerScope: 'chat:1', part: 3 });
+    // Written and read back, a segment is what it was; another scope that starts alike is not mixed in.
+    expect(fromPendingRow(later)).toMatchObject({ scope: 'chat:1', part: 3, id: 'long' });
+    expect(pendingRowKey('chat:12', 0).startsWith(`chat:1${String.fromCharCode(0)}`)).toBe(false);
   });
 });

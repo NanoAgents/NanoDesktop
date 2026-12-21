@@ -1218,6 +1218,7 @@ pub fn run() -> Result<(), tauri::Error> {
             nano::commands::nano_account_open_link_v1,
             nano::commands::nano_cloud_open_v1,
             nano::commands::nano_dictation_v1,
+            nano::chat_title::nano_chat_title_v1,
             nano::dictation_commands::dictation_settings_v1,
             nano::dictation_commands::dictation_transcribe_v1,
             nano::dictation_commands::dictation_save_recording_v1,

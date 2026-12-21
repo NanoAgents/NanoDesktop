@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DICTATION_NOTICE_COPY } from '../../../app/nano/dictation';
+import { DICTATION_NOTICE_COPY, DICTATION_SILENCE_COPY } from '../../../app/nano/dictation';
 import { DICTATION_SOURCE_ERROR_COPY } from '../../../app/nano/dictationCopy';
 import { lookupRussian } from '../ruCatalog';
 import { dictationRu } from './dictation';
@@ -26,6 +26,7 @@ const SCREEN_STRINGS = [
   'Remove API key',
   'API keys can be entered only on Windows in this version.',
   ...Object.values(DICTATION_NOTICE_COPY),
+  DICTATION_SILENCE_COPY,
   'Unsent recording',
   'Recording {0} was not transcribed',
   'Recording {0} was not sent',
