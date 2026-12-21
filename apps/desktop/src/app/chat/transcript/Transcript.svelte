@@ -12,7 +12,7 @@
   import type { TimedInsert } from '../../chatPipelines/interleave';
   import { pluginRegistry } from '../../plugins/pluginRegistry.svelte';
   import ConversationTranscript from '../../../shared/conversation/ConversationTranscript.svelte';
-  import { setConversationPresentation } from '../../../shared/conversation/context';
+  import { setConversationPresentation, type ConversationPresentation } from '../../../shared/conversation/context';
   import NativeToolRenderer from './NativeToolRenderer.svelte';
 
   interface Props {
@@ -48,8 +48,8 @@
     onOpenAttachment?: (id: string) => Promise<void>;
     onDownloadAttachment?: (id: string) => Promise<void>;
     onRevealAttachment?: (id: string) => Promise<void>;
-    /** Opens an http(s) link of a message in the system browser through the host. Resolve false when it cannot: the link is copied instead. */
-    onOpenLink?: (url: string) => Promise<boolean>;
+    /** Opens an http(s) link of a message through the host. Resolve false when it cannot: the link is copied instead. */
+    onOpenLink?: ConversationPresentation['openLink'];
   }
   let { searchOpen = $bindable(false), interactive = false, onReply = undefined, replyBlock = undefined, onApp = undefined, onOpenLink = undefined, running = false, ...props }: Props = $props();
   const decorateMessage = untrack(() => interactive) ? interactiveDecoration({
@@ -80,7 +80,7 @@
     notify(level, message) { toasts[level](message); },
     chatFiles,
     // The host owns opening addresses (AGENTS.md); with no route a link is copied for the reader.
-    openLink: async (url) => (await onOpenLink?.(url)) ?? false,
+    get openLink() { return onOpenLink; },
     renderer(block) {
       const match = pluginRegistry.renderer(block.toolName);
       return match ? { key: match.plugin.id + ':' + match.renderer.id, title: match.renderer.title, source: match.plugin.name, component: NativeToolRenderer } : undefined;

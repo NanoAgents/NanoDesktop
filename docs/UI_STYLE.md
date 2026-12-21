@@ -131,6 +131,10 @@ does not prove that a setting reaches the harness.
 - A control with one group lists the calls when opened, with no second header;
   with several it lists each group as a closed line and the replies between them
   as muted text.
+- Right-click or Shift+F10 on a Markdown HTTP(S) link offers the built-in browser,
+  the external browser (native confirmation required) and Copy link. Copy preserves
+  query and fragment without navigation. Without a host only copying is available.
+  Normal activation keeps the default host route. Print has no menu.
 - Every message, including the last answer, shows its local date, time and
   actions on hover or keyboard focus. On devices without hover they stay visible.
   Place the clock to the right of the actions. Prefix it with “yesterday” for

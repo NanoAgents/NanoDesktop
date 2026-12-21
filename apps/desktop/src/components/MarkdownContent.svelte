@@ -1,7 +1,11 @@
 <script lang="ts">
   import { useTranslation } from '../features/locale/context';
-  import { useConversationPresentation } from '../shared/conversation/context';
+  import { useConversationPresentation, type ChatLinkTarget } from '../shared/conversation/context';
   import { toasts } from '../lib/ui';
+  import ContextMenu from '../lib/ui/ContextMenu.svelte';
+  import Globe from '@lucide/svelte/icons/globe';
+  import ExternalLink from '@lucide/svelte/icons/external-link';
+  import Copy from '@lucide/svelte/icons/copy';
   import LocalFileLink from './LocalFileLink.svelte';
   import { chatFileMention } from './chatFileMention';
   const t = useTranslation();
@@ -26,8 +30,8 @@
     printMode?: boolean;
     /** The text is still arriving: its unfinished end is shown as written and only that end is parsed again. */
     streaming?: boolean;
-    /** Opens an http(s) link in the system browser through the host. Resolve false (or reject) when it could not. */
-    onOpenLink?: (url: string) => Promise<boolean> | boolean | void;
+    /** Opens an http(s) link through the host. Resolve false (or reject) when it could not. */
+    onOpenLink?: (url: string, target?: ChatLinkTarget) => Promise<boolean> | boolean | void;
   } = $props();
 
   let copiedCode = $state<string | undefined>();
@@ -88,11 +92,11 @@
   }
 
   // Only the host opens an address (AGENTS.md): with no host route the address is copied instead.
-  async function openLink(url: string): Promise<void> {
-    const opener = onOpenLink ?? presentation.openLink;
+  const opener = $derived(onOpenLink ?? presentation.openLink);
+  async function openLink(url: string, target: ChatLinkTarget | undefined = undefined): Promise<void> {
     if (opener !== undefined) {
       try {
-        if ((await opener(url)) !== false) return;
+        if ((await opener(url, target)) !== false) return;
       } catch {
         // Fall back to copying the address below.
       }
@@ -101,7 +105,12 @@
   }
 
   function onLinkKey(event: KeyboardEvent, run: () => void, space = false): void {
-    if (event.key === 'Enter' || (space && event.key === ' ')) {
+    if (!space && (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10'))) {
+      event.preventDefault();
+      const link = event.currentTarget as HTMLElement;
+      const { left, bottom } = link.getBoundingClientRect();
+      link.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: left, clientY: bottom }));
+    } else if (event.key === 'Enter' || (space && event.key === ' ')) {
       event.preventDefault();
       run();
     }
@@ -124,14 +133,22 @@
       {#if linkLabel}
         {@render inline(node.label, true)}
       {:else if isWebUrl(node.href)}
-        <span
-          class="safe-link"
-          role="link"
-          tabindex={printMode ? undefined : 0}
-          title={node.title ?? node.href}
-          data-link-url={rich ? node.href : undefined}
-          onclick={() => void openLink(node.href)}
-          onkeydown={(event) => onLinkKey(event, () => void openLink(node.href))}>{@render inline(node.label, true)}</span>
+        {#if printMode}
+          <span class="safe-link">{@render inline(node.label, true)}</span>
+        {:else}
+          <ContextMenu items={[
+            { label: $t('Open in built-in browser'), icon: Globe, disabled: !opener, onSelect: () => void openLink(node.href, 'embedded') },
+            { label: $t('Open in external browser'), icon: ExternalLink, disabled: !opener, onSelect: () => void openLink(node.href, 'external') },
+            { label: $t('Copy link'), icon: Copy, onSelect: () => void copyText(node.href, $t('Link copied')) },
+          ]}>
+            {#snippet target(menuProps)}
+              <span {...menuProps} class="safe-link" role="link" tabindex="0" aria-haspopup="menu"
+                title={node.title ?? node.href} data-link-url={rich ? node.href : undefined}
+                onclick={() => void openLink(node.href)}
+                onkeydown={(event) => onLinkKey(event, () => void openLink(node.href))}>{@render inline(node.label, true)}</span>
+            {/snippet}
+          </ContextMenu>
+        {/if}
       {:else}
         {@const mention = chatFiles !== undefined && !printMode && !streaming ? chatFileMention(node.href) : undefined}
         {#if chatFiles !== undefined && mention !== undefined}

@@ -1,5 +1,7 @@
 /** Chat feed: links, task lists, shortened answers and compaction that did not finish. */
 export const feedRu: Readonly<Record<string, string>> = {
+  'Open in built-in browser': 'Открыть во встроенном браузере',
+  'Open in external browser': 'Открыть во внешнем браузере',
   'Link copied': 'Ссылка скопирована',
   // Lab only: the host's native dialog does not exist in a browser tab.
   'Would open {0}': 'Откроется {0}',

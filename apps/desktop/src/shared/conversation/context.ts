@@ -24,6 +24,8 @@ export interface ConversationChatFiles {
   image: (file: ChatFileV1, signal: AbortSignal) => Promise<{ src: string; release: () => void } | null>;
 }
 
+export type ChatLinkTarget = 'embedded' | 'external';
+
 export interface ConversationPresentation {
   notify: (level: 'success' | 'error', message: string) => void;
   /** The chat's optional port for resolving, previewing and saving local file mentions. */
@@ -31,10 +33,10 @@ export interface ConversationPresentation {
   /** Only the native wrapper supplies trusted native plugin frames. */
   renderer?: (block: TimelineBlock) => ConversationRenderer | undefined;
   /**
-   * Opens an `http(s)` address from a message in the system browser. Only the host may do that:
+   * Opens an `http(s)` address from a message in the requested browser. Only the host may do that:
    * resolve `false` (or reject) when it cannot, and the address is copied instead.
    */
-  openLink?: (url: string) => Promise<boolean>;
+  openLink?: ((url: string, target?: ChatLinkTarget) => Promise<boolean>) | undefined;
 }
 
 const PRESENTATION_CONTEXT = Symbol('piui.conversation.presentation');

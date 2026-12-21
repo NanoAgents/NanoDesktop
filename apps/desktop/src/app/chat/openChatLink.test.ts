@@ -38,4 +38,33 @@ describe('opening a chat link through the host', () => {
     expect(embedded).toHaveBeenCalledTimes(1);
     expect(external).not.toHaveBeenCalled();
   });
+
+  it('does not fall through to the external route for an explicit embedded target', async () => {
+    embedded.mockResolvedValue(false);
+    external.mockResolvedValue(true);
+    expect(await openLinkInHost('https://example.com/', 'embedded')).toBe(false);
+    expect(embedded).toHaveBeenCalledWith({ url: 'https://example.com/', language: 'en' });
+    expect(external).not.toHaveBeenCalled();
+  });
+
+  it('uses only the confirmed external route for an explicit external target', async () => {
+    embedded.mockResolvedValue(true);
+    external.mockResolvedValue(true);
+    setLanguage('ru');
+    expect(await openLinkInHost('https://example.com/', 'external')).toBe(true);
+    expect(external).toHaveBeenCalledWith('https://example.com/', 'ru');
+    expect(embedded).not.toHaveBeenCalled();
+  });
+
+  it('refuses an explicit target for an invalid address or when the external route declines', async () => {
+    expect(await openLinkInHost('file:///test', 'embedded')).toBe(false);
+    expect(await openLinkInHost('file:///test', 'external')).toBe(false);
+    expect(embedded).not.toHaveBeenCalled();
+    expect(external).not.toHaveBeenCalled();
+
+    external.mockResolvedValue(false);
+    expect(await openLinkInHost('https://example.com/', 'external')).toBe(false);
+    expect(external).toHaveBeenCalledWith('https://example.com/', 'en');
+    expect(embedded).not.toHaveBeenCalled();
+  });
 });
