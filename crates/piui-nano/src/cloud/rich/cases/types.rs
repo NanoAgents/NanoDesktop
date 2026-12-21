@@ -54,6 +54,8 @@ pub struct CaseAnswer<T> {
 pub struct CaseDesk {
     pub desk_version: u32,
     pub can_create: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub can_create_work: Option<bool>,
     pub can_use_department: bool,
     pub cases: Vec<NanoCloudCaseCardV1>,
 }
@@ -223,7 +225,7 @@ pub struct ReceiptRequest {
     pub request_id: String,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CaseScope {
     Case,

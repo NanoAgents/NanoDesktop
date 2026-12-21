@@ -20,6 +20,7 @@ import {
 import { NANO_CLOUD_COMMANDS_V2, NANO_CLOUD_STREAM_PROTOCOL, type NanoCloudErrorCodeV2 } from '../../../../../contracts/nano-cloud-v2';
 import {
   NANO_CLOUD_CASES_COMMANDS_V1 as B,
+  NANO_CLOUD_CASE_ID,
   NANO_CLOUD_TRANSFER_ID,
   type NanoCloudCaseCardV1, type NanoCloudCaseDetailV1, type NanoCloudCaseRequestV1, type NanoCloudTargetRequestV1,
 } from '../../../../../contracts/nano-cloud-cases-v1';
@@ -190,6 +191,8 @@ export interface LabNanoCloudOptions {
   readonly cases?: CaseScenario | 'ready' | 'missing' | 'conflict' | 'revoked';
   /** With a case scenario the context declares `businessbookmark` 1 (default); `false`: a server before migration 367. */
   readonly bookmarks?: boolean;
+  /** Declares `businesswork` 1 (default true for `?cloudCases=work`); `false`: a server before migration 371. */
+  readonly workCases?: boolean;
   /** Explicit legacy and revision-bound schedule fixtures. */
   readonly schedules?: 'runtime' | 'graphs' | 'catalog';
   /** Revocation after discovery affects only creation, never the department library. */
@@ -372,6 +375,7 @@ export function createLabNanoCloud(
       ...(department ? [ASSISTANT_GRANTS_V1.department] : []),
       ...(caseScenario(cloudOptions.cases) ? [{ id: 'business', version: 2 } as const] : []),
       ...(caseScenario(cloudOptions.cases) && cloudOptions.bookmarks !== false ? [{ id: 'businessbookmark', version: 1 } as const] : []),
+      ...(caseScenario(cloudOptions.cases) && (cloudOptions.workCases ?? cloudOptions.cases === 'work') ? [{ id: 'businesswork', version: 1 } as const] : []),
       ...(cloudOptions.schedules ? [{ id: 'automation', version: 1 } as const] : []),
       ...(cloudOptions.schedules === 'graphs' || pages ? [{ id: 'automation', version: 2 } as const] : []),
       ...(pages || graphs?.declared() ? [{ id: 'workcatalog', version: 1 } as const] : []),
@@ -797,7 +801,7 @@ export function createLabNanoCloud(
     intervalMinutes: 30, runAt: null, nextRunAt: '2026-12-17T16:30:00Z', lastRunAt: '2026-12-17T16:00:00Z', timeZone: 'UTC',
   }] as const;
   const handlers: LabHandlers = {
-    ...(caseScenario(cloudOptions.cases) ? caseLab(cloudOptions.cases, card, gate, admitFence, cloudOptions.bookmarks !== false) : {}),
+    ...(caseScenario(cloudOptions.cases) ? caseLab(cloudOptions.cases, card, gate, admitFence, cloudOptions.bookmarks !== false, cloudOptions.workCases ?? cloudOptions.cases === 'work') : {}),
     ...(graphs?.handlers ?? {}),
     [NANO_CLOUD_OPEN_CATALOG_V1]: async (args) => {
       await gate(NANO_CLOUD_OPEN_CATALOG_V1);
@@ -860,7 +864,9 @@ export function createLabNanoCloud(
     [B.openTarget]: async (args) => {
       await gate(B.openTarget);
       const { fence, request } = admit<NanoCloudTargetRequestV1>(args, 'target');
-      if (request.kind === 'business' ? (cloudOptions.cases !== 'ready' && !caseScenario(cloudOptions.cases)) || request.id !== card.id : !NANO_CLOUD_TRANSFER_ID.test(request.id)) {
+      const allowWork = caseScenario(cloudOptions.cases) && (cloudOptions.workCases ?? cloudOptions.cases === 'work');
+      const validBusiness = allowWork ? NANO_CLOUD_CASE_ID.test(request.id) : request.id === card.id;
+      if (request.kind === 'business' ? (cloudOptions.cases !== 'ready' && !caseScenario(cloudOptions.cases)) || !validBusiness : !NANO_CLOUD_TRANSFER_ID.test(request.id)) {
         throw refusal('not-found');
       }
       // No browser, credentials or navigation in the Lab.

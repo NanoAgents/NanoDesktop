@@ -15,6 +15,7 @@ export const NANO_CLOUD_CASE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 export const NANO_CLOUD_TRANSFER_ID = /^ctr_[A-Za-z0-9_-]{22}$/;
 
 export type NanoCloudCaseResponsibilityV1 = 'owner' | 'substitute';
+export type NanoCloudCaseKindV1 = 'delivery' | 'work';
 
 export interface NanoCloudCaseCardV1 {
   readonly id: string;
@@ -29,6 +30,8 @@ export interface NanoCloudCaseCardV1 {
   readonly responsibility?: NanoCloudCaseResponsibilityV1;
   /** Pending decision prompt when this review case awaits this employee's decision. */
   readonly question?: string;
+  /** Additive case kind from servers with migration 371 (`delivery` or `work`). Absent on older servers. */
+  readonly kind?: NanoCloudCaseKindV1;
 }
 
 export interface NanoCloudCaseEventV1 {

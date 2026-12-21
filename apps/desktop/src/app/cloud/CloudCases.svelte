@@ -16,6 +16,8 @@
   import CaseDocuments from './CaseDocuments.svelte';
   import CaseRows from './CaseRows.svelte';
   import CaseRecovery from './CaseRecovery.svelte';
+  import CaseWorkCreate from './CaseWorkCreate.svelte';
+  import CaseWorkFeed from './CaseWorkFeed.svelte';
 
   let { owner, workspaceName }: { owner: WorkLocationStore; workspaceName: string | undefined } = $props();
   // The enclosing shell keys the entire pane by cloudOwnerGeneration.
@@ -23,7 +25,8 @@
   const detail = $derived(feed.detail);
   const live = $derived(feed.live);
   const locked = $derived(feed.opening || feed.writing);
-  const needsDecision = (item: NanoCloudCaseCardV1) => item.canDecide && item.state === 'review';
+  const isWork = (item: NanoCloudCaseCardV1) => item.kind === 'work';
+  const needsDecision = (item: NanoCloudCaseCardV1) => !isWork(item) && item.canDecide && item.state === 'review';
   const decisionCards = $derived(feed.cards.filter(needsDecision));
   const otherCards = $derived(feed.cards.filter((item) => !needsDecision(item)));
   let heading = $state<HTMLElement>();
@@ -49,8 +52,12 @@
     heading?.focus();
   }
 
+  // "Open" alone is the shared button verb ("Открыть"); the case state has its own catalog key.
+  const OPEN_STATE = 'Open (case state)';
+
   const label = (state: string) => {
     switch (state) {
+      case 'open': return OPEN_STATE;
       case 'queued': return 'Queued';
       case 'running': return 'Running';
       case 'review': return 'Needs review';
@@ -62,9 +69,16 @@
     }
   };
 
+  /** The translated state; untranslated, the case-state key reads "Open". */
+  function stateText(state: string): string {
+    const text = $t(label(state));
+    return text === OPEN_STATE ? 'Open' : text;
+  }
+
   const activity = (action: string) => {
     switch (action) {
       case 'created': return 'Case created';
+      case 'entry-added': return 'Entry added';
       case 'started': return 'Calculation started';
       case 'draft-ready': return 'Draft ready for review';
       case 'approve': return 'Approved';
@@ -84,7 +98,7 @@
 
   function status(state: string): WorkStatusV1 {
     const states: Record<string, WorkStatusV1['state']> = {
-      queued: 'pending', running: 'running', review: 'review', stopped: 'stopped',
+      open: 'idle', queued: 'pending', running: 'running', review: 'review', stopped: 'stopped',
       failed: 'failed', approved: 'completed', returned: 'waiting',
     };
     return { host: 'managed', state: Object.hasOwn(states, state) ? states[state]! : 'unknown', dependency: 'unknown' };
@@ -128,80 +142,119 @@
     <Button size="sm" onclick={() => void navigate()}>{$t('Refresh cases')}</Button>
   {:else if detail}
     {@const current = detail}
-    <div class="facts">
-      {#if live && feed.confirmed && live.card.state === 'running' && live.card.independent}
-        <p role="status"><strong>{$t('The server is running this reconciliation. It no longer needs your computer.')}</strong></p>
-      {:else if live && feed.confirmed && (live.card.state === 'review' || live.card.state === 'approved') && live.summary}
-        <p role="status">{$t('The result is on the server. You can continue on another device.')}</p>
-      {:else if live && (live.card.state === 'running' || live.card.state === 'queued')}
-        <p role="status">{$t('Checking the server. Keep your computer on for now.')}</p>
+    {#if isWork(current.card)}
+      {@const workUntil = feed.workFeed?.untilUtc ?? live?.untilUtc}
+      <div class="facts">
+        <p>{$t('Work case')} · {stateText(current.card.state)} · {$t(responsibility(current.card, workUntil))}</p>
+        <Button variant="secondary" loading={feed.opening}
+          disabled={feed.writing} onclick={() => void feed.openInCloud(current.card.id)}>
+          <ExternalLink size={15} />{$t('Open case in Nano Cloud')}
+        </Button>
+      </div>
+      {#if workUntil}<p>{$t('Temporary access until {0}', [date(workUntil)])}</p>{/if}
+      {#if feed.workFeed?.scope === 'restricted'}
+        <p>{$t('Only the responsible person sees entries and files. Restricted cases cannot be handed over.')}</p>
+      {:else if feed.workFeed?.isSubstitute}
+        <p>{$t('To return this case to its owner, open it in Nano Cloud.')}</p>
       {:else}
-        <WorkStatus status={status(current.card.state)} />
+        <p>{$t('Handover and withdrawal are available in Nano Cloud.')}</p>
       {/if}
-      <p>{$t('Revision {0}', [current.card.revision])} · {$t(label(current.card.state))} · {$t(responsibility(current.card, live?.untilUtc))}</p>
-      {#if live}<CaseDecision {feed} view={live} kind="control" />{/if}
-      <Button variant={!live && current.card.canDecide ? 'primary' : 'secondary'} loading={feed.opening}
-        disabled={feed.writing} onclick={() => void feed.openInCloud(current.card.id)}>
-        <ExternalLink size={15} />{$t(!live && current.card.canDecide ? 'Review in Nano Cloud' : 'Open case in Nano Cloud')}
-      </Button>
-    </div>
-    {#if live?.untilUtc}<p>{$t('Temporary access until {0}', [date(live.untilUtc)])}</p>{/if}
-    {#if current.question}<CaseFact fact={{ kind: 'decision', question: current.question }} language={$language} />{/if}
-    {#if current.summary}
-      {@const report = current.summary}
-      <h2>{$t('Reconciliation')}</h2>
-      <CaseFact
-        fact={{
-          kind: 'result', billed: report.billed, verifiedBilled: report.verifiedBilled,
-          expected: report.expected, difference: report.difference,
-          currency: report.currency, unresolved: report.unresolved,
-        }}
-        language={$language}
-      />
-    {/if}
-    {#if live}
-      {#if live.summary}<CaseFact fact={{ kind: 'cost', credits: live.credits }} language={$language} />{/if}
-      {#key [live.card.id, live.card.revision, live.deskVersion].join('/')}
-        {#if live.rows?.length}<CaseRows {feed} view={live} />{/if}
-        {#key live.decisionId}<CaseDecision {feed} view={live} kind="decision" />{/key}
-      {/key}
-    {/if}
-    {#if current.receiptId}<CaseFact fact={{ kind: 'receipt', receipt: current.receiptId }} language={$language} />{/if}
-    {#if current.files.length}
-      <h2>{$t('Case files')}</h2>
-      <ul>
-        {#each current.files as file, index (live ? file.id : index)}
+      {#if live && feed.desk && feed.workFeed}
+        {#key [live.card.id, live.deskVersion].join('/')}
+          <CaseWorkFeed {feed} desk={feed.desk} view={live} workFeed={feed.workFeed} />
+        {/key}
+      {:else}
+        <h2>{$t('Case history')}</h2>
+        <ol>
+          {#each current.history as item, index}
+            <li>
+              <span>{$t(activity(item.action))}
+                {#if live?.history[index]?.note}<span class="note">{live.history[index]?.note}</span>{/if}
+              </span>
+              <small>{$t('Revision {0}', [item.revision])} · {date(item.atUtc)}</small>
+            </li>
+          {/each}
+        </ol>
+      {/if}
+    {:else}
+      <div class="facts">
+        {#if live && feed.confirmed && live.card.state === 'running' && live.card.independent}
+          <p role="status"><strong>{$t('The server is running this reconciliation. It no longer needs your computer.')}</strong></p>
+        {:else if live && feed.confirmed && (live.card.state === 'review' || live.card.state === 'approved') && live.summary}
+          <p role="status">{$t('The result is on the server. You can continue on another device.')}</p>
+        {:else if live && (live.card.state === 'running' || live.card.state === 'queued')}
+          <p role="status">{$t('Checking the server. Keep your computer on for now.')}</p>
+        {:else}
+          <WorkStatus status={status(current.card.state)} />
+        {/if}
+        <p>{$t('Revision {0}', [current.card.revision])} · {stateText(current.card.state)} · {$t(responsibility(current.card, live?.untilUtc))}</p>
+        {#if live}<CaseDecision {feed} view={live} kind="control" />{/if}
+        <Button variant={!live && current.card.canDecide ? 'primary' : 'secondary'} loading={feed.opening}
+          disabled={feed.writing} onclick={() => void feed.openInCloud(current.card.id)}>
+          <ExternalLink size={15} />{$t(!live && current.card.canDecide ? 'Review in Nano Cloud' : 'Open case in Nano Cloud')}
+        </Button>
+      </div>
+      {#if live?.untilUtc}<p>{$t('Temporary access until {0}', [date(live.untilUtc)])}</p>{/if}
+      {#if current.question}<CaseFact fact={{ kind: 'decision', question: current.question }} language={$language} />{/if}
+      {#if current.summary}
+        {@const report = current.summary}
+        <h2>{$t('Reconciliation')}</h2>
+        <CaseFact
+          fact={{
+            kind: 'result', billed: report.billed, verifiedBilled: report.verifiedBilled,
+            expected: report.expected, difference: report.difference,
+            currency: report.currency, unresolved: report.unresolved,
+          }}
+          language={$language}
+        />
+      {/if}
+      {#if live}
+        {#if live.summary}<CaseFact fact={{ kind: 'cost', credits: live.credits }} language={$language} />{/if}
+        {#key [live.card.id, live.card.revision, live.deskVersion].join('/')}
+          {#if live.rows?.length}<CaseRows {feed} view={live} />{/if}
+          {#key live.decisionId}<CaseDecision {feed} view={live} kind="decision" />{/key}
+        {/key}
+      {/if}
+      {#if current.receiptId}<CaseFact fact={{ kind: 'receipt', receipt: current.receiptId }} language={$language} />{/if}
+      {#if current.files.length}
+        <h2>{$t('Case files')}</h2>
+        <ul>
+          {#each current.files as file, index (live ? file.id : index)}
+            <li>
+              <CaseFact fact={{ kind: 'file', name: file.name, revision: file.revision }} language={$language} />
+              {#if live && ['report', 'invoices', 'tariffs'].includes(file.kind)}
+                {@const snapshot = live}
+                <Button size="sm" disabled={feed.writing || !!feed.saving} loading={feed.saving === file.id}
+                  aria-label={$t('Save {0}', [file.name])} onclick={() => void feed.save(snapshot, file)}>{$t('Save')}</Button>
+              {/if}
+            </li>
+          {/each}
+        </ul>
+      {/if}
+      {#if live && feed.desk && live.actions.includes('replace')}
+        {#key [live.card.id, live.card.revision, live.deskVersion, live.card.state, live.decisionId].join('/')}
+          <CaseDocuments {feed} desk={feed.desk} view={live} />
+        {/key}
+      {/if}
+      <h2>{$t('Case history')}</h2>
+      {#if live}
+        {#key [live.card.id, live.card.revision, live.deskVersion].join('/')}<CaseDecision {feed} view={live} kind="comment" />{/key}
+      {/if}
+      <ol>
+        {#each current.history as item, index}
           <li>
-            <CaseFact fact={{ kind: 'file', name: file.name, revision: file.revision }} language={$language} />
-            {#if live && ['report', 'invoices', 'tariffs'].includes(file.kind)}
-              {@const snapshot = live}
-              <Button size="sm" disabled={feed.writing || !!feed.saving} loading={feed.saving === file.id}
-                aria-label={$t('Save {0}', [file.name])} onclick={() => void feed.save(snapshot, file)}>{$t('Save')}</Button>
-            {/if}
+            <span>{$t(activity(item.action))}
+              {#if live?.history[index]?.note}<span class="note">{live.history[index]?.note}</span>{/if}
+            </span>
+            <small>{$t('Revision {0}', [item.revision])} · {date(item.atUtc)}</small>
           </li>
         {/each}
-      </ul>
+      </ol>
     {/if}
-    {#if live && feed.desk && live.actions.includes('replace')}
-      {#key [live.card.id, live.card.revision, live.deskVersion, live.card.state, live.decisionId].join('/')}
-        <CaseDocuments {feed} desk={feed.desk} view={live} />
-      {/key}
-    {/if}
-    <h2>{$t('Case history')}</h2>
-    {#if live}
-      {#key [live.card.id, live.card.revision, live.deskVersion].join('/')}<CaseDecision {feed} view={live} kind="comment" />{/key}
-    {/if}
-    <ol>
-      {#each current.history as item, index}
-        <li>
-          <span>{$t(activity(item.action))}
-            {#if live?.history[index]?.note}<span class="note">{live.history[index]?.note}</span>{/if}
-          </span>
-          <small>{$t('Revision {0}', [item.revision])} · {date(item.atUtc)}</small>
-        </li>
-      {/each}
-    </ol>
   {:else}
+    {#if feed.workCases && feed.desk?.canCreateWork}
+      {#key feed.desk.deskVersion}<CaseWorkCreate {feed} desk={feed.desk} />{/key}
+    {/if}
     {#if feed.desk?.canCreate}
       {#key feed.desk.deskVersion}<CaseDocuments {feed} desk={feed.desk} view={undefined} />{/key}
     {/if}
@@ -218,7 +271,7 @@
                   <span class="card-info">
                     <strong>{item.title}</strong>
                     {#if item.question}<small class="question">{item.question}</small>{/if}
-                    <small>{$t(responsibility(item))} · {$t(label(item.state))} · {date(item.updatedAtUtc)}</small>
+                    <small>{$t(responsibility(item))} · {stateText(item.state)} · {date(item.updatedAtUtc)}</small>
                   </span>
                   <span class="decision-action">{$t('Review decision')}</span>
                   <ChevronRight size={16} />
@@ -239,7 +292,7 @@
                 <button type="button" onclick={() => void navigate(item.id)} disabled={locked}>
                   <span class="card-info">
                     <strong>{item.title}</strong>
-                    <small>{$t(responsibility(item))} · {$t(label(item.state))} · {date(item.updatedAtUtc)}</small>
+                    <small>{isWork(item) ? `${$t('Work case')} · ` : ''}{$t(responsibility(item))} · {stateText(item.state)} · {date(item.updatedAtUtc)}</small>
                   </span>
                   <ChevronRight size={16} />
                 </button>

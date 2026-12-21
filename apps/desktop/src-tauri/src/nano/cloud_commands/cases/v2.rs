@@ -6,7 +6,9 @@ use super::{NanoHost, decode};
 use piui_nano::cloud::business_v2::{
     BookmarkRequest, CaseAnswer, CaseBookmark, CaseChanges, CaseDesk, CaseError, CaseIssue,
     CaseReceipt, CaseSources, CaseView, ChangesRequest, MarkRequest, PickRequest, Picked,
-    PostRequest, ReceiptRequest, ReleaseRequest, SaveRequest, SourcesRequest,
+    PostRequest, ReceiptRequest, ReleaseRequest, SaveRequest, SourcesRequest, WorkAppendRequest,
+    WorkCaseFeed, WorkCreateRequest, WorkFeedRequest, WorkPickRequest, WorkReleaseRequest,
+    WorkSaveMaterialRequest,
 };
 use piui_nano::cloud::{NanoCloudFencedRequestV1, business::NanoCloudCaseRequestV1};
 use serde_json::Value;
@@ -136,6 +138,84 @@ pub async fn nano_cloud_case_save_v2(
     cloud.complete_case_save(ticket, path).await
 }
 
+/// Read the server-verified work feed of one regular company case (`businesswork` 1).
+#[tauri::command]
+pub async fn nano_cloud_work_feed_v1(
+    host: State<'_, Arc<NanoHost>>,
+    request: Option<Value>,
+) -> Answer<WorkCaseFeed> {
+    let request: WorkFeedRequest = decode(request)?;
+    host.cloud_host()?.cloud.work_case_feed(request).await
+}
+
+/// Create a regular work case without CSV tables (`businesswork` 1).
+#[tauri::command]
+pub async fn nano_cloud_work_create_v1(
+    host: State<'_, Arc<NanoHost>>,
+    request: Option<Value>,
+) -> Answer<CaseReceipt> {
+    let request: WorkCreateRequest = decode(request)?;
+    host.cloud_host()?.cloud.create_work_case(request).await
+}
+
+/// Append one text, department-reference or file entry to an open work case.
+#[tauri::command]
+pub async fn nano_cloud_work_append_v1(
+    host: State<'_, Arc<NanoHost>>,
+    request: Option<Value>,
+) -> Answer<CaseReceipt> {
+    let request: WorkAppendRequest = decode(request)?;
+    host.cloud_host()?.cloud.append_work_entry(request).await
+}
+
+/// Pick one local file for a work case; paths and bytes stay in the host.
+#[tauri::command]
+pub async fn nano_cloud_work_pick_v1(
+    host: State<'_, Arc<NanoHost>>,
+    request: Option<Value>,
+) -> Answer<Option<Picked>> {
+    let request: WorkPickRequest = decode(request)?;
+    let cloud = &host.cloud_host()?.cloud;
+    let ticket = cloud.prepare_work_pick(request)?;
+    let path = tokio::task::spawn_blocking(|| rfd::FileDialog::new().pick_file())
+        .await
+        .map_err(|_| CaseIssue::FileUnavailable)?;
+    cloud.complete_work_pick(ticket, path).await
+}
+
+/// Release one picked work-material handle without making a network request.
+#[tauri::command]
+pub async fn nano_cloud_work_release_v1(
+    host: State<'_, Arc<NanoHost>>,
+    request: Option<Value>,
+) -> Answer<()> {
+    let request: WorkReleaseRequest = decode(request)?;
+    host.cloud_host()?.cloud.release_work_pick(request)
+}
+
+/// Re-verify live feed, open native save dialog, and check headers/size/SHA-256.
+#[tauri::command]
+pub async fn nano_cloud_work_save_v1(
+    host: State<'_, Arc<NanoHost>>,
+    request: Option<Value>,
+) -> Answer<bool> {
+    let request: WorkSaveMaterialRequest = decode(request)?;
+    let cloud = &host.cloud_host()?.cloud;
+    let ticket = cloud.prepare_work_save(request).await?;
+    let name = ticket.suggestion().to_owned();
+    let extension = ticket.extension().map(str::to_owned);
+    let path = tokio::task::spawn_blocking(move || {
+        let mut dialog = rfd::FileDialog::new().set_file_name(name);
+        if let Some(ext) = extension {
+            dialog = dialog.add_filter(ext.to_uppercase(), &[ext.as_str()]);
+        }
+        dialog.save_file()
+    })
+    .await
+    .map_err(|_| CaseIssue::FileUnavailable)?;
+    cloud.complete_work_save(ticket, path).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -185,5 +265,45 @@ mod tests {
         }
         save["position"] = json!(-1);
         assert!(decode::<MarkRequest>(Some(save)).is_err());
+    }
+
+    #[test]
+    fn work_case_ipc_is_closed_and_rejects_paths_and_forged_metadata() {
+        let fence = json!({"location":"cloud","accountGeneration":1});
+        let create = json!({
+            "fence": fence,
+            "requestId": "11111111-1111-1111-1111-111111111111",
+            "deskVersion": 3,
+            "title": "Supply terms",
+            "scope": "department",
+            "message": "Initial note"
+        });
+        assert!(decode::<WorkCreateRequest>(Some(create.clone())).is_ok());
+        for key in [
+            "originKind",
+            "entryKind",
+            "authorId",
+            "ownerId",
+            "state",
+            "published",
+            "path",
+            "payer",
+            "workspaceId",
+        ] {
+            let mut extra = create.clone();
+            extra[key] = json!("forbidden");
+            assert!(decode::<WorkCreateRequest>(Some(extra)).is_err());
+        }
+        let save = json!({
+            "fence": fence,
+            "id": "11111111-1111-1111-1111-111111111111",
+            "materialId": "22222222-2222-2222-2222-222222222222",
+            "version": 2,
+            "sha256": "a".repeat(64)
+        });
+        assert!(decode::<WorkSaveMaterialRequest>(Some(save.clone())).is_ok());
+        let mut bad_save = save;
+        bad_save["path"] = json!("evil.exe");
+        assert!(decode::<WorkSaveMaterialRequest>(Some(bad_save)).is_err());
     }
 }

@@ -4,10 +4,18 @@
 mod files;
 mod post;
 mod types;
+mod work;
 
 pub(crate) use files::CsvGrant;
 pub use files::{PickTicket, SaveTicket};
 pub use types::*;
+pub(crate) use work::WorkMaterialGrant;
+pub use work::{
+    WorkAppendRequest, WorkCaseFeed, WorkCreateRequest, WorkEntry, WorkEntryKind, WorkEntryOrigin,
+    WorkEntryStatus, WorkFeedRequest, WorkMaterial, WorkPickRequest, WorkPickTicket,
+    WorkReferenceInput, WorkReferenceView, WorkReleaseRequest, WorkReport, WorkSaveMaterialRequest,
+    WorkSaveTicket,
+};
 
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -16,7 +24,7 @@ use url::Url;
 
 use super::super::{
     NanoCloudErrorCodeV1 as Code, NanoCloudFencedRequestV1, NanoCloudHostFenceV1,
-    business::{NanoCloudCaseRequestV1, is_guid, normalize_card},
+    business::{NanoCloudCaseKindV1, NanoCloudCaseRequestV1, is_guid, normalize_card},
     wire::{self, Operation, Refusal},
 };
 use super::{NanoCloud, RichAdmitted, RichReply, json_get, json_post};
@@ -211,14 +219,17 @@ impl NanoCloud {
                 }),
         )?;
         normalize_card(&mut view.card);
-        // The server remains authoritative. An unknown action or an incomplete
-        // decision cannot manufacture a native button.
+        // The server remains authoritative. An unknown action, an incomplete
+        // decision, or a CSV action on a work case cannot manufacture a button.
+        let is_work = view.card.kind == Some(NanoCloudCaseKindV1::Work);
         view.actions.retain(|action| match action.as_str() {
-            "comment" | "replace" => true,
-            "stop" => matches!(view.card.state.as_str(), "queued" | "running"),
-            "retry" => matches!(view.card.state.as_str(), "failed" | "stopped"),
+            "comment" => true,
+            "replace" => !is_work,
+            "stop" => !is_work && matches!(view.card.state.as_str(), "queued" | "running"),
+            "retry" => !is_work && matches!(view.card.state.as_str(), "failed" | "stopped"),
             "approve" | "reject" => {
-                view.card.can_decide
+                !is_work
+                    && view.card.can_decide
                     && view.card.state == "review"
                     && view.decision_id.is_some()
                     && view.question.as_ref().is_some_and(|q| !q.trim().is_empty())

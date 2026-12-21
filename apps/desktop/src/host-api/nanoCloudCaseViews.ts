@@ -16,13 +16,26 @@ function currentCard(value: unknown) {
 }
 
 export function desk(value: unknown): CaseDesk | undefined {
-  const f = cloudFields(value, ['deskVersion', 'canCreate', 'canUseDepartment', 'cases']);
+  if (typeof value !== 'object' || value === null) return;
+  const hasWork = Object.hasOwn(value, 'canCreateWork');
+  const keys = hasWork
+    ? ['deskVersion', 'canCreate', 'canCreateWork', 'canUseDepartment', 'cases']
+    : ['deskVersion', 'canCreate', 'canUseDepartment', 'cases'];
+  const f = cloudFields(value, keys);
   if (!f) return;
-  const { deskVersion, canCreate, canUseDepartment } = f;
+  const { deskVersion, canCreate, canCreateWork, canUseDepartment } = f;
   const cases = cloudItems(f.cases, currentCard);
-  if (!count(deskVersion) || typeof canCreate !== 'boolean' || typeof canUseDepartment !== 'boolean' || !cases
+  if (!count(deskVersion) || typeof canCreate !== 'boolean'
+    || (hasWork && typeof canCreateWork !== 'boolean')
+    || typeof canUseDepartment !== 'boolean' || !cases
     || new Set(cases.map((item) => item.id)).size !== cases.length) return;
-  return { deskVersion, canCreate, canUseDepartment, cases };
+  return {
+    deskVersion,
+    canCreate,
+    ...(typeof canCreateWork === 'boolean' ? { canCreateWork } : {}),
+    canUseDepartment,
+    cases,
+  };
 }
 
 function entry(value: unknown): CaseEntry | undefined {

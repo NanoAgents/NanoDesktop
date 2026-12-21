@@ -15,24 +15,27 @@ const count = (value: unknown): value is number => typeof value === 'number' && 
 const decimal = (value: unknown): value is string => text(value) && /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value);
 
 const CARD_BASE = ['id', 'title', 'version', 'revision', 'state', 'updatedAtUtc', 'canDecide', 'independent'] as const;
-const CARD_OPTIONAL = ['responsibility', 'question'] as const;
+const CARD_OPTIONAL = ['responsibility', 'question', 'kind'] as const;
 
 function card(raw: unknown): NanoCloudCaseCardV1 | undefined {
   if (typeof raw !== 'object' || raw === null) return;
   const present = Reflect.ownKeys(raw);
   const f = cloudFields(raw, [...CARD_BASE, ...CARD_OPTIONAL.filter((key) => present.includes(key))]);
   if (!f) return;
-  const { id, title, version, revision, state, updatedAtUtc, canDecide, independent, responsibility, question } = f;
+  const { id, title, version, revision, state, updatedAtUtc, canDecide, independent, responsibility, question, kind } = f;
   if (!guid(id) || !text(title) || !count(version) || !count(revision) || !text(state) || !text(updatedAtUtc)
     || typeof canDecide !== 'boolean' || typeof independent !== 'boolean') return;
   const role = responsibility === 'owner' || responsibility === 'substitute' ? responsibility : undefined;
   if (responsibility !== undefined && role === undefined) return;
   const prompt = question !== undefined && text(question) && question.trim() ? question : undefined;
   if (question !== undefined && prompt === undefined) return;
+  const caseKind = kind === 'delivery' || kind === 'work' ? kind : undefined;
+  if (kind !== undefined && caseKind === undefined) return;
   return Object.freeze({
     id, title, version, revision, state, updatedAtUtc, canDecide, independent,
     ...(role !== undefined ? { responsibility: role } : {}),
     ...(prompt !== undefined ? { question: prompt } : {}),
+    ...(caseKind !== undefined ? { kind: caseKind } : {}),
   });
 }
 

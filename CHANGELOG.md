@@ -8,6 +8,18 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 No changes yet.
 
+## [0.3.38] - 2026-12-20
+
+### Work cases
+
+- **Company cases** can open a work case by hand: give it a title, choose who may receive it, then add a first message, a file or a link to a department material. No tables or team are needed; Nano does not run and no credits are used.
+- Add to an open case in its work feed by hand: what was done, next steps, agreements, files and department material links. Entries are saved under your name on your organization's server, so you can continue on another device.
+- A department material link is available when the case can go only to your department or to no one, and you have access to department materials. The feed keeps only the link, not a copy, and the server checks your access on every read. If the material was withdrawn, expired or is no longer available to you, its content is hidden.
+- Attachments are checked before they are sent and again when you save them to this computer. A file that changed or does not match its SHA-256 checksum is not sent or saved. Checksums are listed under **All case files**.
+- Hand a case over, return it to its owner or withdraw it in the Nano Cloud window. A case that may go to no one is visible only to the responsible person and cannot be handed over.
+- If the server has not confirmed an entry yet, press **Check receipt** first. **Send again** repeats the same request and never creates a duplicate.
+- The **New work case** form appears only when your Nano server supports work cases and lets you create them. With older Nano servers, **Company cases** work as before.
+
 ## [0.3.37] - 2026-12-19
 
 ### Cloud pipelines
@@ -672,7 +684,8 @@ PiUI is now a desktop workbench for native agent harnesses and multi-agent pipel
 - Added cache-first session discovery, bounded transcript rendering, explicit project trust, personal chats, and typed local Pi RPC streaming.
 - Added safe rebuildable indexing, versioned host contracts, extension manifest validation, fake runtime scenarios, and platform/security foundations.
 
-[Unreleased]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.37...HEAD
+[Unreleased]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.38...HEAD
+[0.3.38]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.37...v0.3.38
 [0.3.37]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.36...v0.3.37
 [0.3.36]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.35...v0.3.36
 [0.3.35]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.34...v0.3.35

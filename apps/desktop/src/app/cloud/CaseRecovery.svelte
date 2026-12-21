@@ -9,6 +9,7 @@
   const actions: Record<PendingCase['action'], string> = {
     create: 'New delivery reconciliation', replace: 'Replace documents', comment: 'Add comment',
     approve: 'Approve checked lines', reject: 'Return for revision', stop: 'Stop calculation', retry: 'Retry calculation',
+    'work-create': 'New work case', 'work-append': 'Add to work feed',
   };
 </script>
 

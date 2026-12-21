@@ -6,30 +6,47 @@ import { locationStorage, locationStorageKey } from '../location/locationKeys';
 import { cloudFields, cloudItems } from '../../host-api/nanoCloudWire';
 import { caseProjection } from '../../host-api/nanoCloudCases';
 
-export type PendingCase = {
-  readonly requestId: string;
-  readonly action: 'create';
-} | {
-  readonly requestId: string;
-  readonly action: CaseAction;
-  readonly id: string;
-  readonly version: number;
-};
+export type CaseJournalAction = CasePost['action'] | 'work-create' | 'work-append';
+
+/** Work commands recovered through `businesswork@1` (see validWorkReceipt). */
+export type WorkPending =
+  | { readonly requestId: string; readonly action: 'work-create' }
+  | { readonly requestId: string; readonly action: 'work-append'; readonly id: string; readonly version: number };
+
+/** `create`, `work-create` and `work-append` each own a member with a single
+ * literal, so an `===` test removes that member in the false branch too. One
+ * member typed `'create' | 'work-create'` was never removed there, which broke
+ * `entry.id` and both receipt validators. */
+export type PendingCase =
+  | { readonly requestId: string; readonly action: 'create' }
+  | { readonly requestId: string; readonly action: CaseAction; readonly id: string; readonly version: number }
+  | WorkPending;
+
+export type JournalReservation = CasePost | WorkPending;
 
 const { count, guid } = caseProjection;
 
 function pending(raw: unknown): PendingCase | undefined {
   const created = cloudFields(raw, ['requestId', 'action']);
-  if (created?.action === 'create' && guid(created.requestId)) return { requestId: created.requestId, action: 'create' };
+  if ((created?.action === 'create' || created?.action === 'work-create') && guid(created.requestId)) {
+    return { requestId: created.requestId, action: created.action };
+  }
   const f = cloudFields(raw, ['requestId', 'action', 'id', 'version']);
   if (!f || !guid(f.requestId) || !guid(f.id) || !count(f.version) || !f.version) return;
+  if (f.action === 'work-append') return { requestId: f.requestId, action: 'work-append', id: f.id, version: f.version };
   const action = CASE_ACTIONS.find((item) => item === f.action);
   if (action) return { requestId: f.requestId, action, id: f.id, version: f.version };
 }
 
-export function blockedByPending(list: readonly PendingCase[], action: CasePost['action'], id?: string): boolean {
+export function blockedByPending(
+  list: readonly PendingCase[],
+  action: CaseJournalAction,
+  id?: string,
+  ignoreRequestId?: string,
+): boolean {
   return list.some((entry) => {
-    if (entry.action === 'create') return action === 'create';
+    if (ignoreRequestId && entry.requestId === ignoreRequestId) return false;
+    if (entry.action === 'create' || entry.action === 'work-create') return action === entry.action;
     if (entry.id !== id) return false;
     return entry.action === action || (['approve', 'reject'].includes(entry.action) && ['approve', 'reject'].includes(action));
   });
@@ -61,12 +78,14 @@ export function caseJournal(owner: LocationKeyV1) {
 
   return {
     read,
-    reserve(command: CasePost) {
+    reserve(command: JournalReservation) {
       const list = read();
       const { action, requestId } = command;
+      const targetId = command.action === 'create' || command.action === 'work-create' ? undefined : command.id;
       if (!list || list.some((item) => item.requestId === requestId)
-        || blockedByPending(list, action, command.action === 'create' ? undefined : command.id)) return;
-      const entry: PendingCase = command.action === 'create' ? { requestId, action: command.action }
+        || blockedByPending(list, action, targetId)) return;
+      const entry: PendingCase = command.action === 'create' || command.action === 'work-create'
+        ? { requestId, action: command.action }
         : { requestId, action: command.action, id: command.id, version: command.version };
       return write([...list, entry]);
     },
