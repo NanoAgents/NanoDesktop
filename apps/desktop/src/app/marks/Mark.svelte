@@ -14,6 +14,7 @@
 
 <script lang="ts">
   import type { Mark } from './marks.svelte';
+  import { PROJECT_ICON_COMPONENTS } from './projectIconComponents';
 
   interface Props {
     mark: Mark;
@@ -24,6 +25,11 @@
 
 {#if mark.kind === 'emoji'}
   <span class="mark mark--emoji" data-mark="emoji" style="--mark-size: {size}px" aria-hidden="true">{mark.value}</span>
+{:else if mark.kind === 'icon'}
+  {@const Glyph = PROJECT_ICON_COMPONENTS[mark.icon]}
+  <span class="mark mark--icon" data-mark="icon" data-mark-icon={mark.icon} data-mark-color={mark.color} style="--mark-size: {size}px; --mark-color: var(--piui-mark-{mark.color})" aria-hidden="true">
+    <Glyph size={Math.round(size * 0.68)} style="color: var(--piui-mark-{mark.color})" />
+  </span>
 {:else}
   <svg class="mark" data-mark={mark.shape} data-mark-color={mark.color} width={size} height={size} viewBox="0 0 16 16" aria-hidden="true" focusable="false">
     <path d={SHAPE_PATHS[mark.shape]} style="fill: var(--piui-mark-{mark.color})" />
@@ -42,5 +48,16 @@
     height: var(--mark-size);
     font-size: calc(var(--mark-size) * 0.86);
     line-height: 1;
+  }
+  .mark--icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--mark-size);
+    height: var(--mark-size);
+    border-radius: calc(var(--mark-size) * 0.3);
+    background: color-mix(in srgb, var(--mark-color) 18%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--mark-color) 34%, transparent);
+    color: var(--mark-color);
   }
 </style>

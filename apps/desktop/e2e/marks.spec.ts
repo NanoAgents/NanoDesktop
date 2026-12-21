@@ -47,9 +47,8 @@ test.describe('chat menu and marks in the sidebar', () => {
     await expect(row).toBeFocused();
   });
 
-  test('a shape on a chat and an emoji on a project survive a reload', async ({ lab, page }) => {
+  test('a shape on a chat survives a reload', async ({ lab, page }) => {
     await lab.open();
-    const project = lab.sidebar.getByRole('button', { name: 'piui', exact: true });
 
     // A color alone only waits for a shape; the shape applies it and closes the dialog.
     await lab.chat(CHAT).click({ button: 'right' });
@@ -61,16 +60,9 @@ test.describe('chat menu and marks in the sidebar', () => {
     await expect(picker).toBeHidden();
     await expect(lab.chat(CHAT).locator('[data-mark="star"][data-mark-color="green"]')).toBeVisible();
 
-    await lab.sidebar.getByRole('button', { name: 'Options for piui' }).click();
-    await page.getByRole('menuitem', { name: 'Mark…' }).click();
-    await picker.getByRole('button', { name: '🚀' }).click();
-    await expect(picker).toBeHidden();
-    await expect(project).toContainText('🚀');
-
     await page.reload();
     await expect(lab.sidebar).toBeVisible();
     await expect(lab.chat(CHAT).locator('[data-mark="star"][data-mark-color="green"]')).toBeVisible();
-    await expect(project).toContainText('🚀');
 
     // The chat's tab shows the mark too, and the picker removes it.
     await lab.chat(CHAT).click();

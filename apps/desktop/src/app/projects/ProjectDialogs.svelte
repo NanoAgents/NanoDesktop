@@ -5,6 +5,10 @@
   import { errorMessage } from '../workspaceStore.svelte';
   import { useWorkspace } from '../shell/context';
   import OpenNativeSessionDialog from '../shell/OpenNativeSessionDialog.svelte';
+  import Mark from '../marks/Mark.svelte';
+  import { marks } from '../marks/marks.svelte';
+  import ProjectMarkPicker from '../marks/ProjectMarkPicker.svelte';
+  import { DEFAULT_COLOR_ORDER, DEFAULT_ICON, type ProjectColor, type ProjectIcon } from '../marks/projectIcons';
   import { projectRemoval, type ProjectDialogRequest } from './projectActions';
 
   interface Props {
@@ -15,11 +19,21 @@
   let { request, onClose, onNavigate }: Props = $props();
   const store = useWorkspace();
 
-  let name = $state(untrack(() => (request?.kind === 'rename' ? request.workspace.name : '')));
+  const start = untrack(() => (request?.kind === 'settings' ? marks.project(request.workspace.id) : undefined));
+  let name = $state(untrack(() => (request?.kind === 'settings' ? request.workspace.name : '')));
+  let color = $state<ProjectColor>(start?.kind === 'icon' ? start.color : (DEFAULT_COLOR_ORDER[0] ?? 'blue'));
+  let icon = $state<ProjectIcon>(start?.kind === 'icon' ? start.icon : DEFAULT_ICON);
+  /** An emoji or shape mark stays until a color or an icon is chosen. */
+  let touched = $state(false);
   let busy = $state(false);
   let error = $state('');
   const removal = $derived(request?.kind === 'remove' ? projectRemoval(request.workspace.id, store.catalog.sessions) : undefined);
   const trimmed = $derived(name.trim());
+  const nameChanged = $derived(request?.kind === 'settings' && trimmed !== '' && trimmed !== request.workspace.name);
+  const markChanged = $derived.by(() => {
+    const current = request?.kind === 'settings' ? marks.project(request.workspace.id) : undefined;
+    return touched && (current?.kind !== 'icon' || current.color !== color || current.icon !== icon);
+  });
 
   function close(): void {
     if (busy) return;
@@ -35,12 +49,13 @@
     onNavigate();
   }
 
-  async function rename(): Promise<void> {
-    if (!request || busy || !trimmed || trimmed === request.workspace.name) return;
+  async function save(): Promise<void> {
+    if (request?.kind !== 'settings' || busy || !trimmed || !(nameChanged || markChanged)) return;
     busy = true;
     error = '';
     try {
-      await store.renameProject(request.workspace.id, trimmed);
+      if (markChanged) marks.setProject(request.workspace.id, { kind: 'icon', icon, color });
+      if (nameChanged) await store.renameProject(request.workspace.id, trimmed);
       busy = false;
       onClose();
     } catch (cause) {
@@ -68,29 +83,44 @@
 
 {#if request?.kind === 'open-native'}
   <OpenNativeSessionDialog projectId={request.workspace.id} {onClose} onOpen={openNative} />
-{:else if request?.kind === 'rename'}
+{:else if request?.kind === 'settings'}
   <Dialog
     open
-    title={$t('Rename project')}
+    title={$t('Project settings')}
     size="sm"
     closeLabel={$t('Close')}
     onOpenChange={(open) => {
       if (!open) close();
     }}
   >
-    <form
-      id="rename-project-form"
-      onsubmit={(event) => {
-        event.preventDefault();
-        void rename();
-      }}
-    >
-      <Input bind:value={name} aria-label={$t('Project name')} maxlength={120} disabled={busy} invalid={!trimmed} />
-    </form>
+    <div class="settings">
+      <form
+        id="project-settings-form"
+        onsubmit={(event) => {
+          event.preventDefault();
+          void save();
+        }}
+      >
+        <Mark mark={{ kind: 'icon', icon, color }} size={28} />
+        <Input bind:value={name} aria-label={$t('Project name')} maxlength={120} disabled={busy} invalid={!trimmed} />
+      </form>
+      <ProjectMarkPicker
+        {color}
+        {icon}
+        onColor={(value) => {
+          color = value;
+          touched = true;
+        }}
+        onIcon={(value) => {
+          icon = value;
+          touched = true;
+        }}
+      />
+    </div>
     {#if error}<p class="error" role="alert">{$t(error)}</p>{/if}
     {#snippet footer()}
       <Button variant="ghost" onclick={close} disabled={busy}>{$t('Cancel')}</Button>
-      <Button variant="primary" type="submit" form="rename-project-form" loading={busy} disabled={!trimmed || trimmed === request.workspace.name}>{$t('Save name')}</Button>
+      <Button variant="primary" type="submit" form="project-settings-form" loading={busy} disabled={!trimmed || !(nameChanged || markChanged)}>{$t('Save')}</Button>
     {/snippet}
   </Dialog>
 {:else if request?.kind === 'remove'}
@@ -119,8 +149,18 @@
 {/if}
 
 <style>
+  .settings {
+    display: grid;
+    gap: var(--piui-space-3);
+  }
+  form {
+    display: flex;
+    align-items: center;
+    gap: var(--piui-space-3);
+  }
   form :global(.input) {
-    width: 100%;
+    flex: 1;
+    min-width: 0;
   }
   .text {
     margin: 0 0 var(--piui-space-2);

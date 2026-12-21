@@ -10,6 +10,7 @@
   import { t } from '../../../features/locale/language';
   import { attention } from '../../attention/attention.svelte';
   import Mark from '../../marks/Mark.svelte';
+  import ProjectMark from '../../marks/ProjectMark.svelte';
   import { marks } from '../../marks/marks.svelte';
   import { IconButton, Spinner, matchesShortcut, type MenuEntry } from '../../../lib/ui';
   import ContextMenu from '../../../lib/ui/ContextMenu.svelte';
@@ -25,6 +26,8 @@
 
   const sessions = $derived(new Map(store.catalog.sessions.map((session) => [session.id, session])));
   const tabs = $derived(workbench.tabs.filter((id) => sessions.has(id)));
+  /** Chats of a project wear the project's icon; personal chats and chats of an unknown project keep their harness mark. */
+  const projects = $derived(new Set(store.catalog.workspaces.filter((workspace) => !workspace.personal).map((workspace) => workspace.id)));
   const selected = $derived(store.selectedSessionId);
   /** The one tab in the tab order; the others are reached with the arrow keys. */
   const tabStop = $derived(tabs.includes(selected) ? selected : tabs[0]);
@@ -263,7 +266,11 @@
                     }
                   }}
                 >
-                  <HarnessMark kind={session.harness} size={14} />
+                  {#if projects.has(session.workspaceId)}
+                    <ProjectMark workspaceId={session.workspaceId} size={16} />
+                  {:else}
+                    <HarnessMark kind={session.harness} size={14} />
+                  {/if}
                   {#if mark}<Mark {mark} size={13} />{/if}
                   <span class="tab__title">{session.title}</span>
                   <!-- The open tab's chat shows its own progress in the feed; only a tab out of view spins. -->

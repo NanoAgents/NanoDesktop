@@ -293,7 +293,7 @@ The privacy model of ADR-047, as a list:
    sessions, through the relay to the gateway facade. This includes file
    contents the agent reads and sends as context, so the permission mode and
    the project matter.
-3. Audio that the user dictates (one request per recording). With a dictation
+3. Audio that the user dictates (one request per segment of a recording, ADR-100). With a dictation
    source other than Nano (ADR-061) the recording goes to that provider
    instead, with the model name and the optional language hint, and Nano
    receives nothing.
@@ -303,6 +303,12 @@ The privacy model of ADR-047, as a list:
    and the content of all open chats, including tool output shown in them (not
    only the chats that browser opens), pass through the Nano server to that
    browser and are not stored there (section 15).
+6. The first replies of a chat the person started here (at most 4000
+   characters, once and once more after the third answer), in one short
+   non-streaming request to the gateway, so that the model can name the chat
+   (`nano_chat_title_v1`, ADR-102). The host picks the cheapest open mode
+   (`free`, `fast`, `auto`); signed out, in safe mode or without an open mode
+   nothing is sent and the chat keeps its title.
 
 What does not leave: local Nano histories (never uploaded or synced), other
 harnesses' traffic, credentials of other products, telemetry (there is none).
@@ -424,8 +430,10 @@ through `contracts/nano-company-v1.ts` (`nano_company_status_v1`,
   Signed-out and safe-mode screens make no avatar request and have no empty
   avatar slot or unavailable avatar preference.
 - Dictation: a composer feature that works for every harness. The WebView
-  records with `MediaRecorder` (push-to-talk, at most ten minutes, visible
-  recording state) and sends the bytes to the host. With the Nano source the
+  records with `MediaRecorder` (push-to-talk, no length limit, visible
+  recording state and a live level wave, ADR-100) in segments of five minutes
+  and sends each closed segment to the host while the recording goes on, one
+  request at a time. With the Nano source the
   host posts them to `media/dictation` (`nano_dictation_v1`, only when
   `capabilities.dictation` and `features.dictation` are both true). With
   OpenAI, Groq or a custom endpoint the host posts one multipart form to
@@ -444,7 +452,7 @@ through `contracts/nano-company-v1.ts` (`nano_company_status_v1`,
 ## 11. Safe mode
 
 Safe mode makes no Nano network call: no discovery, no refresh, no relay, no
-remote link, no dictation, no cloud window; the `nano` harness refuses with
+remote link, no dictation, no chat naming, no cloud window; the `nano` harness refuses with
 `SAFE_MODE`. No dictation audio is sent to any provider in safe mode; dictation
 settings can be read but not changed. The account status is read from local
 data and local sign-out is allowed (it forgets the credential without a network

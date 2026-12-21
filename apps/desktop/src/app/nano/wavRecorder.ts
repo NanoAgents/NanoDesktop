@@ -7,7 +7,7 @@
 import type { RecorderLike } from './dictationSession.svelte';
 
 export const WAV_MIME = 'audio/wav';
-/** Speech needs no more; ten minutes stay near 19 MB. */
+/** Speech needs no more; a five minute segment stays near 9.6 MB. */
 export const WAV_SAMPLE_RATE = 16_000;
 const HEADER_BYTES = 44;
 const FRAME = 4096;
@@ -70,7 +70,11 @@ export function canRecordWav(scope: { readonly AudioContext?: unknown; readonly 
   return typeof (scope.AudioContext ?? scope.webkitAudioContext) === 'function';
 }
 
-/** A `MediaRecorder`-shaped recorder that produces WAV samples. */
+/**
+ * A `MediaRecorder`-shaped recorder that produces WAV samples. Each instance
+ * has its own audio context, so the next segment's recorder can start on the
+ * same stream before this one stops (ADR-100).
+ */
 export class WavRecorder implements RecorderLike {
   ondataavailable: ((event: { data: Blob }) => void) | null = null;
   onstop: (() => void) | null = null;

@@ -4,22 +4,31 @@ import {
   DICTATION_DEFAULT_MAX_BYTES,
   DICTATION_ERROR_COPY,
   DICTATION_KEEP_ON_ESCAPE_MS,
-  DICTATION_MAX_MS,
+  DICTATION_LEVEL_BARS,
   DICTATION_NOTICE_COPY,
-  DICTATION_WARNING_MS,
+  DICTATION_SEGMENT_GRACE_MS,
+  DICTATION_SEGMENT_MS,
+  DICTATION_SILENCE_COPY,
+  DICTATION_SILENCE_MS,
   bytesToBase64,
   canRecordAudio,
   dictationByteLimit,
   dictationClipError,
   dictationClock,
-  dictationClockWithLimit,
   dictationFailure,
-  dictationLimitReached,
-  dictationNearLimit,
+  dictationLevel,
+  dictationPaused,
+  dictationRms,
+  dictationRmsFromBytes,
+  dictationSegmentDue,
+  dictationSegmentFull,
+  dictationSilent,
   insertAtCaret,
   pickDictationMime,
+  pushLevel,
 } from './dictation';
-import { PendingRecordings, type PendingRecording, type PendingStorage } from './dictationPendingStore.svelte';
+import type { LevelMeter } from './dictationLevelMeter';
+import { PendingRecordings, partOf, pendingRowKey, type PendingRecording, type PendingStorage } from './dictationPendingStore.svelte';
 import { Dictation, browserDictationEnvironment, type DictationEnvironment, type RecorderLike } from './dictationSession.svelte';
 import { retryRecording } from './dictationTransport';
 import { DictationSource, whenKeyChanges } from './dictationSource.svelte';
@@ -55,15 +64,26 @@ describe('dictation guards', () => {
     }
   });
 
-  it('stops at ten minutes or just below the size limit', () => {
-    expect(DICTATION_MAX_MS).toBe(600_000);
-    expect(dictationLimitReached(599_999, 0, undefined)).toBe(false);
-    expect(dictationLimitReached(600_000, 0, undefined)).toBe(true);
-    expect(dictationLimitReached(1_000, 10_000, 1_000_000)).toBe(false);
+  it('has no time limit: a segment closes at five minutes, or just below the size limit', () => {
+    expect(DICTATION_SEGMENT_MS).toBe(300_000);
+    expect(dictationSegmentDue(299_999, 0, undefined, undefined)).toBe(false);
+    expect(dictationSegmentDue(300_000, 0, undefined, undefined)).toBe(true);
+    // Hours of speech are only more segments: no elapsed time stops a recording.
+    expect(dictationSegmentDue(1_000, 10_000, 1_000_000, undefined)).toBe(false);
     // Room for the chunk in flight (an eighth of the limit, at most 256 KiB) stays below the limit.
-    expect(dictationLimitReached(1_000, 1_000_000 - 70_000, 1_000_000)).toBe(true);
-    expect(dictationLimitReached(1_000, 900, 1_000)).toBe(true);
-    expect(dictationLimitReached(1_000, 100, 1_000)).toBe(false);
+    expect(dictationSegmentFull(1_000_000 - 70_000, 1_000_000)).toBe(true);
+    expect(dictationSegmentFull(900, 1_000)).toBe(true);
+    expect(dictationSegmentFull(100, 1_000)).toBe(false);
+    expect(dictationSegmentDue(1_000, 900, 1_000, false)).toBe(true);
+  });
+
+  it('waits for a pause in speech past five minutes, but only for the grace period', () => {
+    expect(dictationSegmentDue(DICTATION_SEGMENT_MS, 0, undefined, false)).toBe(false);
+    expect(dictationSegmentDue(DICTATION_SEGMENT_MS, 0, undefined, true)).toBe(true);
+    expect(dictationSegmentDue(DICTATION_SEGMENT_MS + DICTATION_SEGMENT_GRACE_MS - 1, 0, undefined, false)).toBe(false);
+    expect(dictationSegmentDue(DICTATION_SEGMENT_MS + DICTATION_SEGMENT_GRACE_MS, 0, undefined, false)).toBe(true);
+    // A segment near its size limit does not wait for anyone.
+    expect(dictationSegmentDue(1_000, 900, 1_000, false)).toBe(true);
   });
 
   it('refuses an empty or oversized clip', () => {
@@ -89,19 +109,60 @@ describe('dictation guards', () => {
     expect(canRecordAudio({ mediaDevices: {}, recorder: class {} })).toBe(false);
   });
 
-  it('formats the running clock', () => {
+  it('formats the running clock, with hours from one hour on', () => {
     expect([0, 999, 7_400, 61_000, 120_000].map(dictationClock)).toEqual(['0:00', '0:00', '0:07', '1:01', '2:00']);
     expect(dictationClock(-5)).toBe('0:00');
+    expect(dictationClock(59 * 60_000 + 59_000)).toBe('59:59');
+    expect(dictationClock(3_600_000)).toBe('1:00:00');
+    expect(dictationClock(3_723_000)).toBe('1:02:03');
+    expect(dictationClock(12 * 3_600_000 + 34 * 60_000 + 5_000)).toBe('12:34:05');
+    expect(Object.values(DICTATION_NOTICE_COPY).every((copy) => copy.length > 10)).toBe(true);
   });
 
-  it('shows the clock against the limit and warns in the last thirty seconds', () => {
-    expect(dictationClockWithLimit(0)).toBe('0:00 / 10:00');
-    expect(dictationClockWithLimit(61_000)).toBe('1:01 / 10:00');
-    expect(DICTATION_WARNING_MS).toBe(30_000);
-    expect(dictationNearLimit(DICTATION_MAX_MS - DICTATION_WARNING_MS - 1)).toBe(false);
-    expect(dictationNearLimit(DICTATION_MAX_MS - DICTATION_WARNING_MS)).toBe(true);
-    expect(dictationNearLimit(DICTATION_MAX_MS)).toBe(true);
-    expect(Object.values(DICTATION_NOTICE_COPY).every((copy) => copy.length > 10)).toBe(true);
+  it('reads the loudness of float and byte samples', () => {
+    expect(dictationRms([])).toBe(0);
+    expect(dictationRms([0, 0, 0])).toBe(0);
+    expect(dictationRms([0.5, -0.5, 0.5, -0.5])).toBeCloseTo(0.5, 6);
+    expect(dictationRmsFromBytes([])).toBe(0);
+    expect(dictationRmsFromBytes([128, 128, 128])).toBe(0);
+    expect(dictationRmsFromBytes([192, 64, 192, 64])).toBeCloseTo(0.5, 6);
+  });
+
+  it('keeps a still wave at the floor and lets a voice raise it', () => {
+    expect(dictationLevel(0)).toBe(0);
+    expect(dictationLevel(0.0029)).toBe(0);
+    expect(dictationLevel(Number.NaN)).toBe(0);
+    expect(dictationLevel(0.05)).toBeGreaterThan(0.4);
+    expect(dictationLevel(0.5)).toBe(1);
+    // A louder voice is never a lower bar.
+    const steps = [0.004, 0.01, 0.03, 0.08, 0.2].map(dictationLevel);
+    expect([...steps].sort((a, b) => a - b)).toEqual(steps);
+  });
+
+  it('moves the wave one bar at a time and leaves a still wave alone', () => {
+    const still = Array.from({ length: DICTATION_LEVEL_BARS }, () => 0);
+    expect(pushLevel(still, 0)).toBe(still);
+    const moved = pushLevel(still, 0.5);
+    expect(moved).toHaveLength(DICTATION_LEVEL_BARS);
+    expect(moved.at(-1)).toBe(0.5);
+    expect(moved[0]).toBe(0);
+    expect(pushLevel([], 0.25, 3)).toEqual([0.25]);
+    expect(pushLevel([0.1, 0.2, 0.3], 0.4, 3)).toEqual([0.2, 0.3, 0.4]);
+  });
+
+  it('calls it silence only after three seconds without sound', () => {
+    expect(DICTATION_SILENCE_MS).toBe(3_000);
+    expect(dictationSilent(undefined, 10_000)).toBe(false);
+    expect(dictationSilent(7_001, 10_000)).toBe(false);
+    expect(dictationSilent(7_000, 10_000)).toBe(true);
+    expect(DICTATION_SILENCE_COPY).toBe('Microphone hears no sound.');
+  });
+
+  it('knows a pause in speech from the last readings', () => {
+    expect(dictationPaused([])).toBeUndefined();
+    expect(dictationPaused([0, 0, 0])).toBe(false);
+    expect(dictationPaused([0.2, 0.002, 0.002, 0.002, 0.002, 0.002])).toBe(true);
+    expect(dictationPaused([0.002, 0.002, 0.002, 0.002, 0.2])).toBe(false);
   });
 
   it('encodes a long clip to base64 without overflowing the stack', () => {
@@ -159,14 +220,18 @@ const SCOPE = 'chat:session-1';
 /** The fake clock of the recording environment; stores under test read the same time. */
 const CLOCK_START = 1_000_000;
 
-function rig(options: { available?: boolean; denied?: unknown; supported?: string[]; errorCopy?: (cause: unknown) => string; pending?: PendingRecordings; scope?: () => string } = {}) {
+function rig(options: { available?: boolean; denied?: unknown; supported?: string[]; errorCopy?: (cause: unknown) => string; pending?: PendingRecordings; scope?: () => string; meter?: boolean } = {}) {
+  /** The first recorder exists before the recording starts, so a test can prepare it; later ones are made as segments rotate. */
   const recorder = new FakeRecorder();
+  const recorders: FakeRecorder[] = [];
   const pending = options.pending ?? new PendingRecordings(undefined, () => CLOCK_START);
   const track = { stop: vi.fn() };
   let clock = CLOCK_START;
   const intervals = new Map<number, () => void>();
   let nextHandle = 1;
   const requests: string[] = [];
+  const level = { rms: 0, closed: 0 };
+  const meter: LevelMeter = { read: () => level.rms, close: () => void (level.closed += 1) };
   const environment: DictationEnvironment = {
     available: options.available ?? true,
     isTypeSupported: (mime) => (options.supported ?? ['audio/webm;codecs=opus']).includes(mime),
@@ -177,8 +242,11 @@ function rig(options: { available?: boolean; denied?: unknown; supported?: strin
     },
     createRecorder: (_stream, mimeType) => {
       requests.push(`recorder ${mimeType}`);
-      return recorder;
+      const next = recorders.length === 0 ? recorder : new FakeRecorder();
+      recorders.push(next);
+      return next;
     },
+    ...(options.meter ? { createLevelMeter: () => meter } : {}),
     now: () => clock,
     setInterval: (callback) => {
       intervals.set(nextHandle, callback);
@@ -188,6 +256,8 @@ function rig(options: { available?: boolean; denied?: unknown; supported?: strin
   };
   const sent: { audioBase64: string; mimeType: string }[] = [];
   const texts: string[] = [];
+  /** Whether each delivery of words was the last of its recording. */
+  const finals: boolean[] = [];
   let answer: (request: { audioBase64: string; mimeType: string }) => Promise<{ text: string }> = async (request) => {
     sent.push(request);
     return { text: ' hello there ' };
@@ -195,18 +265,34 @@ function rig(options: { available?: boolean; denied?: unknown; supported?: strin
   let maxBytes: number | undefined;
   const session = new Dictation(
     { dictate: (request) => answer(request) },
-    { maxBytes: () => maxBytes, onText: (text) => { texts.push(text); }, scope: options.scope ?? (() => SCOPE), pending, ...(options.errorCopy ? { errorCopy: options.errorCopy } : {}) },
+    {
+      maxBytes: () => maxBytes,
+      onText: (text, _scope, final) => {
+        texts.push(text);
+        finals.push(final);
+      },
+      scope: options.scope ?? (() => SCOPE),
+      pending,
+      ...(options.errorCopy ? { errorCopy: options.errorCopy } : {}),
+    },
     environment,
   );
   return {
     session,
     pending,
     recorder,
+    recorders,
+    /** The recorder that is recording now. */
+    get live(): FakeRecorder {
+      return recorders[recorders.length - 1] ?? recorder;
+    },
     track,
     sent,
     texts,
+    finals,
     requests,
     intervals,
+    level,
     advance(ms: number) {
       clock += ms;
       for (const callback of [...intervals.values()]) callback();
@@ -339,34 +425,6 @@ describe('dictation session', () => {
     expect(test.texts).toEqual([]);
     expect(test.session.phase).toBe('idle');
     expect(test.session.error).toBeUndefined();
-  });
-
-  it('stops by itself at ten minutes, says so and sends what it has', async () => {
-    const test = rig();
-    await test.session.start();
-    test.recorder.emit(5);
-    test.advance(DICTATION_MAX_MS - 1_000);
-    expect(test.recorder.stops).toBe(0);
-    test.advance(1_000);
-    await settle();
-    expect(test.recorder.stops).toBe(1);
-    expect(test.session.notice).toBe('limit-reached');
-    expect(test.texts).toEqual(['hello there']);
-    // Later ticks of the dead recording do nothing.
-    test.advance(10_000);
-    expect(test.recorder.stops).toBe(1);
-  });
-
-  it('stops by itself when the plan size limit is reached', async () => {
-    const test = rig();
-    test.setMaxBytes(1_000);
-    await test.session.start();
-    test.recorder.emit(500);
-    expect(test.recorder.stops).toBe(0);
-    test.recorder.emit(450);
-    await settle();
-    expect(test.recorder.stops).toBe(1);
-    expect(test.sent).toHaveLength(1);
   });
 
   it('refuses a clip over the limit without sending it', async () => {
@@ -678,8 +736,10 @@ function rowsStorage() {
   const rows = new Map<string, PendingRecording>();
   const storage: PendingStorage = {
     load: async () => [...rows.values()],
-    put: async (item) => void rows.set(item.scope, item),
-    delete: async (scope) => void rows.delete(scope),
+    put: async (item) => void rows.set(pendingRowKey(item.scope, partOf(item)), item),
+    delete: async (scope, part) => {
+      for (const [key, row] of [...rows]) if (row.scope === scope && (part === undefined || partOf(row) === part)) rows.delete(key);
+    },
   };
   return { rows, storage };
 }
@@ -840,5 +900,379 @@ describe('a recording survives a closed or dead app', () => {
     test.recorder.onerror?.(new Error('device lost'));
     await settle();
     expect(rows.get(SCOPE)).toMatchObject({ id: checkpoint?.id, reason: 'failed' });
+  });
+});
+
+// ---- a recording of any length: segments, background transcription, order --
+
+/** One more segment: some audio, then the clock moves to the next cut. */
+async function pass(test: ReturnType<typeof rig>, ms: number = DICTATION_SEGMENT_MS): Promise<void> {
+  test.live.emit(10);
+  test.advance(ms);
+  await settle();
+  await settle();
+}
+
+describe('a recording of any length', () => {
+  it('goes on past ten minutes and cuts a segment every five, each sent in the background', async () => {
+    const test = rig();
+    let inFlight = 0;
+    let peak = 0;
+    test.setAnswer(async (request) => {
+      inFlight += 1;
+      peak = Math.max(peak, inFlight);
+      test.sent.push(request);
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      inFlight -= 1;
+      return { text: `part ${test.sent.length}` };
+    });
+    await test.session.start();
+    for (let segment = 1; segment <= 12; segment += 1) {
+      await pass(test);
+      expect(test.session.phase).toBe('recording');
+    }
+    // An hour in: still recording, no limit notice, twelve segments sent while the thirteenth runs.
+    expect(test.session.elapsedMs).toBe(12 * DICTATION_SEGMENT_MS);
+    expect(test.recorders).toHaveLength(13);
+    expect(test.recorders.slice(0, 12).every((recorder) => recorder.stops === 1)).toBe(true);
+    expect(test.live.stops).toBe(0);
+    expect(test.session.notice).toBeUndefined();
+    expect(test.session.error).toBeUndefined();
+    expect(test.texts).toEqual(Array.from({ length: 12 }, (_, index) => `part ${index + 1}`));
+    expect(test.finals.every((final) => !final)).toBe(true);
+    test.live.emit(10);
+    await test.session.toggle();
+    await settle();
+    await settle();
+    expect(test.texts).toHaveLength(13);
+    expect(test.finals.at(-1)).toBe(true);
+    expect(peak).toBe(1);
+    expect(test.session.phase).toBe('idle');
+    expect(test.pending.get(SCOPE)).toBeUndefined();
+    expect(test.track.stop).toHaveBeenCalledTimes(1);
+    expect(test.intervals.size).toBe(0);
+  });
+
+  it('starts the next recorder on the same stream before the old one stops', async () => {
+    const test = rig();
+    const order: string[] = [];
+    await test.session.start();
+    const first = test.recorder;
+    const originalStop = first.stop.bind(first);
+    first.stop = () => {
+      order.push(`stop first (recorders: ${test.recorders.length})`);
+      originalStop();
+    };
+    test.live.emit(10);
+    test.advance(DICTATION_SEGMENT_MS);
+    expect(order).toEqual(['stop first (recorders: 2)']);
+    expect(test.requests.filter((request) => request === 'microphone')).toHaveLength(1);
+    expect(test.recorders[1]?.slice).toBe(1_000);
+    expect(test.track.stop).not.toHaveBeenCalled();
+    await settle();
+  });
+
+  it('transcribes one segment at a time and puts the words in in order', async () => {
+    const test = rig();
+    const waiting: ((value: { text: string }) => void)[] = [];
+    let inFlight = 0;
+    let peak = 0;
+    test.setAnswer(
+      () =>
+        new Promise((resolve) => {
+          inFlight += 1;
+          peak = Math.max(peak, inFlight);
+          waiting.push((value) => {
+            inFlight -= 1;
+            resolve(value);
+          });
+        }),
+    );
+    await test.session.start();
+    for (let segment = 0; segment < 3; segment += 1) await pass(test);
+    // Three segments are closed, one request is out.
+    expect(waiting).toHaveLength(1);
+    expect(test.texts).toEqual([]);
+    waiting[0]?.({ text: 'one' });
+    await settle();
+    expect(waiting).toHaveLength(2);
+    expect(test.texts).toEqual(['one']);
+    waiting[1]?.({ text: 'two' });
+    await settle();
+    waiting[2]?.({ text: 'three' });
+    await settle();
+    expect(test.texts).toEqual(['one', 'two', 'three']);
+    expect(peak).toBe(1);
+    expect(test.session.phase).toBe('recording');
+  });
+
+  it('puts the words that come after the stop in together, as the last delivery', async () => {
+    const test = rig();
+    const waiting: ((value: { text: string }) => void)[] = [];
+    test.setAnswer(() => new Promise((resolve) => waiting.push(resolve)));
+    await test.session.start();
+    await pass(test);
+    await pass(test);
+    test.live.emit(10);
+    await test.session.toggle();
+    await settle();
+    expect(test.session.phase).toBe('sending');
+    for (const [index, words] of ['one', 'two', 'three'].entries()) {
+      waiting[index]?.({ text: words });
+      await settle();
+    }
+    expect(test.texts).toEqual(['one two three']);
+    expect(test.finals).toEqual([true]);
+    expect(test.session.phase).toBe('idle');
+    expect(test.pending.get(SCOPE)).toBeUndefined();
+  });
+
+  it('keeps the earlier words in the field and the send for the last delivery', async () => {
+    const test = rig();
+    let calls = 0;
+    test.setAnswer(async () => ({ text: ++calls === 1 ? 'first part' : 'last part' }));
+    await test.session.start();
+    await pass(test);
+    expect(test.texts).toEqual(['first part']);
+    test.live.emit(10);
+    await test.session.toggle();
+    await settle();
+    expect(test.texts).toEqual(['first part', 'last part']);
+    expect(test.finals).toEqual([false, true]);
+  });
+
+  it('still finishes the send when the last stretch had nothing to add', async () => {
+    const test = rig();
+    let calls = 0;
+    test.setAnswer(async () => ({ text: ++calls === 1 ? 'all of it' : '  ' }));
+    await test.session.start();
+    await pass(test);
+    test.live.emit(10);
+    await test.session.toggle();
+    await settle();
+    expect(test.texts).toEqual(['all of it', '']);
+    expect(test.finals).toEqual([false, true]);
+    expect(test.session.error).toBeUndefined();
+    expect(test.pending.get(SCOPE)).toBeUndefined();
+  });
+
+  it('treats a silent stretch in the middle as silence, not as a failure', async () => {
+    const test = rig();
+    const answers = ['', 'middle', 'end'];
+    test.setAnswer(async () => ({ text: answers.shift() ?? '' }));
+    await test.session.start();
+    await pass(test);
+    await pass(test);
+    test.live.emit(10);
+    await test.session.toggle();
+    await settle();
+    expect(test.texts).toEqual(['middle', 'end']);
+    expect(test.session.error).toBeUndefined();
+    expect(test.pending.get(SCOPE)).toBeUndefined();
+  });
+
+  it('reports a recording that was silent from start to end', async () => {
+    const test = rig();
+    test.setAnswer(async () => ({ text: '' }));
+    await test.session.start();
+    await pass(test);
+    test.live.emit(10);
+    await test.session.toggle();
+    await settle();
+    expect(test.texts).toEqual([]);
+    expect(test.session.error).toBe(DICTATION_ERROR_COPY.empty);
+    expect(test.pending.segments(SCOPE).map((item) => item.reason)).toEqual(['empty', 'empty']);
+  });
+
+  it('closes a segment that nears the plan size limit and goes on recording', async () => {
+    const test = rig();
+    test.setMaxBytes(1_000);
+    await test.session.start();
+    test.recorder.emit(500);
+    expect(test.recorders).toHaveLength(1);
+    test.recorder.emit(450);
+    await settle();
+    await settle();
+    expect(test.recorders).toHaveLength(2);
+    expect(test.recorder.stops).toBe(1);
+    expect(test.session.phase).toBe('recording');
+    expect(test.sent).toHaveLength(1);
+    expect(test.texts).toEqual(['hello there']);
+    expect(test.session.notice).toBeUndefined();
+  });
+
+  it('keeps a failed segment and every later one, goes on recording and keeps the order', async () => {
+    const { rows, storage } = rowsStorage();
+    const test = rig({ pending: new PendingRecordings(storage, () => CLOCK_START) });
+    let calls = 0;
+    test.setAnswer(async (request) => {
+      calls += 1;
+      test.sent.push(request);
+      if (calls === 2) throw { code: 'credits-exhausted' };
+      return { text: `part ${calls}` };
+    });
+    await test.session.start();
+    for (let segment = 0; segment < 3; segment += 1) await pass(test);
+    expect(test.texts).toEqual(['part 1']);
+    expect(test.session.error).toBe('You are out of Nano credits.');
+    // The recording is not interrupted and nothing after the failed segment is sent.
+    expect(test.session.phase).toBe('recording');
+    expect(test.recorders).toHaveLength(4);
+    expect(test.sent).toHaveLength(2);
+    test.live.emit(10);
+    await test.session.toggle();
+    await settle();
+    await settle();
+    expect(test.sent).toHaveLength(2);
+    expect(test.texts).toEqual(['part 1']);
+    expect(test.session.phase).toBe('idle');
+    const waiting = test.pending.segments(SCOPE);
+    expect(waiting.map(partOf)).toEqual([1, 2, 3]);
+    expect(waiting.map((item) => item.reason)).toEqual(['failed', 'unsent', 'unsent']);
+    expect(waiting[0]?.error).toBe('You are out of Nano credits.');
+    expect(new Set(waiting.map((item) => item.id)).size).toBe(1);
+    expect(rows.size).toBe(3);
+    expect(test.pending.visible(SCOPE)?.id).toBe(waiting[0]?.id);
+    // The failed segment and the one after it ran five minutes each; the last one was stopped at once.
+    expect(test.pending.durationMs(SCOPE)).toBe(2 * DICTATION_SEGMENT_MS);
+  });
+
+  it('does not put words into a composer the recording did not start in, and keeps their segment', async () => {
+    let scope = 'chat:a';
+    const test = rig({ scope: () => scope });
+    await test.session.start();
+    scope = 'chat:b';
+    await pass(test);
+    expect(test.texts).toEqual([]);
+    expect(test.pending.get('chat:a')?.reason).toBe('unsent');
+    expect(test.session.phase).toBe('recording');
+  });
+
+  it('keeps every segment when the composer is torn down mid-recording', async () => {
+    const { rows, storage } = rowsStorage();
+    const test = rig({ pending: new PendingRecordings(storage, () => CLOCK_START) });
+    test.setAnswer(() => new Promise(() => undefined));
+    await test.session.start();
+    await pass(test);
+    await pass(test);
+    test.live.emit(10);
+    test.session.cancel('teardown');
+    await settle();
+    expect(test.session.phase).toBe('idle');
+    expect(test.texts).toEqual([]);
+    expect([...rows.values()].map(partOf).sort()).toEqual([0, 1, 2]);
+    expect(test.pending.segments(SCOPE).every((item) => item.reason === 'unsent')).toBe(true);
+    expect(test.track.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it('saves a checkpoint of the running segment and every closed one on an hour-long recording', async () => {
+    const { rows, storage } = rowsStorage();
+    const test = rig({ pending: new PendingRecordings(storage, () => CLOCK_START) });
+    test.setAnswer(() => new Promise(() => undefined));
+    await test.session.start();
+    for (let segment = 0; segment < 12; segment += 1) await pass(test);
+    test.live.emit(10);
+    test.advance(DICTATION_CHECKPOINT_MS);
+    await settle();
+    expect(test.session.elapsedMs).toBe(12 * DICTATION_SEGMENT_MS + DICTATION_CHECKPOINT_MS);
+    expect([...rows.values()].map(partOf).sort((a, b) => a - b)).toEqual(Array.from({ length: 13 }, (_, index) => index));
+    expect(rows.get(pendingRowKey(SCOPE, 12))).toMatchObject({ reason: 'unsent', durationMs: DICTATION_CHECKPOINT_MS });
+    // What a restarted app would find: the whole hour, in order, as one recording.
+    const reopened = new PendingRecordings(storage, () => CLOCK_START);
+    await reopened.load();
+    expect(reopened.segments(SCOPE).map(partOf)).toEqual(Array.from({ length: 13 }, (_, index) => index));
+    expect(new Set(reopened.segments(SCOPE).map((item) => item.id)).size).toBe(1);
+    expect(reopened.durationMs(SCOPE)).toBe(12 * DICTATION_SEGMENT_MS + DICTATION_CHECKPOINT_MS);
+  });
+});
+
+describe('the level of the recorded stream', () => {
+  it('has no wave where nothing can be read, and records all the same', async () => {
+    const test = rig();
+    await test.session.start();
+    test.advance(5_000);
+    expect(test.session.levels).toEqual([]);
+    expect(test.session.silent).toBe(false);
+    expect(test.session.phase).toBe('recording');
+  });
+
+  it('moves the wave with the voice, holds it still in silence and clears it after the stop', async () => {
+    const test = rig({ meter: true });
+    await test.session.start();
+    expect(test.session.levels).toHaveLength(DICTATION_LEVEL_BARS);
+    expect(test.session.levels.every((level) => level === 0)).toBe(true);
+    const still = test.session.levels;
+    test.advance(80);
+    test.advance(80);
+    // The same array: a still wave costs the view nothing.
+    expect(test.session.levels).toBe(still);
+    test.level.rms = 0.08;
+    test.advance(80);
+    expect(test.session.levels.at(-1)).toBeGreaterThan(0.5);
+    test.level.rms = 0;
+    test.advance(80);
+    expect(test.session.levels.at(-1)).toBe(0);
+    expect(test.session.levels.at(-2)).toBeGreaterThan(0.5);
+    await test.session.toggle();
+    await settle();
+    expect(test.session.levels).toEqual([]);
+    expect(test.session.silent).toBe(false);
+    expect(test.level.closed).toBe(1);
+    expect(test.intervals.size).toBe(0);
+  });
+
+  it('says the microphone hears nothing after three seconds of silence, and stops saying it at the first sound', async () => {
+    const test = rig({ meter: true });
+    await test.session.start();
+    test.advance(80);
+    test.advance(2_000);
+    expect(test.session.silent).toBe(false);
+    test.advance(1_000);
+    expect(test.session.silent).toBe(true);
+    test.level.rms = 0.05;
+    test.advance(80);
+    expect(test.session.silent).toBe(false);
+    // Quiet speech or room noise is not silence.
+    test.level.rms = 0.004;
+    for (let second = 0; second < 10; second += 1) test.advance(1_000);
+    expect(test.session.silent).toBe(false);
+  });
+
+  it('lets go of the audio context when the recording is cancelled', async () => {
+    const test = rig({ meter: true });
+    await test.session.start();
+    test.session.cancel();
+    expect(test.level.closed).toBe(1);
+    expect(test.session.levels).toEqual([]);
+    expect(test.intervals.size).toBe(0);
+  });
+
+  it('waits for a pause in speech past five minutes before it cuts', async () => {
+    const test = rig({ meter: true });
+    await test.session.start();
+    test.level.rms = 0.1;
+    test.advance(80);
+    test.advance(DICTATION_SEGMENT_MS);
+    expect(test.recorders).toHaveLength(1);
+    test.level.rms = 0.002;
+    // The cut looks at the readings before this one: it takes five quiet ones in a row.
+    for (let reading = 0; reading < 5; reading += 1) test.advance(80);
+    expect(test.recorders).toHaveLength(1);
+    test.advance(80);
+    expect(test.recorders).toHaveLength(2);
+    await settle();
+  });
+
+  it('cuts anyway when the person never pauses', async () => {
+    const test = rig({ meter: true });
+    await test.session.start();
+    test.level.rms = 0.1;
+    test.advance(80);
+    test.advance(DICTATION_SEGMENT_MS);
+    test.advance(DICTATION_SEGMENT_GRACE_MS - 1_000);
+    expect(test.recorders).toHaveLength(1);
+    test.advance(1_000);
+    expect(test.recorders).toHaveLength(2);
+    await settle();
   });
 });

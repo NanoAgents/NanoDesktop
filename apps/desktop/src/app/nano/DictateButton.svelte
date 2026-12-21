@@ -7,7 +7,8 @@
   import { DictationOperationError, dictationHost, type DictationClient } from '../../host-api/dictationClient';
   import { nanoAccountHost, type NanoAccountClient } from '../../host-api/nanoAccountClient';
   import { Spinner, Tooltip, toasts } from '../../lib/ui';
-  import { DICTATION_NOTICE_COPY, dictationClockWithLimit, dictationNearLimit } from './dictation';
+  import { DICTATION_NOTICE_COPY, dictationClock } from './dictation';
+  import DictationLevel from './DictationLevel.svelte';
   import { dictationPending, type PendingRecordings } from './dictationPendingStore.svelte';
   import { Dictation, type DictationEnvironment } from './dictationSession.svelte';
   import { dictationErrorCopy, dictationTransport } from './dictationTransport';
@@ -78,7 +79,11 @@
         } },
         {
           maxBytes: () => source.maxBytes,
-          onText: (text, origin) => {
+          onText: (text, origin, final) => {
+            // Words that arrive while the recording goes on are plain input: the send that was asked for follows the last of them.
+            if (!final) return alive && scope === origin ? onText(text, origin) : false;
+            // Nothing is left to add and nothing was asked for.
+            if (text === '' && !prepared && !sendAfter) return;
             if (prepared) {
               const intent = prepared;
               clearSend();
@@ -106,10 +111,7 @@
   const working = $derived(dictation.phase === 'requesting' || dictation.phase === 'sending');
   const label = $derived(isRecording ? $t('Stop dictation') : $t('Dictate'));
   const tooltip = $derived(isRecording ? $t('Stop dictation') : $t('Dictate'));
-  const nearLimit = $derived(isRecording && dictationNearLimit(dictation.elapsedMs));
-  const status = $derived(
-    isRecording ? $t('Recording {0}', [dictationClockWithLimit(dictation.elapsedMs)]) : dictation.phase === 'sending' ? $t('Transcribing…') : '',
-  );
+  const status = $derived(isRecording ? $t('Recording {0}', [dictationClock(dictation.elapsedMs)]) : dictation.phase === 'sending' ? $t('Transcribing…') : '');
 
   $effect(() => {
     if (dictation.phase === 'idle') clearSend();
@@ -134,11 +136,11 @@
     dictation.clearError();
   });
 
-  // A fact that is not a failure (the limit was reached, a recording is waiting) is told once as well.
+  // A fact that is not a failure (a recording is waiting) is told once as well.
   $effect(() => {
     const notice = dictation.notice;
     if (notice === undefined) return;
-    toasts.show({ tone: notice === 'limit-reached' ? 'neutral' : 'warning', title: $t(DICTATION_NOTICE_COPY[notice]), duration: 6000 });
+    toasts.show({ tone: 'warning', title: $t(DICTATION_NOTICE_COPY[notice]), duration: 6000 });
     dictation.clearNotice();
   });
 
@@ -185,6 +187,9 @@
       {/snippet}
     </Tooltip>
   {/if}
+  {#if isRecording}
+    <DictationLevel levels={dictation.levels} silent={dictation.silent} />
+  {/if}
   <Tooltip content={tooltip}>
     {#snippet trigger(props)}
       <button
@@ -192,7 +197,6 @@
         type="button"
         class="dictate"
         class:dictate--recording={isRecording}
-        class:dictate--near-limit={nearLimit}
         aria-label={label}
         aria-busy={working || undefined}
         disabled={disabled || working}
@@ -202,7 +206,7 @@
           <Spinner size={14} />
         {:else if isRecording}
           <Square size={13} />
-          <span class="dictate__clock" aria-hidden="true">{dictationClockWithLimit(dictation.elapsedMs)}</span>
+          <span class="dictate__clock" aria-hidden="true">{dictationClock(dictation.elapsedMs)}</span>
         {:else}
           <Mic size={16} />
         {/if}
@@ -258,13 +262,6 @@
     font-family: var(--piui-font-mono);
     font-size: var(--piui-text-xs);
     font-variant-numeric: tabular-nums;
-  }
-  /* The last thirty seconds: the clock turns to the warning colour. */
-  .dictate--near-limit {
-    border-color: var(--piui-warning-border);
-    background: var(--piui-warning-surface);
-    color: var(--piui-warning-text);
-    box-shadow: none;
   }
   @keyframes dictate-pulse {
     50% {

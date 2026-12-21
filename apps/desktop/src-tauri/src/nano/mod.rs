@@ -23,6 +23,7 @@ pub(crate) mod background_receive;
 pub(crate) mod browser;
 pub(crate) mod business;
 pub(crate) mod catalog;
+pub(crate) mod chat_title;
 pub(crate) mod cloud_commands;
 mod cloud_streams;
 #[cfg(test)]

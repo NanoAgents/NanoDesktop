@@ -304,6 +304,13 @@
     }
   }
 
+  // Each project gets its own color the moment the catalog shows it; a color a person chose is never replaced.
+  $effect(() => {
+    if (!store.catalogKnown) return;
+    const ids = store.catalog.workspaces.filter((workspace) => !workspace.personal).map((workspace) => workspace.id);
+    untrack(() => marks.ensureProjectDefaults(ids));
+  });
+
   onMount(() => {
     // Marks of chats and projects that are gone may only be pruned once the catalog is known.
     marks.liveIds = () =>

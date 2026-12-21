@@ -604,6 +604,7 @@
   --piui-mark-purple: #a78bfa;
   --piui-mark-pink: #f472b6;
   --piui-mark-gray: #9ca3af;
+  --piui-mark-black: #86868f;
 }
 
 :root[data-theme="light"] {
@@ -616,6 +617,7 @@
   --piui-mark-purple: #7c3aed;
   --piui-mark-pink: #db2777;
   --piui-mark-gray: #6b7280;
+  --piui-mark-black: #27272a;
 }
 
 @media (prefers-color-scheme: light) {
@@ -629,5 +631,6 @@
     --piui-mark-purple: #7c3aed;
     --piui-mark-pink: #db2777;
     --piui-mark-gray: #6b7280;
+    --piui-mark-black: #27272a;
   }
 }

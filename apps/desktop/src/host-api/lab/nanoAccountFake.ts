@@ -11,7 +11,7 @@ import { NANO_BUSINESS_PROTOCOL } from '../../../../../contracts/nano-business-v
 import type { LabEventBus } from './labBus';
 import type { LabClock } from './labClock';
 import type { LabHandlers } from './labHandlers';
-import { decodeArgument, enumOf, object, string } from './labSchema';
+import { arrayOf, decodeArgument, enumOf, object, option, string } from './labSchema';
 import { createLabNanoAvatar } from './nanoAvatarFake';
 
 /**
@@ -38,6 +38,9 @@ export type LabNanoScenario = (typeof LAB_NANO_SCENARIOS)[number];
 export const LAB_NANO_SIGN_IN_MS = 1_000;
 const DICTATION_MS = 400;
 export const LAB_NANO_DICTATION_TEXT = 'This is synthetic dictated text.';
+const CHAT_TITLE_MS = 150;
+/** What the fake model names every conversation; a second naming keeps the title it was given. */
+export const LAB_NANO_CHAT_TITLE = 'Synthetic chat title';
 
 export function nanoScenarioFromSearch(search: string): LabNanoScenario {
   const requested = new URLSearchParams(search).get('nano');
@@ -323,6 +326,21 @@ export function createLabNanoAccount(scenario: LabNanoScenario, bus: LabEventBus
       if (entitlements.credits.balance <= 0) throw refusal('credits-exhausted');
       await clock.delay(DICTATION_MS);
       return { text: LAB_NANO_DICTATION_TEXT };
+    },
+    nano_chat_title_v1: async (args) => {
+      const request = decodeArgument<{ messages: { role: string; text: string }[]; currentTitle?: string | null }>(
+        args,
+        'request',
+        object({ messages: arrayOf(object({ role: enumOf(['user', 'assistant']), text: string })), currentTitle: option(string) }),
+      );
+      requireLive();
+      requireSignedIn();
+      const entitlements = status.entitlements;
+      if (status.capabilities?.gateway !== true || entitlements === null || !entitlements.features.localAgent) throw refusal('feature-unavailable');
+      if (!entitlements.modes.some((mode) => mode.available && ['free', 'fast', 'auto'].includes(mode.id))) throw refusal('mode-locked');
+      if (request.messages.length === 0 || request.messages.length > 8 || request.messages.every((message) => message.text.trim() === '')) throw refusal('invalid');
+      await clock.delay(CHAT_TITLE_MS);
+      return { title: request.currentTitle?.trim() || LAB_NANO_CHAT_TITLE };
     },
   };
 

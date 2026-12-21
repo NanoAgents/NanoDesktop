@@ -49,4 +49,15 @@ describe('the unsent recording bar', () => {
     pending.release('a');
     expect(render(DictationPending, { props: { scope: SCOPE, onText: () => undefined, source, pending } }).body).toContain('Retry');
   });
+
+  it('shows a recording of several segments as one, with the time of what is left', async () => {
+    const pending = new PendingRecordings(undefined, () => 2);
+    for (const part of [0, 1, 2]) {
+      await pending.put({ id: 'long', scope: SCOPE, part, blob: new Blob([new Uint8Array(3)]), mimeType: 'audio/webm', durationMs: 300_000, createdAt: 1, reason: part === 0 ? 'failed' : 'unsent' });
+    }
+    const source = new DictationSource({ settings: async () => { throw new Error('not read'); } }, { canDictate: true, dictationMaxBytes: 5_000_000 });
+    const body = render(DictationPending, { props: { scope: SCOPE, onText: () => undefined, source, pending } }).body;
+    expect(body).toContain('Recording 15:00 was not transcribed');
+    expect(body.match(/<button/g)).toHaveLength(3);
+  });
 });

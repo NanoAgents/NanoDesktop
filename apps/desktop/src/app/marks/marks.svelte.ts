@@ -1,3 +1,5 @@
+import { DEFAULT_ICON, isProjectColor, isProjectIcon, nextProjectColor, type ProjectColor, type ProjectIcon } from './projectIcons';
+
 /** Marks on chats and projects: local UI metadata per device, never sent to a harness or the host. */
 export const MARKS_STORAGE_KEY = 'piui.marks.v1';
 
@@ -5,7 +7,11 @@ export const MARK_SHAPES = ['circle', 'square', 'diamond', 'triangle', 'star', '
 export const MARK_COLORS = ['red', 'orange', 'yellow', 'green', 'teal', 'blue', 'purple', 'pink', 'gray'] as const;
 export type MarkShape = (typeof MARK_SHAPES)[number];
 export type MarkColor = (typeof MARK_COLORS)[number];
-export type Mark = { kind: 'emoji'; value: string } | { kind: 'shape'; shape: MarkShape; color: MarkColor };
+/** An icon on a colored badge: how a project looks in the sidebar and on its chats' tabs (ADR-101). */
+export type Mark =
+  | { kind: 'emoji'; value: string }
+  | { kind: 'shape'; shape: MarkShape; color: MarkColor }
+  | { kind: 'icon'; icon: ProjectIcon; color: ProjectColor };
 export interface MarksMap {
   projects: Record<string, Mark>;
   sessions: Record<string, Mark>;
@@ -35,6 +41,10 @@ export function validMark(value: unknown): Mark | undefined {
     if ((MARK_SHAPES as readonly unknown[]).includes(shape) && (MARK_COLORS as readonly unknown[]).includes(color)) {
       return { kind: 'shape', shape: shape as MarkShape, color: color as MarkColor };
     }
+  }
+  if (entry.kind === 'icon') {
+    const { icon, color } = entry;
+    if (isProjectIcon(icon) && isProjectColor(color)) return { kind: 'icon', icon, color };
   }
   return undefined;
 }
@@ -139,6 +149,29 @@ export class Marks {
 
   forgetSession(id: string): void {
     this.update('sessions', id, undefined);
+  }
+
+  /**
+   * Gives each project without a mark its own color, once, in registry order: the color the fewest
+   * projects use. A mark of a newer build counts as a mark. Personal chats are not passed in.
+   */
+  ensureProjectDefaults(projectIds: readonly string[]): void {
+    const live = new Set(projectIds);
+    const used: ProjectColor[] = [];
+    for (const [id, mark] of Object.entries(this.map.projects)) if (live.has(id) && mark.kind === 'icon') used.push(mark.color);
+    const added: Record<string, Mark> = {};
+    for (const id of projectIds) {
+      if (id === '__proto__' || id === '' || id.length > MAX_KEY) continue;
+      if (Object.hasOwn(this.map.projects, id) || Object.hasOwn(this.rest.projects, id) || Object.hasOwn(added, id)) continue;
+      if (this.size('projects') + Object.keys(added).length >= MAX_ENTRIES) break;
+      const color = nextProjectColor(used);
+      used.push(color);
+      added[id] = { kind: 'icon', icon: DEFAULT_ICON, color };
+    }
+    if (Object.keys(added).length === 0) return;
+    const map = { ...this.map, projects: { ...this.map.projects, ...added } };
+    this.map = map;
+    writeStored(map, this.rest);
   }
 
   private size(group: keyof MarksMap): number {

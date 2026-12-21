@@ -12,10 +12,10 @@ retry. What a person said must never be lost to a failed request.
 
 ## Decision
 
-- **Longer recordings.** The limit is ten minutes, at 32 kbps, so a full clip is
-  about 2.4 MB. The clock reads `m:ss / 10:00` and turns to the warning colour
-  in the last 30 seconds. Reaching the limit stops and transcribes the clip as
-  before, with a toast. The host's transcription timeout is 300 s.
+- **Longer recordings.** The limit was ten minutes, at 32 kbps, so a full clip
+  is about 2.4 MB. ADR-100 removed it: a recording is cut into segments of five
+  minutes, and what this ADR says about a clip holds for each segment. The host's
+  transcription timeout is 300 s.
 - **A recording is never lost.** It is saved while it is made and before it is
   sent, so a failed request, a closed or reloaded app and a crash all leave it
   on this computer.
