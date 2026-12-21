@@ -120,8 +120,8 @@ it is offered in Settings → About.
 
 What users get: Settings → About shows the version, **Check for updates**,
 release notes and **Download and restart** behind a confirmation. **Check for
-updates automatically** is off by default; when turned on, Nano Desktop checks well after
-start and once a day, and only shows a notice. Every download is verified
+updates automatically** is on until the person turns it off (ADR-103): Nano Desktop checks well after
+start and once a day, and only shows a download button beside Settings in the sidebar. Every download is verified
 against the built-in public key before anything runs; Nano Desktop stops running chats
 and pipeline steps as it does on quit, installs and restarts.
 

@@ -8,6 +8,19 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 No changes yet.
 
+## [0.3.40] - 2026-12-22
+
+### Sidebar
+
+- Chats and projects read as a calm list: larger rows, project names in regular weight, no chevrons (an open folder shows an expanded project) and no tree lines under linked chats.
+- A chat's status dot sits left of its title, and project buttons appear only on hover or focus, so titles keep the whole row.
+- Settings is now an icon beside your account.
+
+### Updates
+
+- When a newer version is available, a round download button appears left of Settings. It asks before installing, shows download progress and replaces the update notice.
+- Nano Desktop now checks for updates automatically until you turn it off in Settings → About. A choice you already saved is kept.
+
 ## [0.3.39] - 2026-12-21
 
 ### Company

@@ -4,7 +4,6 @@ import type { LabUpdateScenario } from '../../host-api/lab/appUpdateFake';
 import { labHost } from '../../host-api/lab/labTestKit';
 import { toasts } from '../../lib/ui';
 import { AppUpdates, megabytes, progressPercent, releaseNotes } from './appUpdates.svelte';
-import { watchUpdateNotices } from './updateNotices';
 
 /** A client over the UI Lab host that records every host call. */
 function labClient(updates: LabUpdateScenario | undefined, calls: string[] = []): AppUpdateClient {
@@ -55,14 +54,6 @@ describe('updates in a build without updater keys', () => {
       await expect(host.invoke(command, args)).rejects.toMatchObject({ code: 'not-configured' });
     }
     await expect(host.invoke('app_update_restart_v1')).rejects.toMatchObject({ code: 'invalid' });
-  });
-
-  it('shows no update notice', async () => {
-    const calls: string[] = [];
-    const stop = await watchUpdateNotices(() => undefined, labClient(undefined, calls));
-    stop();
-    expect(calls).toEqual(['app_update_status_v1']);
-    expect(toasts.items).toEqual([]);
   });
 });
 
@@ -159,32 +150,6 @@ describe('updates in a configured build', () => {
     expect(updates.error).toBe(APP_UPDATE_ERROR_COPY['settings-failed']);
     expect(updates.status?.autoCheck).toBe(false);
     expect(updates.action).toBeUndefined();
-    updates.dispose();
-  });
-
-  it('announces a version found by an automatic check once', async () => {
-    const opened = vi.fn();
-    const stop = await watchUpdateNotices(opened, labClient('available'));
-    expect(toasts.items).toHaveLength(1);
-    const [toast] = toasts.items;
-    expect(toast?.title).toBe('Nano Desktop 0.2.1 is available');
-    expect(toast?.duration).toBe(0);
-    toast?.action?.run();
-    expect(opened).toHaveBeenCalledOnce();
-    stop();
-  });
-
-  it('does not announce what the person found with a manual check', async () => {
-    const client = labClient('bad-signature');
-    const stop = await watchUpdateNotices(() => undefined, client);
-    const updates = new AppUpdates(client);
-    await updates.load();
-    const checking = updates.check();
-    await vi.advanceTimersByTimeAsync(1_000);
-    await checking;
-    expect(updates.status?.available?.version).toBe('0.2.1');
-    expect(toasts.items).toEqual([]);
-    stop();
     updates.dispose();
   });
 });

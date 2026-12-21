@@ -287,7 +287,8 @@ answers `app_update_status_v1`, but only a build whose Tauri configuration
 carries `plugins.updater` (a minisign public key and HTTPS endpoints, added by
 `scripts/release-config.mjs` at release time) registers the Tauri updater;
 otherwise `configured` is false and nothing contacts the network. Automatic
-checks follow the host-saved `autoCheck` preference (off by default) and never
+checks follow the host-saved `autoCheck` preference (on until the person turns
+it off, ADR-103) and never
 install. `app_update_install_v1` names the exact version the last check found;
 the updater verifies the minisign signature before anything is written or run.
 Refusals are typed `{code}` values (`not-configured`, `signature-invalid`, …);
