@@ -40,6 +40,24 @@ async function openFromTab(lab: Lab, title: string, item: 'Open to the right' | 
 }
 
 test.describe('chat tabs', () => {
+  test('pinned and ordinary tabs share width and scroll at the minimum', async ({ lab, page }) => {
+    await lab.open();
+    await openChats(lab, [LISBON, CACHE, LIFETIMES]);
+    await tab(lab, CACHE).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Pin tab', exact: true }).click();
+    const strip = page.getByRole('tablist', { name: 'Open chats' });
+    const widths = () => strip.getByRole('tab').evaluateAll((buttons) => buttons.map((b) => b.getBoundingClientRect().width));
+    expect(await widths()).toEqual([220, 220, 220]);
+    await lab.showMoreChats('piui');
+    await openChats(lab, [TRANSPORT, CRASH]);
+    const sizes = await widths();
+    expect(Math.max(...sizes) - Math.min(...sizes)).toBeLessThan(1);
+    await page.setViewportSize({ width: 480, height: 800 });
+    expect(await widths()).toEqual([120, 120, 120, 120, 120]);
+    await strip.getByRole('tab').first().press('End');
+    await expect(strip.getByRole('tab').last()).toBeInViewport({ ratio: 1 });
+  });
+
   test('pinning a tab keeps it first and protects it from Close other tabs', async ({ lab, page }) => {
     await lab.open();
     await openChats(lab, [LISBON, CACHE, LIFETIMES]);

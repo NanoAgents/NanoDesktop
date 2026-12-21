@@ -52,6 +52,8 @@ gauges, current selection and popovers, never a whole screen of glow.
   use are never hidden.
 - Show one contextual inspector. Chat details belong to chats; agent settings
   belong to the selected graph node. Do not stack unrelated inspectors.
+- Chat tabs share one width (120–220px), including pinned tabs. Use hover and
+  selection backgrounds instead of dividers. Scroll horizontally at minimum width.
 - Projects have folder icons, consistent rows, hover and selection. Chats use
   a conversation icon. Remove duplicate captions and status noise.
 - Use explicit labels: Library, Instructions, Input, Permissions, Resources.

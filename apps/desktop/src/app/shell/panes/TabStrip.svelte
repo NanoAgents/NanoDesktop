@@ -320,8 +320,8 @@
     display: flex;
     align-items: center;
     flex: 0 1 auto;
-    min-width: 0;
-    max-width: 240px;
+    width: 220px;
+    min-width: 120px;
     color: var(--piui-text-muted);
   }
   .tab::after {
@@ -355,6 +355,7 @@
   }
   .tab__main {
     display: flex;
+    flex: 1;
     align-items: center;
     gap: 6px;
     min-width: 0;
