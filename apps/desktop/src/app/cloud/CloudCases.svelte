@@ -18,6 +18,7 @@
   import CaseRecovery from './CaseRecovery.svelte';
   import CaseWorkCreate from './CaseWorkCreate.svelte';
   import CaseWorkFeed from './CaseWorkFeed.svelte';
+  import CaseKnowledge from './CaseKnowledge.svelte';
 
   let { owner, workspaceName }: { owner: WorkLocationStore; workspaceName: string | undefined } = $props();
   // The enclosing shell keys the entire pane by cloudOwnerGeneration.
@@ -158,6 +159,11 @@
         <p>{$t('To return this case to its owner, open it in Nano Cloud.')}</p>
       {:else}
         <p>{$t('Handover and withdrawal are available in Nano Cloud.')}</p>
+      {/if}
+      {#if live && feed.knowledge}
+        {#key [live.card.id, live.card.revision, live.deskVersion].join('/')}
+          <CaseKnowledge {feed} view={live} seed={{ question: live.card.title, service: null, onDate: null }} />
+        {/key}
       {/if}
       {#if live && feed.desk && feed.workFeed}
         {#key [live.card.id, live.deskVersion].join('/')}

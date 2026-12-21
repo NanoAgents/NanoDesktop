@@ -97,7 +97,7 @@ export const nanoRu: Readonly<Record<string, string>> = {
   'Accept work': 'Принять работу',
   'Stop receiving': 'Остановить приём',
   // Settings → Nano account
-  'Nano account': 'Аккаунт Nano',
+  'Nano account': 'Аккаунт Нано',
   'Development server': 'Сервер разработки',
   'Sign in': 'Войти',
   'Create account': 'Создать аккаунт',

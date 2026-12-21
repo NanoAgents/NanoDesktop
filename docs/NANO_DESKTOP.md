@@ -387,6 +387,27 @@ on the Nano web app (`meta.links.cloud`, default `https://hermes.nanoagents.ru/`
 - Realtime voice and the talking portrait are features of this window; local
   Nano has neither.
 
+### Company Nano window (ADR-099)
+
+A separate company server web portal can be configured in Settings → Company
+through `contracts/nano-company-v1.ts` (`nano_company_status_v1`,
+`nano_company_save_v1`, `nano_company_open_v1`, `nano_company_forget_v1`).
+
+- Kept outside `NanoHost`: public issuer, OAuth, OS credential store, relay,
+  remote access, dictation, updater and project profiles are unchanged.
+- Only the local `main` window on an app origin may call these commands; safe
+  mode, remote browsers and platforms without isolated per-window WebView
+  profiles fail closed with `'unavailable'`.
+- Stores only one validated canonical HTTPS origin (local DNS and explicit
+  ports allowed; no path, query, fragment, userinfo, IP literals, internal
+  hosts or `nanoagents.ru`) atomically in a local non-synced JSON file
+  (`nano-company-v1.json`). Saving or forgetting while the window is open is
+  refused with `'close-first'`; stale `expected` values fail with `'changed'`.
+- Opens only manually (`nano-company`), with no IPC, all WebView permissions
+  denied, exact saved HTTPS origin navigation only, no popups, no downloads,
+  no drag-and-drop, no system-browser or public fallback, and a fresh
+  disposable profile directory per open cleaned safely after close.
+
 ## 10. Pet avatar and dictation
 
 - Pet avatar: optional decoration for chats using any harness, gated by both
@@ -455,6 +476,7 @@ otherwise.
 | The server relays a browser to the wrong account (remote access) | The desktop refuses any browser without a valid signature bound to its own device id and the browser's relay session | None practical for an unpaired browser |
 | Revoked device, sign-out or expiry while remote access is on | The link closes on any account generation change; the server closes it within a request of a revocation | A running agent keeps running locally |
 | Flooding and oversized frames (remote access) | 256 KiB frames, two browsers per device, eight requests in flight per browser, a 64 MiB result cap, 600 messages a minute on the server | A paired browser can still spend the account's credits by prompting, as at the keyboard |
+| Untrusted or stale company server origin in `nano-company` (ADR-099) | Strict HTTPS DNS-origin validation, optimistic `expected` and generation checks, zero IPC, all WebView permissions denied, exact-origin navigation only, no popups/downloads/drag-and-drop, no public or system-browser fallback, fresh disposable profile per open with reparse-safe cleanup, fail-closed on unsupported platforms | A person who knowingly saves a wrong HTTPS domain signs in to that site inside the isolated window; same-user malware is outside the host boundary |
 
 Non-goals: OS isolation of the agent (Pi has none and Windows containment only
 ends process trees), protection against malware running as the user, hiding

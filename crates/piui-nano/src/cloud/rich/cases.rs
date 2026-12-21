@@ -2,12 +2,17 @@
 //! epoch, file registry and request cancellation of the rich transport.
 //! A lost command response is checked by request id, never posted again.
 mod files;
+mod knowledge;
 mod post;
 mod types;
 mod work;
 
 pub(crate) use files::CsvGrant;
 pub use files::{PickTicket, SaveTicket};
+pub use knowledge::{
+    SourceAccess, SourceBundle, SourceConflict, SourceDiscrepancy, SourceKind, SourceOpenRequest,
+    SourceQuestionRequest, SourceRef, SourceScope, SourceVerifyRequest, VerifiedSource,
+};
 pub use types::*;
 pub(crate) use work::WorkMaterialGrant;
 pub use work::{

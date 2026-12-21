@@ -1,5 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import Building from '@lucide/svelte/icons/building';
+  import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import CreditCard from '@lucide/svelte/icons/credit-card';
   import ExternalLink from '@lucide/svelte/icons/external-link';
   import Lock from '@lucide/svelte/icons/lock';
@@ -10,7 +12,6 @@
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import { language, t } from '../../features/locale/language';
   import { NANO_ACCOUNT_ERROR_COPY } from '../../host-api/nanoAccountClient';
-  import { businessScopeOf } from '../../host-api/subscriptionCounters';
   import { Badge, Button, Skeleton, Spinner, Switch } from '../../lib/ui';
   import { nanoAccount as sharedAccount, type NanoAccount } from '../nano/nanoAccount.svelte';
   import { nanoPetPreference } from '../nano/nanoPetPreference.svelte';
@@ -18,9 +19,6 @@
   import type { NanoRemote } from '../nano/nanoRemote.svelte';
   import { NANO_TIER_COPY, creditsFraction, creditsLevel, creditsText, lockCopy, retryAction } from '../nano/nanoView';
   import RemoteAccessSettings from './RemoteAccessSettings.svelte';
-  import NanoSubscriptionCounters from './NanoSubscriptionCounters.svelte';
-  import NanoPractice from './NanoPractice.svelte';
-  import NanoWorkText from './NanoWorkText.svelte';
 
   interface Props {
     /** Safe mode: Nano is not contacted, so only the local sign-out is offered. */
@@ -31,14 +29,21 @@
     remote?: NanoRemote;
     /** Opens Settings → About, where updates live (a too-old client is told to update). */
     onOpenUpdates?: () => void;
+    /** Opens Settings → Company, where organization settings and employer-paid tools live. */
+    onOpenCompany?: () => void;
     onReceiveWork?: () => void;
   }
-  let { safeMode, account = sharedAccount, remote = undefined, onOpenUpdates = () => {}, onReceiveWork = undefined }: Props = $props();
+  let {
+    safeMode,
+    account = sharedAccount,
+    remote = undefined,
+    onOpenUpdates = () => {},
+    onOpenCompany = undefined,
+    onReceiveWork = undefined,
+  }: Props = $props();
 
   const status = $derived(account.status);
   const accountState = $derived(account.state);
-  const currentWorkspace = $derived(status?.workspaces.find((workspace) => workspace.id === status?.selectedWorkspaceId));
-  const businessScope = $derived(!safeMode && !remoteMode ? businessScopeOf(status) : undefined);
   const entitlements = $derived(account.entitlements);
   const credits = $derived(account.credits);
   const locale = $derived($language === 'ru' ? 'ru-RU' : 'en-US');
@@ -243,14 +248,19 @@
     </ul>
   {/if}
 
-  {#if businessScope && currentWorkspace && currentWorkspace.id === businessScope.workspaceId}
-    {@const scope = businessScope}
-    {#key JSON.stringify([status.server.origin, scope.deviceId, scope.workspaceId, scope.custodyStamp])}
-      <NanoWorkText {scope} origin={status.server.origin}
-        maxRequestBytes={entitlements?.workspaceId === scope.workspaceId ? entitlements.limits.maxRequestBytes : undefined} />
-      <NanoSubscriptionCounters {scope} workspaceName={currentWorkspace.name} />
-      <NanoPractice {scope} origin={status.server.origin} />
-    {/key}
+  {#if !remoteMode && onOpenCompany}
+    <div class="rows company-entry">
+      <div class="row">
+        <div class="row__text">
+          <span class="company-entry__title"><Building size={15} /><strong>{$t('Company')}</strong></span>
+          <small>{$t('Work requests, practice, counters and company sections')}</small>
+        </div>
+        <Button size="sm" variant="ghost" onclick={onOpenCompany}>
+          {$t('Open company settings')}
+          {#snippet trailing()}<ChevronRight />{/snippet}
+        </Button>
+      </div>
+    </div>
   {/if}
 
   {#if status.credentialStore === 'memory'}
@@ -482,9 +492,31 @@
     background: var(--piui-danger-surface);
     color: var(--piui-danger-text);
   }
+  .company-entry {
+    margin-top: var(--piui-space-6);
+  }
+  .company-entry__title {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--piui-space-2);
+  }
+  .company-entry__title :global(svg) {
+    flex: none;
+    color: var(--piui-text-muted);
+  }
   .notice--warning {
     border: 1px solid var(--piui-border-subtle);
     background: var(--piui-bg-sunken);
     color: var(--piui-text);
+  }
+  @media (max-width: 560px) {
+    .row {
+      flex-wrap: wrap;
+      gap: var(--piui-space-2);
+    }
+    .select {
+      width: 100%;
+      min-width: 0;
+    }
   }
 </style>

@@ -736,4 +736,9 @@ export const shellRu: Readonly<Record<string, string>> = {
   "Templates": "Шаблоны",
   "No runs yet": "Запусков пока нет",
   "First or last card in a column": "Первая или последняя карточка в колонке",
+  "Company": "Компания",
+  "Search settings": "Поиск настроек",
+  "Search settings…": "Поиск настроек…",
+  "Clear search": "Очистить поиск",
+  "No matching settings": "Подходящих настроек не найдено",
 };

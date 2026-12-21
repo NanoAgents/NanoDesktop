@@ -2201,3 +2201,13 @@ See [the decision](adr/080-connected-execution-hosts.md).
 
 Simple hides advanced entry points and nothing else; Full is the default. A new installation is asked
 once. See [the decision](adr/098-interface-modes.md).
+
+## ADR-099 — Isolated company Nano web window
+
+Settings → Company saves one validated company HTTPS origin (local DNS and explicit ports allowed,
+without path, query, fragment, userinfo or public Nano hosts) in a local non-synced JSON file and
+manually opens an isolated `nano-company` window with zero IPC, all WebView permissions denied,
+exact-origin HTTPS navigation only, no secondary windows, downloads or drag-and-drop, and a fresh
+disposable profile directory per open. Platforms without host-isolated WebView profiles fail closed.
+Public Nano account, relay, remote access, dictation, keychain and updater are unchanged.
+See [the decision](adr/099-nano-company-window.md).

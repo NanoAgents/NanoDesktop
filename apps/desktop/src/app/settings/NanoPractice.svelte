@@ -15,11 +15,15 @@
   } from '../../host-api/subscriptionCounters';
   import { PracticeStore, type PracticeJournal } from './nanoPracticeStore';
 
-  let { scope, origin }: { scope: NanoBusinessScopeV1; origin: string } = $props();
+  let { scope, origin, onAvailabilityChange = undefined }: {
+    scope: NanoBusinessScopeV1; origin: string;
+    onAvailabilityChange?: (state: 'loading' | 'available' | 'unavailable') => void;
+  } = $props();
   let offer = $state<NanoPracticeOfferV1>();
   let store = $state.raw<PracticeStore>();
   let journal = $state<PracticeJournal>();
   let busy = $state(false);
+  let loaded = $state(false);
   let unavailable = $state(false);
   let staleReport = $state(false);
   let saved = $state(false);
@@ -28,10 +32,16 @@
   const locale = $derived($language === 'ru' ? 'ru-RU' : 'en-US');
   const date = (value: string): string => new Date(value).toLocaleDateString(locale);
 
+  $effect(() => {
+    onAvailabilityChange?.(!loaded ? 'loading' : offer ? 'available' : 'unavailable');
+  });
+
   onMount(() => {
     void api.practice(scope).then((preview) => {
       if (alive) offer = preview;
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => {
+      if (alive) loaded = true;
+    });
     return () => { alive = false; journal = undefined; };
   });
 

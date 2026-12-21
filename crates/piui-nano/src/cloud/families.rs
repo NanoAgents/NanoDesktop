@@ -30,6 +30,8 @@ pub(super) const IMPLEMENTED_FAMILIES: &[(&str, u64)] = &[
     ("assistantcreate", 1),
     ("departmentassistants", 1),
     ("businessknowledge", 1),
+    // `cloud::rich::cases::knowledge`; the four `nano_cloud_sources_*_v1` commands.
+    ("businesssources", 1),
     ("businessforms", 1),
     ("businesspeople", 1),
     ("businessusage", 1),
@@ -315,13 +317,18 @@ pub(super) fn context(
             families.retain(|pair| pair.id != family || pair.version != 2);
         }
     }
-    // A personal report mark and regular work cases both build on business/2
+    // A personal report mark, regular work cases and company sources of an
+    // open case all build on business/2
     // (desk, receipts and case views). Without business/2 they are ignored.
     if !families
         .iter()
         .any(|pair| pair.id == "business" && pair.version == 2)
     {
-        families.retain(|pair| pair.id != "businessbookmark" && pair.id != "businesswork");
+        families.retain(|pair| {
+            pair.id != "businessbookmark"
+                && pair.id != "businesswork"
+                && pair.id != "businesssources"
+        });
     }
     families.sort();
     let current = NanoCloudLocationContextV2 {
@@ -439,5 +446,33 @@ mod tests {
             .unwrap()
             .is_none()
         );
+    }
+
+    #[test]
+    fn company_sources_need_the_case_scope_and_ignore_navigation() {
+        let offered = |families: Value| {
+            context(document(families), "ws_1", 7, IMPLEMENTED_FAMILIES)
+                .unwrap()
+                .unwrap()
+                .1
+                .families
+                .iter()
+                .any(|pair| pair.id == "businesssources" && pair.version == 1)
+        };
+        let base = [
+            json!({"id":"conversations","version":1}),
+            json!({"id":"business","version":1}),
+        ];
+        let sources = json!({"id":"businesssources","version":1});
+        let report = json!({"id":"business","version":2});
+        let navigation = json!({"id":"businessknowledge","version":1});
+        assert!(offered(json!([base[0], base[1], report, sources])));
+        // Without business/2 there is no case scope to read sources under.
+        assert!(!offered(json!([base[0], base[1], sources])));
+        // The navigation family of 0.3.37 does not imply sources; a future version is ignored.
+        assert!(!offered(json!([base[0], base[1], report, navigation])));
+        assert!(!offered(
+            json!([base[0], base[1], report, {"id":"businesssources","version":2}])
+        ));
     }
 }

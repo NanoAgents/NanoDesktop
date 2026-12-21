@@ -9,6 +9,9 @@ import type {
 import { cloudCaseClient } from '../../host-api/nanoCloudCases';
 import { CaseFailure, cloudCaseActions, validReceipt } from '../../host-api/nanoCloudCasesV2';
 import { cloudWorkCaseActions, validWorkReceipt } from '../../host-api/nanoCloudWorkCases';
+import { cloudSourceActions } from '../../host-api/nanoCloudSources';
+import { cloudShortcutClient } from '../../host-api/nanoCloudAssistants';
+import { NANO_CLOUD_SOURCES_FAMILY_V1 } from '../../../../../contracts/nano-cloud-sources-v1';
 import { nanoCloudError, NANO_CLOUD_ERROR_COPY } from '../../host-api/nanoCloudErrors';
 import { requestFence, sameHostFence } from '../../shared/location/workLocation';
 import { hasCloudFamily } from '../../shared/location/cloudFamilies';
@@ -112,6 +115,8 @@ export class CaseFeed {
   private readonly base: ReturnType<typeof cloudCaseClient>;
   readonly client: ReturnType<typeof cloudCaseActions> | undefined;
   readonly workClient: ReturnType<typeof cloudWorkCaseActions> | undefined;
+  readonly sourcesClient: ReturnType<typeof cloudSourceActions> | undefined;
+  private readonly shortcut: ReturnType<typeof cloudShortcutClient> | undefined;
 
   constructor(owner: WorkLocationStore) {
     this.owner = owner;
@@ -129,6 +134,10 @@ export class CaseFeed {
     this.client = hasCloudFamily(owner.offered, { id: 'business', version: 2 }) ? cloudCaseActions(current) : undefined;
     this.workClient = this.client && hasCloudFamily(owner.offered, { id: 'businesswork', version: 1 })
       ? cloudWorkCaseActions(current) : undefined;
+    // Company sources share the case scope; opening Usage and costs uses the existing section shortcut.
+    this.sourcesClient = this.client ? cloudSourceActions(current) : undefined;
+    const offered = owner.offered;
+    this.shortcut = offered ? cloudShortcutClient(offered, current) : undefined;
   }
 
   get live(): CaseView | undefined {
@@ -143,6 +152,16 @@ export class CaseFeed {
   /** The server declares regular work cases (`businesswork` 1) for this owner. */
   get workCases(): boolean {
     return !!this.workClient && hasCloudFamily(this.owner.offered, { id: 'businesswork', version: 1 });
+  }
+
+  /** The server declares company sources (`businesssources` 1) for this owner. Presentation only. */
+  get knowledge(): boolean {
+    return !!this.sourcesClient && hasCloudFamily(this.owner.offered, NANO_CLOUD_SOURCES_FAMILY_V1);
+  }
+
+  /** The Usage and costs web section (`businessusage` 1) is declared. */
+  get paidInCloud(): boolean {
+    return !!this.shortcut?.allows('usage');
   }
 
   /** A mark was refused or is stale: read this card again quietly. Filter, search and position stay. */
@@ -326,6 +345,19 @@ export class CaseFeed {
     try { await this.base.open('business', id); }
     catch (error) { this.problem(error); }
     finally { this.opening = false; }
+  }
+
+  /** Opens the Usage and costs web section. Nothing is sent from the case. */
+  async openPaidSources() {
+    const shortcut = this.shortcut;
+    if (!this.mounted || this.loading || this.opening || this.writing || !shortcut?.allows('usage')) return;
+    this.opening = true;
+    this.notice = undefined;
+    try { await shortcut.open('usage'); }
+    catch (error) {
+      if (lostOwner.includes(codeOf(error))) this.problem(error);
+      else this.notice = 'This company section is unavailable. Check your access in the cloud.';
+    } finally { this.opening = false; }
   }
 
   async save(view: CaseView, file: NanoCloudCaseFileV1) {

@@ -20,6 +20,7 @@
   import SquarePlus from '@lucide/svelte/icons/square-plus';
   import UsersRound from '@lucide/svelte/icons/users-round';
   import UserPlus from '@lucide/svelte/icons/user-plus';
+  import Building from '@lucide/svelte/icons/building';
   import UserRound from '@lucide/svelte/icons/user-round';
   import Cloud from '@lucide/svelte/icons/cloud';
   import LayoutDashboard from '@lucide/svelte/icons/layout-dashboard';
@@ -234,6 +235,9 @@
                 {#if !remoteMode}
                 <Command.Item class="palette__item" value="action:nano-account" keywords={[$t('Nano account'), 'nano', 'account', 'sign in', 'credits', 'аккаунт']} onSelect={() => run(() => store.navigate({ name: 'settings', section: 'nano' }))}>
                   <UserRound size={15} /><span>{$t('Nano account')}</span>
+                </Command.Item>
+                <Command.Item class="palette__item" value="action:company" keywords={[$t('Company'), 'company', 'organization', 'corporate', 'workspace', 'work', 'practice', 'counters', 'компания', 'организация', 'корпоративный', 'практика', 'счётчики']} onSelect={() => run(() => store.navigate({ name: 'settings', section: 'company' }))}>
+                  <Building size={15} /><span>{$t('Company')}</span>
                 </Command.Item>
                 {#if !remoteMode && nanoAccount.canUseCloud}
                   <Command.Item class="palette__item" value="action:nano-cloud" keywords={[$t('Open Nano Cloud'), 'nano', 'cloud', 'облако']} onSelect={() => run(showCloud)}>

@@ -25,7 +25,10 @@
  * `businessbookmark` 1 is the personal "continue from this line" mark of a
  * business/2 report (`nano-cloud-cases-v2.ts`). `businesswork` 1 is regular
  * organization work cases without CSV (`nano-cloud-work-cases-v1.ts`). The
- * host offers either only together with business 2.
+ * host offers either only together with business 2. `businesssources` 1 is
+ * the search, check and opening of confirmed company sources from an open
+ * case (`nano-cloud-sources-v1.ts`); the host also offers it only with
+ * business 2. It is independent of the navigation family `businessknowledge` 1.
  */
 import type {
   CloudWorkLocationV1,
@@ -52,6 +55,7 @@ export const CLOUD_FAMILY_VERSIONS_V2 = {
   assistantcreate: [1],
   departmentassistants: [1],
   businessknowledge: [1],
+  businesssources: [1],
   businessforms: [1],
   businesspeople: [1],
   businessusage: [1],
