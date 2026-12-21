@@ -54,6 +54,11 @@ function labPluginFrames(): Plugin {
 
 export default defineConfig(({ mode }) => ({
   plugins: [svelte(), labPluginFrames()],
+  // Discover the lazy case list and file actions together. A second optimizer
+  // pass otherwise reloads the UI Lab while the first case is being opened.
+  optimizeDeps: {
+    include: ['@lucide/svelte/icons/arrow-right', '@lucide/svelte/icons/file-plus-2'],
+  },
   clearScreen: false,
   // Compile browser chrome separately so Rollup cannot split the main startup
   // bundle around code the workbench never needs to load.
