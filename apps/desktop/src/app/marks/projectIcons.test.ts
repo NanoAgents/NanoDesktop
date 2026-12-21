@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_COLOR_ORDER, PROJECT_COLORS, PROJECT_ICONS, isProjectColor, isProjectIcon, nextProjectColor, searchProjectIcons } from './projectIcons';
+import { DEFAULT_COLOR_ORDER, PROJECT_COLORS, PROJECT_ICON_IDS, isProjectColor, isProjectIcon, nextProjectColor } from './projectIcons';
+import { PROJECT_ICONS, searchProjectIcons } from './projectIconSearch';
 
 const ids = (query: string): string[] => searchProjectIcons(query).map((icon) => icon.id);
 
@@ -8,6 +9,7 @@ describe('project colors and icons', () => {
     expect(PROJECT_COLORS).toEqual(['black', 'red', 'orange', 'yellow', 'green', 'blue', 'purple', 'pink']);
     expect([...DEFAULT_COLOR_ORDER].sort()).toEqual([...PROJECT_COLORS].sort());
     expect(PROJECT_ICONS).toHaveLength(29);
+    expect(PROJECT_ICONS.map((icon) => icon.id)).toEqual([...PROJECT_ICON_IDS]);
     expect(new Set(PROJECT_ICONS.map((icon) => icon.id)).size).toBe(29);
     expect(new Set(PROJECT_ICONS.map((icon) => icon.label)).size).toBe(29);
     for (const icon of PROJECT_ICONS) expect(icon.keywords.trim(), icon.id).not.toBe('');

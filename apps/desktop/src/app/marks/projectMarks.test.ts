@@ -4,7 +4,9 @@ import { MARKS_STORAGE_KEY, Marks, marks, parseMarks, parseStoredMarks, validMar
 import ProjectMark from './ProjectMark.svelte';
 import ProjectMarkPicker from './ProjectMarkPicker.svelte';
 import { PROJECT_ICON_COMPONENTS } from './projectIconComponents';
-import { PROJECT_COLORS, PROJECT_ICONS } from './projectIcons';
+import { PROJECT_COLORS } from './projectIcons';
+import { ensureProjectDefaults } from './projectDefaults';
+import { PROJECT_ICONS } from './projectIconSearch';
 
 const terminal: Mark = { kind: 'icon', icon: 'terminal', color: 'red' };
 const rocket: Mark = { kind: 'emoji', value: '🚀' };
@@ -68,13 +70,13 @@ describe('ensureProjectDefaults', () => {
   it('gives projects without a mark different colors in order, once', () => {
     const store = memoryStorage();
     const marks = new Marks();
-    marks.ensureProjectDefaults(['a', 'b', 'c']);
+    ensureProjectDefaults(marks, ['a', 'b', 'c']);
     expect(marks.project('a')).toEqual({ kind: 'icon', icon: 'folder', color: 'blue' });
     expect(marks.project('b')).toEqual({ kind: 'icon', icon: 'folder', color: 'green' });
     expect(marks.project('c')).toEqual({ kind: 'icon', icon: 'folder', color: 'orange' });
     expect(Object.keys(saved(store).projects)).toEqual(['a', 'b', 'c']);
     marks.setProject('a', { kind: 'icon', icon: 'brain', color: 'pink' });
-    marks.ensureProjectDefaults(['a', 'b', 'c']);
+    ensureProjectDefaults(marks, ['a', 'b', 'c']);
     expect(marks.project('a')).toEqual({ kind: 'icon', icon: 'brain', color: 'pink' });
     expect(marks.project('b')).toEqual({ kind: 'icon', icon: 'folder', color: 'green' });
   });
@@ -82,8 +84,8 @@ describe('ensureProjectDefaults', () => {
   it('gives a project that appears later the color the fewest use', () => {
     memoryStorage();
     const marks = new Marks();
-    marks.ensureProjectDefaults(['a', 'b']);
-    marks.ensureProjectDefaults(['a', 'b', 'c']);
+    ensureProjectDefaults(marks, ['a', 'b']);
+    ensureProjectDefaults(marks, ['a', 'b', 'c']);
     expect(marks.project('c')).toEqual({ kind: 'icon', icon: 'folder', color: 'orange' });
   });
 
@@ -93,7 +95,7 @@ describe('ensureProjectDefaults', () => {
       [MARKS_STORAGE_KEY]: JSON.stringify({ projects: { a: rocket, b: square, c: future, gone: { kind: 'icon', icon: 'gift', color: 'blue' } }, sessions: {} }),
     });
     const marks = new Marks();
-    marks.ensureProjectDefaults(['a', 'b', 'c', 'd']);
+    ensureProjectDefaults(marks, ['a', 'b', 'c', 'd']);
     expect(marks.project('a')).toEqual(rocket);
     expect(marks.project('b')).toEqual(square);
     expect(marks.project('c')).toBeUndefined();
@@ -104,19 +106,19 @@ describe('ensureProjectDefaults', () => {
   it('writes nothing when every project already has a mark, and ignores bad ids', () => {
     const store = memoryStorage();
     const marks = new Marks();
-    marks.ensureProjectDefaults([]);
-    marks.ensureProjectDefaults(['', '__proto__']);
+    ensureProjectDefaults(marks, []);
+    ensureProjectDefaults(marks, ['', '__proto__']);
     expect(store.size).toBe(0);
-    marks.ensureProjectDefaults(['a']);
+    ensureProjectDefaults(marks, ['a']);
     const before = store.get(MARKS_STORAGE_KEY);
-    marks.ensureProjectDefaults(['a']);
+    ensureProjectDefaults(marks, ['a']);
     expect(store.get(MARKS_STORAGE_KEY)).toBe(before);
   });
 
   it('works with storage that is not there', () => {
     vi.stubGlobal('localStorage', undefined);
     const marks = new Marks();
-    marks.ensureProjectDefaults(['a']);
+    ensureProjectDefaults(marks, ['a']);
     expect(marks.project('a')?.kind).toBe('icon');
   });
 });

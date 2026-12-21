@@ -308,7 +308,7 @@
   $effect(() => {
     if (!store.catalogKnown) return;
     const ids = store.catalog.workspaces.filter((workspace) => !workspace.personal).map((workspace) => workspace.id);
-    untrack(() => marks.ensureProjectDefaults(ids));
+    void import('../marks/projectDefaults').then(({ ensureProjectDefaults }) => ensureProjectDefaults(marks, ids), () => undefined);
   });
 
   onMount(() => {

@@ -53,8 +53,7 @@ import { newChatPlacement, type PlacementRequest } from './worktrees/newChatPlac
 import { placementRequest, placements } from './worktrees/placements.svelte';
 import { REMOTE_UNAVAILABLE_COPY, remoteMode, routeAvailable } from './nano/remoteMode';
 import { nanoAccount } from './nano/nanoAccount.svelte';
-import { chatTitleHost } from '../host-api/chatTitleClient';
-import { ChatAutoTitles, autoTitleAvailable } from './chat/autoTitle';
+import type { ChatAutoTitles } from './chat/autoTitle';
 
 export type PipelineSection = 'systems' | 'runs' | 'schedules' | 'agents' | 'teams' | 'pipelines';
 export type SettingsSection = 'general' | 'nano' | 'company' | 'harnesses' | 'extensions' | 'projects' | 'worktrees' | 'background' | 'notifications' | 'macros' | 'dictation' | 'shortcuts' | 'about' | 'plugins';
@@ -276,14 +275,39 @@ export class WorkspaceStore {
   /** Automatic renames waiting for the host; a rename by the person goes after them. */
   private readonly automaticRenames = new Map<string, Promise<boolean>>();
   /** Names the chats started here after their first answer (ADR-102). */
-  private readonly autoTitles = new ChatAutoTitles({
-    storage: () => (typeof localStorage === 'undefined' ? undefined : localStorage),
-    // The remote viewer reaches only the remote allowlist; it names no chats.
-    available: () => !this.disposed && !remoteMode && autoTitleAvailable(nanoAccount.status, this.catalog.safeMode),
-    suggest: async (request) => (await chatTitleHost.suggest(request)).title,
-    titleOf: (sessionId) => this.titleOf(sessionId),
-    rename: (sessionId, title) => this.renameAutomatically(sessionId, title),
-  });
+  /** Loaded once the catalog is known (first-screen budget); until then no chat can be due for a name. */
+  private autoTitles: ChatAutoTitles | undefined;
+  private autoTitlesLoading: Promise<ChatAutoTitles> | undefined;
+
+  private loadAutoTitles(): Promise<ChatAutoTitles> {
+    if (this.autoTitles) return Promise.resolve(this.autoTitles);
+    this.autoTitlesLoading ??= Promise.all([import('./chat/autoTitle'), import('../host-api/chatTitleClient')]).then(
+      ([{ ChatAutoTitles, autoTitleAvailable }, { chatTitleHost }]) => {
+        this.autoTitles = new ChatAutoTitles({
+          storage: () => (typeof localStorage === 'undefined' ? undefined : localStorage),
+          // The remote viewer reaches only the remote allowlist; it names no chats.
+          available: () => !this.disposed && !remoteMode && autoTitleAvailable(nanoAccount.status, this.catalog.safeMode),
+          suggest: async (request) => (await chatTitleHost.suggest(request)).title,
+          titleOf: (sessionId) => this.titleOf(sessionId),
+          rename: (sessionId, title) => this.renameAutomatically(sessionId, title),
+        });
+        // Chats already open may have answered while the code loaded.
+        for (const snapshot of Object.values(this.snapshots)) this.observeTitle(snapshot);
+        return this.autoTitles;
+      },
+      (error: unknown) => {
+        this.autoTitlesLoading = undefined;
+        throw error;
+      },
+    );
+    return this.autoTitlesLoading;
+  }
+
+  /** Forgets a chat now when the code is here, else as soon as it is. */
+  private forgetAutoTitle(sessionId: string): void {
+    if (this.autoTitles) this.autoTitles.forget(sessionId);
+    else void this.loadAutoTitles().then((titles) => titles.forget(sessionId), () => undefined);
+  }
 
   constructor() {
     this.restoreChatPreferences();
@@ -711,6 +735,7 @@ export class WorkspaceStore {
       this.catalog = next;
       lazyPipelines.code?.chatPipelines.recheckAutomatic((workspaceId, sessionId) => this.automaticAllowed(workspaceId, sessionId));
       this.catalogKnown = true;
+      if (!this.autoTitles) void this.loadAutoTitles().catch(() => undefined);
       // Chats whose lead is gone (deleted from another window or a restart) lose their cached Fusion role.
       fusionMembership.prune(new Set(next.sessions.map((session) => session.id)));
       // The project chosen for Home, not the open chat's, which only shadows it while the chat is open.
@@ -770,7 +795,8 @@ export class WorkspaceStore {
   }
 
   private observeTitle(snapshot: SessionSnapshot): void {
-    if (this.autoTitles.tracks(snapshot.session.id)) void this.autoTitles.observe(snapshot).catch(() => undefined);
+    const titles = this.autoTitles;
+    if (titles?.tracks(snapshot.session.id)) void titles.observe(snapshot).catch(() => undefined);
   }
 
   /** The title a chat shows now. A snapshot can lead the catalog, so it is read first. */
@@ -781,7 +807,7 @@ export class WorkspaceStore {
 
   /** The automation may still write to the chat: the store lives, the chat is not deleted and nobody named it. */
   private mayRenameAutomatically(sessionId: string): boolean {
-    return !this.disposed && !this.deleted.has(sessionId) && this.autoTitles.tracks(sessionId);
+    return !this.disposed && !this.deleted.has(sessionId) && this.autoTitles?.tracks(sessionId) === true;
   }
 
   /** Renames a chat for the automatic title: no busy flag, no error text; the person is not told. True only when the host took the title. */
@@ -1054,7 +1080,7 @@ export class WorkspaceStore {
   /** Only a chat started from the new-chat composer is named automatically; its own first title is the one to replace. */
   private registerAutoTitle(sessionId: string, requested: string | undefined): void {
     const title = this.catalog.sessions.find((session) => session.id === sessionId)?.title ?? this.snapshots[sessionId]?.session.title ?? requested;
-    if (title !== undefined) this.autoTitles.register(sessionId, title);
+    if (title !== undefined) void this.loadAutoTitles().then((titles) => titles.register(sessionId, title), () => undefined);
   }
 
   /** A chat created through placement v1, as a v15 create result. */
@@ -1231,7 +1257,7 @@ export class WorkspaceStore {
   async rename(sessionId: string, title: string): Promise<boolean> {
     const trimmed = title.trim();
     if (!trimmed || this.sessionActionBusy) return false;
-    this.autoTitles.forget(sessionId);
+    this.forgetAutoTitle(sessionId);
     this.sessionActionBusy = true;
     try {
       // The host takes the person's title after an automatic one still on its way.
@@ -1253,7 +1279,7 @@ export class WorkspaceStore {
     const trimmed = title.trim();
     if (!trimmed) return 'Enter a chat title.';
     if (this.sessionActionBusy) return 'Another chat action is still in progress. Try again in a moment.';
-    this.autoTitles.forget(sessionId);
+    this.forgetAutoTitle(sessionId);
     this.sessionActionBusy = true;
     try {
       // The host takes the person's title after an automatic one still on its way.
@@ -1308,7 +1334,7 @@ export class WorkspaceStore {
   async deleteChat(sessionId: string): Promise<void> {
     refuseRemote();
     lazyPipelines.code?.chatPipelines.cancelAutomatic(sessionId);
-    this.autoTitles.forget(sessionId);
+    this.forgetAutoTitle(sessionId);
     await deleteWorkspaceSession(sessionId);
     this.deleted.add(sessionId);
     this.forgetChatPreferences(sessionId);

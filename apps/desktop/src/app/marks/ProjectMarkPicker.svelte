@@ -2,7 +2,8 @@
   import { t } from '../../features/locale/language';
   import { Input } from '../../lib/ui';
   import Mark from './Mark.svelte';
-  import { DEFAULT_COLOR_ORDER, PROJECT_COLORS, searchProjectIcons, type ProjectColor, type ProjectIcon } from './projectIcons';
+  import { DEFAULT_COLOR_ORDER, PROJECT_COLORS, type ProjectColor, type ProjectIcon } from './projectIcons';
+  import { searchProjectIcons } from './projectIconSearch';
   import { roving } from './roving';
 
   interface Props {

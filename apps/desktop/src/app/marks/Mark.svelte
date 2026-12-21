@@ -10,23 +10,38 @@
     star: 'M8 1l2 4.9l5 .3l-3.9 3.3l1.3 5.1L8 11.9l-4.4 2.7l1.3-5.1L1 6.2l5-.3z',
     hexagon: 'M8 1l6 3.5v7L8 15l-6-3.5v-7z',
   };
+
+  /** The icon set loads after the first screen; a folder stands in for the moment it takes. */
+  let glyphs = $state<typeof import('./projectIconComponents').PROJECT_ICON_COMPONENTS | undefined>();
+  let loading = false;
+  function loadGlyphs(): void {
+    if (loading) return;
+    loading = true;
+    void import('./projectIconComponents').then(
+      (module) => (glyphs = module.PROJECT_ICON_COMPONENTS),
+      () => (loading = false),
+    );
+  }
 </script>
 
 <script lang="ts">
   import type { Mark } from './marks.svelte';
-  import { PROJECT_ICON_COMPONENTS } from './projectIconComponents';
+  import Folder from '@lucide/svelte/icons/folder';
 
   interface Props {
     mark: Mark;
     size?: number;
   }
   let { mark, size = 14 }: Props = $props();
+  $effect(() => {
+    if (mark.kind === 'icon' && !glyphs) loadGlyphs();
+  });
 </script>
 
 {#if mark.kind === 'emoji'}
   <span class="mark mark--emoji" data-mark="emoji" style="--mark-size: {size}px" aria-hidden="true">{mark.value}</span>
 {:else if mark.kind === 'icon'}
-  {@const Glyph = PROJECT_ICON_COMPONENTS[mark.icon]}
+  {@const Glyph = glyphs?.[mark.icon] ?? Folder}
   <span class="mark mark--icon" data-mark="icon" data-mark-icon={mark.icon} data-mark-color={mark.color} style="--mark-size: {size}px; --mark-color: var(--piui-mark-{mark.color})" aria-hidden="true">
     <Glyph size={Math.round(size * 0.68)} style="color: var(--piui-mark-{mark.color})" />
   </span>
