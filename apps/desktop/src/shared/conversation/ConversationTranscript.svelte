@@ -481,6 +481,10 @@
     if (printMode) return;
     let current = params.key;
     let pendingView: ReadingView | undefined;
+    // A restored place is reapplied while lazy rows settle: WebKit measures
+    // content-visibility rows by their intrinsic size until the first paint,
+    // so a scrollTop written before that clamps to the top of a short box.
+    let settlingView: ReadingView | undefined;
     let applying = false;
     let applyToken = 0;
     let applyFrame: number | undefined;
@@ -506,13 +510,14 @@
     const cancelApply = () => {
       applyToken += 1;
       applying = false;
+      settlingView = undefined;
       if (applyFrame !== undefined) {
         cancelAnimationFrame(applyFrame);
         applyFrame = undefined;
       }
     };
     syncScrollMark = syncMark;
-    isRestoringView = () => pendingView !== undefined;
+    isRestoringView = () => pendingView !== undefined || settlingView !== undefined;
     const selectionInside = () => {
       const selection = document.getSelection();
       return !!selection && !selection.isCollapsed && selection.rangeCount > 0 && node.contains(selection.getRangeAt(0).commonAncestorContainer);
@@ -539,7 +544,7 @@
     const persist = () => {
       if (persistTimer !== undefined) clearTimeout(persistTimer);
       persistTimer = undefined;
-      if (!positionStore || pendingView || searchOpen) return;
+      if (!positionStore || pendingView || settlingView || searchOpen) return;
       if (node.isConnected) {
         const anchor = following ? undefined : anchorOf();
         onScreen = { top: Math.round(node.scrollTop), ...(anchor ? { anchor } : {}) };
@@ -562,6 +567,7 @@
     };
     const load = () => {
       pendingView = { top: 0, following: true };
+      settlingView = undefined;
       try {
         const saved = positionStore?.read(current);
         if (saved && Number.isFinite(saved.top) && typeof saved.following === 'boolean') {
@@ -588,14 +594,24 @@
       await tick();
       if (disposed || token !== applyToken) return;
       following = view.following;
-      if (following) pin();
-      else restore(view);
+      if (following) {
+        settlingView = undefined;
+        pin();
+      } else {
+        restore(view);
+        settlingView = view;
+      }
       // Rows render lazily; settle once more after their real sizes land.
       applyFrame = requestAnimationFrame(() => {
         applyFrame = undefined;
         if (disposed || token !== applyToken) return;
-        if (following) pin();
-        else restore(view);
+        if (following) {
+          settlingView = undefined;
+          pin();
+        } else {
+          restore(view);
+          settlingView = view;
+        }
         pendingView = undefined;
         applying = false;
       });
@@ -616,6 +632,7 @@
     };
     const onPointerDown = (event: PointerEvent) => {
       pointerDown = true;
+      settlingView = undefined;
       cancelRelease();
       scrollbarHeld = event.pointerType !== 'touch' && event.button === 0 && onOwnScrollbar(event);
     };
@@ -637,6 +654,7 @@
     };
     const onTouchStart = () => {
       touching = true;
+      settlingView = undefined;
     };
     const onTouchEnd = () => {
       touching = false;
@@ -645,8 +663,12 @@
       target instanceof HTMLElement
       && (target.isContentEditable || target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')
     );
+    const onWheel = () => {
+      settlingView = undefined;
+    };
     const onKeyDown = (event: KeyboardEvent) => {
       if (searchOpen || pendingView || isEditableTarget(event.target)) return;
+      if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' '].includes(event.key)) settlingView = undefined;
       if (event.key === 'End' && !event.altKey && !event.shiftKey) {
         event.preventDefault();
         void scrollToEnd(true, false);
@@ -709,6 +731,7 @@
         onScreen = { top: Math.round(top) };
       } else if ((atBottom && !movedUp) || (movedDown && gap <= NEAR_BOTTOM && gap < prevGap)) {
         following = true;
+        settlingView = undefined;
         // Back at the bottom by the reader's own scrolling: follow again, selection or not.
         // A drag that selects text and scrolls the view by itself does not count.
         if (!pointerDown) selectionHold = false;
@@ -718,7 +741,12 @@
       persistSoon();
     };
     const observer = new ResizeObserver(() => {
-      if (searchOpen || pendingView || !following) return;
+      if (searchOpen || pendingView) return;
+      if (!following) {
+        if (settlingView) restore(settlingView);
+        return;
+      }
+      settlingView = undefined;
       // New content under a selection: stay where the reader is and offer "Latest".
       if (selectionHold) following = false;
       else if (!touching && !scrollbarHeld) pin();
@@ -731,6 +759,7 @@
     node.addEventListener('touchend', onTouchEnd, { passive: true });
     node.addEventListener('touchcancel', onTouchEnd, { passive: true });
     node.addEventListener('pointerdown', onPointerDown, { passive: true });
+    node.addEventListener('wheel', onWheel, { passive: true });
     document.addEventListener('pointermove', onPointerMove, { passive: true });
     document.addEventListener('pointerup', onPointerUp);
     document.addEventListener('pointercancel', onPointerUp);
@@ -771,6 +800,7 @@
         node.removeEventListener('touchend', onTouchEnd);
         node.removeEventListener('touchcancel', onTouchEnd);
         node.removeEventListener('pointerdown', onPointerDown);
+        node.removeEventListener('wheel', onWheel);
         document.removeEventListener('pointermove', onPointerMove);
         document.removeEventListener('pointerup', onPointerUp);
         document.removeEventListener('pointercancel', onPointerUp);
