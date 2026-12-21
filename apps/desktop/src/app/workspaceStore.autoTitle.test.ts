@@ -85,6 +85,8 @@ describe('WorkspaceStore automatic chat titles', () => {
   async function started(): Promise<{ store: WorkspaceStore; workspaceId: string }> {
     const store = new WorkspaceStore();
     await store.start();
+    // The naming code loads once the catalog is known; a chat started after that registers at once.
+    await store['loadAutoTitles']();
     const workspaceId = store.catalog.workspaces.find((workspace) => workspace.trust === 'trusted' && !workspace.personal)!.id;
     return { store, workspaceId };
   }

@@ -1047,19 +1047,21 @@ export class WorkspaceStore {
     const outcome = await this.createChat(placement ? { ...request, placement } : request, { open: true, ...(request.title ? { title: request.title } : {}) });
     if (placement) newChatPlacement.started(request.workspaceId);
     if (outcome.error) this.sessionError = outcome.error;
-    if (outcome.sessionId) await this.registerAutoTitle(outcome.sessionId, request.title);
+    if (outcome.sessionId) this.registerAutoTitle(outcome.sessionId, request.title);
     return outcome.sessionId;
   }
 
   /** Only a chat started from the new-chat composer is named automatically; its own first title is the one to replace. */
-  private async registerAutoTitle(sessionId: string, requested: string | undefined): Promise<void> {
+  private registerAutoTitle(sessionId: string, requested: string | undefined): void {
     const title = this.catalog.sessions.find((session) => session.id === sessionId)?.title ?? this.snapshots[sessionId]?.session.title ?? requested;
     if (title === undefined) return;
-    try {
-      (await this.loadAutoTitles()).titles.register(sessionId, title);
-    } catch {
-      // Without its code the chat keeps the title it has.
-    }
+    // Never holds up the new chat; without its code the chat keeps the title it has.
+    void this.loadAutoTitles().then(({ titles }) => {
+      titles.register(sessionId, title);
+      // The first answer may have come while the code loaded.
+      const snapshot = this.snapshots[sessionId];
+      if (snapshot) this.observeTitle(snapshot);
+    }, () => undefined);
   }
 
   /** A chat created through placement v1, as a v15 create result. */
