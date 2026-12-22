@@ -111,6 +111,8 @@ export async function runShellWebview2Proof({
           }
           const root = document.documentElement;
           const shell = document.querySelector('main#main')?.closest('.app');
+          // A color read during a transition is still the previous theme's.
+          const settled = !shell?.getAnimations().some((animation) => animation instanceof CSSTransition);
           const rootStyle = getComputedStyle(root);
           const bodyStyle = getComputedStyle(document.body);
           const shellStyle = shell ? getComputedStyle(shell) : null;
@@ -127,13 +129,14 @@ export async function runShellWebview2Proof({
             shellBackgroundToken: shellStyle?.getPropertyValue('--piui-bg').trim() ?? null,
             bodyTransition: bodyStyle.transition,
             shellTransition: shellStyle?.transition ?? null,
+            settled,
             systemPrefersDark: matchMedia('(prefers-color-scheme: dark)').matches,
             systemPrefersLight: matchMedia('(prefers-color-scheme: light)').matches,
             preferencesError: document.querySelector('.settings__body > [role="alert"]')?.textContent?.trim() ?? null,
           };
         })()`);
-        const { hostTheme, rootTheme, rootStyle, shellBackground, preferencesError } = sample;
-        if (hostTheme === theme && rootTheme === theme && shellBackground?.startsWith('rgb(') &&
+        const { hostTheme, rootTheme, rootStyle, shellBackground, settled, preferencesError } = sample;
+        if (settled && hostTheme === theme && rootTheme === theme && shellBackground?.startsWith('rgb(') &&
           (style === undefined || rootStyle === style) && !preferencesError && acceptsBackground(shellBackground)) return shellBackground;
         return false;
       }, label, boundMs);
