@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 
-/** The menu has readable location names; its closed trigger is a single icon. */
+/** The rail's switch between this computer and Nano Cloud: a single icon whose menu has readable names. */
 export function workLocation(page: Page) {
   const trigger = page.getByRole('button', { name: /^Work location: / });
   const menu = page.getByRole('menu', { name: 'Work location', exact: true });

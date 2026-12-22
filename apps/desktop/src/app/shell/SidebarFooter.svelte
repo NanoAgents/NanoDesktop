@@ -36,7 +36,7 @@
   {#if UpdateButton}
     <UpdateButton />
   {/if}
-  <IconButton label={$t('Settings')} shortcut="Mod+," aria-current={section ? 'page' : undefined} onclick={() => onOpen('general')}><Settings /></IconButton>
+  <IconButton label={$t('Settings')} shortcut="Mod+," aria-current={section && section !== 'nano' ? 'page' : undefined} onclick={() => onOpen('general')}><Settings /></IconButton>
 </div>
 
 <style>

@@ -289,9 +289,7 @@
     {#if !remoteMode || onCollapse}
       <div class="section-head__actions">
         {#if !remoteMode}
-          <button type="button" class="tiny-action" aria-label={$t('Add project')} onclick={() => void store.addProject()} disabled={store.addingProject}>
-            <Plus size={14} />
-          </button>
+          <IconButton label={$t('Add project')} size="sm" onclick={() => void store.addProject()} disabled={store.addingProject}><Plus /></IconButton>
         {/if}
         {#if onCollapse}
           <IconButton label={$t('Hide sidebar')} shortcut="Mod+B" size="sm" data-sidebar-hide="" onclick={() => onCollapse?.()}><PanelLeftClose /></IconButton>
@@ -583,9 +581,10 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    height: 28px;
+    height: 32px;
     margin-top: var(--piui-space-2);
-    padding: 0 var(--piui-space-2);
+    /* The last button stands in one column with the project rows' New chat. */
+    padding: 0 13px 0 var(--piui-space-2);
     color: var(--piui-text-muted);
     font-size: var(--piui-text-md);
     font-weight: var(--piui-weight-medium);

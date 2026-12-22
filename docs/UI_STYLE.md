@@ -31,13 +31,17 @@ gauges, current selection and popovers, never a whole screen of glow.
 - Keep controls compact and labels close to fields. Grow writing areas, not
   every control. Task editing has a large area and a focused modal. Panels
   resize with pointer or keyboard and remember widths.
-- Work location uses compact monitor and cloud icons with localized accessible
-  names and tooltips, stacked at the bottom of the navigation rail. The local
-  indicator stays visibly selected; only the cloud icon is an action.
+- Work location is one button at the bottom of the navigation rail, in one row
+  with the sidebar footer. Its icon shows where the person works (a monitor, or
+  an accent-colored cloud); its menu switches the location and opens the Nano
+  Cloud window.
 - Primary navigation is a 48px icon rail at the far left (`--piui-rail-width`):
   New chat, Search, Inbox, Pipelines, Runs, Automations and a More menu for
   other views. Rail buttons have an accessible name and a tooltip, never a
-  caption; exactly one carries `aria-current="page"`. The list beside it keeps
+  caption; exactly one carries `aria-current="page"`, on a tinted tile with an
+  accent icon. Space separates three groups: chats, pipelines, everything else.
+  No two entries share a similar icon, and every More entry has one. The first
+  entry sits on the center line of the headers beside it. The list beside it keeps
   projects with their chats and one footer row: the account chip, the update
   button while an update is offered, and Settings as an icon (ADR-103). The
   Nano Cloud list ends with the same row (`SidebarFooter`). In

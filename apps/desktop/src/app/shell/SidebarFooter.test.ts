@@ -20,8 +20,8 @@ describe('sidebar footer', () => {
     expect(`${account}${settings}`).not.toContain('aria-current');
   });
 
-  it('marks the open settings section', () => {
-    expect(buttons('nano').map((html) => html.includes('aria-current="page"'))).toEqual([true, true]);
+  it('marks only the entry of the open settings section', () => {
+    expect(buttons('nano').map((html) => html.includes('aria-current="page"'))).toEqual([true, false]);
     expect(buttons('general').map((html) => html.includes('aria-current="page"'))).toEqual([false, true]);
   });
 });
