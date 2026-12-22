@@ -55,7 +55,7 @@ describe('Russian copy for ACP agents and Settings → Harnesses', () => {
       "Review and trust this agent's command line in Settings → Harnesses.",
       'The installed version is older than the versions tested with Nano Desktop.',
       'The agent did not report a version Nano Desktop can recognize.',
-      'The installed harness speaks a protocol this Nano Desktop version does not support. Update Nano Desktop or the harness.',
+      'This Nano Desktop version does not support the installed harness. Update Nano Desktop or the harness.',
       // Native harness discovery reasons (`version_refusal_reason`, `probe_native_harnesses`).
       'Older than the oldest version supported by Nano Desktop.',
       'The installed version could not be recognized.',

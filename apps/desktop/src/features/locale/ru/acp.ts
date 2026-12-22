@@ -92,7 +92,7 @@ export const acpRu: Readonly<Record<string, string>> = {
   'The installed native harness version is not supported by this adapter.': 'Установленная версия агента не поддерживается этим адаптером.',
   'Native lifecycle containment is not yet verified on this platform.':
     'Завершение процессов агента на этой платформе ещё не проверено.',
-  'The installed harness speaks a protocol this Nano Desktop version does not support. Update Nano Desktop or the harness.':
+  'This Nano Desktop version does not support the installed harness. Update Nano Desktop or the harness.':
     'Установленный harness использует протокол, который эта версия Nano Desktop не поддерживает. Обновите Nano Desktop или harness.',
 
   // Registry errors (harness_registry_v1).
