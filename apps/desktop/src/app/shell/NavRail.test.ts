@@ -34,7 +34,7 @@ describe('NavRail', () => {
   it('is its own landmark with the entries in tab order', () => {
     const body = html({ name: 'home' });
     expect(bare(body).match(/<nav\b[^>]*aria-label="Main navigation"/g)).toHaveLength(1);
-    expect(buttons(body).map(label)).toEqual(['New chat', 'Search', 'Inbox', 'Pipelines', 'Runs', 'Automations', 'Browser', 'More']);
+    expect(buttons(body).map(label)).toEqual(['New chat', 'Search', 'Inbox', 'Pipelines', 'Runs', 'Automations', 'Browser']);
   });
 
   it('shows icons only, without captions', () => {
@@ -102,8 +102,14 @@ describe('NavRail', () => {
     expect(html({ name: 'home' })).not.toContain('aria-pressed');
   });
 
+  it('caps a long inbox count and keeps it in the name', () => {
+    const body = html({ name: 'home' }, 120);
+    expect(text(body)).toBe('99+');
+    expect(buttons(body).map(label)).toContain('Inbox 120 waiting');
+  });
+
   it('has Russian copy for every string', () => {
-    const source = readFileSync(new URL('./NavRail.svelte', import.meta.url), 'utf8');
+    const source = ['./NavRail.svelte', './RailMore.svelte'].map((file) => readFileSync(new URL(file, import.meta.url), 'utf8')).join('\n');
     const keys = new Set([...source.matchAll(/\$t\('((?:[^'\\]|\\.)*)'/gu)].map((match) => (match[1] ?? '').replace(/\\'/gu, "'")));
     expect(keys).toContain('Main navigation');
     expect(keys).toContain('More');

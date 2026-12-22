@@ -4,7 +4,6 @@
   import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
   import Folder from '@lucide/svelte/icons/folder';
   import MessagesSquare from '@lucide/svelte/icons/messages-square';
-  import Settings from '@lucide/svelte/icons/settings';
   import Plus from '@lucide/svelte/icons/plus';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
@@ -14,7 +13,6 @@
   import PinOff from '@lucide/svelte/icons/pin-off';
   import GitBranch from '@lucide/svelte/icons/git-branch';
   import KanbanSquare from '@lucide/svelte/icons/square-kanban';
-  import UserRound from '@lucide/svelte/icons/user-round';
   import type { BoardRegistry } from '../board/boardStore.svelte';
   import { t, language } from '../../features/locale/language';
   import { isLinux } from '../../lib/ui/platform';
@@ -28,10 +26,9 @@
   import { CHATS_PER_PAGE, chatPage, chatTree, projectChats } from './chatTree';
   import ArrowLeft from '@lucide/svelte/icons/arrow-left';
   import { dictationSource } from '../nano/dictationSource.svelte';
-  import { nanoAccount } from '../nano/nanoAccount.svelte';
   import { remoteMode, hostSupports } from '../nano/remoteMode';
   import { remoteShell } from '../nano/remoteShell.svelte';
-  import { chipFor, creditsText } from '../nano/nanoView';
+  import SidebarFooter from './SidebarFooter.svelte';
   import Mark from '../marks/Mark.svelte';
   import { marks } from '../marks/marks.svelte';
 
@@ -153,15 +150,13 @@
   let tooltipSourceId = '';
   let ChatRowMenu = $state<typeof import('./ChatMenu.svelte').default | undefined>();
   let ProjectMenu = $state<typeof import('./ProjectMenu.svelte').default | undefined>();
-  let UpdateButton = $state<typeof import('../settings/SidebarUpdateButton.svelte').default | undefined>();
-  // Loaded after first paint; until then a chat row is still a plain button and no update shows.
+  // Loaded after first paint; until then a chat row is still a plain button.
   $effect(() => {
     let alive = true;
     const load = <T,>(module: Promise<{ default: T }>, show: (component: T) => void): void =>
       void module.then((loaded) => alive && show(loaded.default), () => undefined);
     load(import('./ChatMenu.svelte'), (component) => (ChatRowMenu = component));
     load(import('./ProjectMenu.svelte'), (component) => (ProjectMenu = component));
-    load(import('../settings/SidebarUpdateButton.svelte'), (component) => (UpdateButton = component));
     return () => {
       alive = false;
     };
@@ -251,7 +246,6 @@
 
   // Where dictation goes: a local settings read after first paint, never a network call.
   $effect(() => dictationSource.startLater());
-  const nanoChip = $derived(chipFor(nanoAccount.status));
   const linux = isLinux();
   let treeElement = $state<HTMLDivElement | null>(null);
   let scrollTimer: ReturnType<typeof setTimeout> | undefined;
@@ -295,9 +289,7 @@
     {#if !remoteMode || onCollapse}
       <div class="section-head__actions">
         {#if !remoteMode}
-          <button type="button" class="tiny-action" aria-label={$t('Add project')} onclick={() => void store.addProject()} disabled={store.addingProject}>
-            <Plus size={14} />
-          </button>
+          <IconButton label={$t('Add project')} size="sm" onclick={() => void store.addProject()} disabled={store.addingProject}><Plus /></IconButton>
         {/if}
         {#if onCollapse}
           <IconButton label={$t('Hide sidebar')} shortcut="Mod+B" size="sm" data-sidebar-hide="" onclick={() => onCollapse?.()}><PanelLeftClose /></IconButton>
@@ -330,30 +322,10 @@
   </div>
 
   {#if !remoteMode}
-  <div class="footer">
-    <button
-      type="button"
-      class="nav-item nano-chip"
-      data-tone={nanoChip.tone}
-      onclick={() => go(() => store.navigate({ name: 'settings', section: 'nano' }))}
-      aria-current={route.name === 'settings' && route.section === 'nano' ? 'page' : undefined}
-    >
-      <UserRound size={16} />
-      <span class="nav-item__label">{nanoChip.translate ? $t(nanoChip.label) : nanoChip.label}</span>
-      {#if nanoChip.credits !== undefined}
-        <span class="nano-chip__credits">{creditsText(nanoChip.credits, $language === 'ru' ? 'ru-RU' : 'en-US', true)}<span class="visually-hidden"> {$t('credits')}</span></span>
-      {/if}
-    </button>
-    {#if UpdateButton}
-      <UpdateButton />
-    {/if}
-    <IconButton
-      label={$t('Settings')}
-      shortcut="Mod+,"
-      aria-current={route.name === 'settings' ? 'page' : undefined}
-      onclick={() => go(() => store.navigate({ name: 'settings', section: 'general' }))}
-    ><Settings /></IconButton>
-  </div>
+  <SidebarFooter
+    section={route.name === 'settings' ? route.section : undefined}
+    onOpen={(section) => go(() => store.navigate({ name: 'settings', section }))}
+  />
   {/if}
 </nav>
 
@@ -599,67 +571,20 @@
     padding: 0 var(--piui-space-2);
     background: var(--piui-bg-raised);
   }
-  .footer {
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    flex: none;
-    padding: var(--piui-space-2) 0;
-    border-top: 1px solid var(--piui-border-subtle);
-  }
-  .nav-item {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    width: 100%;
-    height: 30px;
-    padding: 0 var(--piui-space-2);
-    border: 0;
-    border-radius: var(--piui-radius-sm);
-    background: transparent;
-    color: var(--piui-text-muted);
-    text-align: left;
-    transition:
-      background-color var(--piui-duration-fast) var(--piui-ease-out),
-      color var(--piui-duration-fast) var(--piui-ease-out);
-  }
-  .nav-item:hover,
   .chat:hover,
   .chat__toggle:hover,
   .chats__more:hover {
     background: var(--piui-hover);
     color: var(--piui-text);
   }
-  .footer :global([aria-current='page']) {
-    background: var(--piui-selected);
-    color: var(--piui-text);
-  }
-  .nano-chip[data-tone='warning'] :global(svg) {
-    color: var(--piui-warning);
-  }
-  .nano-chip[data-tone='danger'] :global(svg),
-  .nano-chip[data-tone='danger'] .nano-chip__credits {
-    color: var(--piui-danger);
-  }
-  .nano-chip__credits {
-    flex: none;
-    font-size: var(--piui-text-xs);
-    font-variant-numeric: tabular-nums;
-  }
-  .nav-item__label {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
   .section-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    height: 28px;
+    height: 32px;
     margin-top: var(--piui-space-2);
-    padding: 0 var(--piui-space-2);
+    /* The last button stands in one column with the project rows' New chat. */
+    padding: 0 13px 0 var(--piui-space-2);
     color: var(--piui-text-muted);
     font-size: var(--piui-text-md);
     font-weight: var(--piui-weight-medium);

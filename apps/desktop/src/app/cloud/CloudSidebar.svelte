@@ -1,7 +1,6 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import type { BusinessSectionV1 } from '../../../../../contracts/nano-cloud-business-sections-v1';
-  import Settings from '@lucide/svelte/icons/settings';
   import UserRoundPlus from '@lucide/svelte/icons/user-round-plus';
   import UsersRound from '@lucide/svelte/icons/users-round';
   import ExternalLink from '@lucide/svelte/icons/external-link';
@@ -20,7 +19,6 @@
     cloud: CloudConversations | undefined;
     /** After a destination was opened (closes the narrow drawer). */
     onNavigate: () => void;
-    onSettings?: () => void;
     /**
      * False while the cloud workbench shows another view than conversations:
      * then neither New conversation nor a conversation is the current page.
@@ -29,7 +27,7 @@
     /** The workbench's destinations, rendered after the primary actions. */
     destinations?: Snippet;
   }
-  let { cloud, onNavigate, onSettings, active = true, destinations }: Props = $props();
+  let { cloud, onNavigate, active = true, destinations }: Props = $props();
 
   let now = $state(Date.now());
   $effect(() => {
@@ -166,13 +164,6 @@
       </ul>
     {/if}
   </div>
-  {#if onSettings}
-    <button type="button" class="nav-item" onclick={onSettings}>
-      <Settings size={16} />
-      <span class="nav-item__label">{$t('Settings')}</span>
-      <Kbd keys="Mod+," />
-    </button>
-  {/if}
 </div>
 
 <style>

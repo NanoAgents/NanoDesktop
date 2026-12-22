@@ -1,9 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import Bot from '@lucide/svelte/icons/bot';
-  import Clock from '@lucide/svelte/icons/clock';
-  import ListChecks from '@lucide/svelte/icons/list-checks';
-  import Sparkles from '@lucide/svelte/icons/sparkles';
+  import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import Workflow from '@lucide/svelte/icons/workflow';
   import { Dialog, Skeleton } from '../../lib/ui';
   import type { CatalogDestinationV1 } from '../../../../../contracts/nano-cloud-schedules-v3';
@@ -47,7 +45,7 @@
   }
   onDestroy(() => { sequence++; });
 
-  async function show(kind: CatalogPage): Promise<void> {
+  export async function show(kind: CatalogPage): Promise<void> {
     const ticket = ++sequence;
     page = kind;
     launchIssue = undefined;
@@ -124,22 +122,11 @@
   }
 </script>
 
-<div class="catalog-actions">
-  {#if isNew && catalog.agents}
-    <button type="button" disabled={lockedSelection} title={$t('Choose a cloud agent')} onclick={() => void show('agents')}>
-      <Bot size={15} /><span>{current?.name ?? $t('Main agent')}</span>
-    </button>
-  {/if}
-  {#if catalog.skills && agentId !== undefined && (agentId === 0 || catalog.agents)}
-    <button type="button" disabled={locked} onclick={() => void show('skills')}><Sparkles size={15} />{$t('Skills')}</button>
-  {/if}
-  {#if catalog.tasks}
-    <button type="button" onclick={() => void show('tasks')}><ListChecks size={15} />{$t('Tasks')}</button>
-  {/if}
-  {#if catalog.schedules || catalog.schedulesV2}
-    <button type="button" onclick={() => void show('schedules')}><Clock size={15} />{$t('Schedule')}</button>
-  {/if}
-</div>
+{#if isNew && catalog.agents}
+  <button type="button" class="chip" disabled={lockedSelection} title={$t('Choose a cloud agent')} aria-haspopup="dialog" onclick={() => void show('agents')}>
+    <Bot size={14} /><span>{current?.name ?? $t('Main agent')}</span><ChevronDown size={12} />
+  </button>
+{/if}
 
 {#if page}
   <Dialog open title={$t(labels[page])} closeLabel={$t('Close')} onOpenChange={(next) => { if (!next) close(); }}>
@@ -231,6 +218,22 @@
 {/if}
 
 <style>
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 240px;
+    height: 28px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--piui-radius-sm);
+    background: transparent;
+    color: var(--piui-text-muted);
+    font-size: var(--piui-text-sm);
+    white-space: nowrap;
+  }
+  .chip span { overflow: hidden; text-overflow: ellipsis; }
+  .chip:hover:not(:disabled) { background: var(--piui-hover); color: var(--piui-text); }
   .catalog-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--piui-space-1); margin: 0 0 var(--piui-space-2); }
   .catalog-actions button, .catalog-retry {
     display: inline-flex;
@@ -245,7 +248,6 @@
     color: inherit;
     font-size: var(--piui-text-sm);
   }
-  .catalog-actions span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .catalog-list .catalog-open {
     width: fit-content;
     padding: .3rem .6rem;
@@ -274,5 +276,5 @@
   .catalog-list dt { color: var(--piui-text-secondary); margin-top: var(--piui-space-2); }
   button:not(:disabled) { cursor: pointer; }
   button:disabled { opacity: .6; }
-  button:not(:disabled):hover, .catalog-list button[aria-current] { background: var(--piui-surface-2); }
+  button:not(:disabled, .chip):hover, .catalog-list button[aria-current] { background: var(--piui-surface-2); }
 </style>

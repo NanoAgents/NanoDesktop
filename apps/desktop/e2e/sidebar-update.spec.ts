@@ -1,4 +1,5 @@
 import { expect, test } from './fixtures';
+import { workLocation } from './work-location';
 
 /**
  * The sidebar update button (ADR-103) in the UI Lab: it appears beside Settings
@@ -27,4 +28,17 @@ test('an up-to-date build shows no update button', async ({ lab, page }) => {
   await expect(lab.nav('Settings')).toBeVisible();
   await page.waitForTimeout(5_000);
   await expect(lab.sidebar.getByRole('button', { name: /^Update to/ })).toHaveCount(0);
+});
+
+test('the Nano Cloud sidebar ends with the same row', async ({ lab, page }) => {
+  await lab.open('demo', '&nano=signed-in&updates=available');
+  await workLocation(page).choose('Nano Cloud');
+  await expect(lab.sidebar.getByRole('list', { name: 'Conversations' })).toBeVisible();
+  const account = lab.sidebar.getByRole('button', { name: /^Synthetic Person/ });
+  const update = lab.sidebar.getByRole('button', { name: 'Update to Nano Desktop 0.2.1' });
+  await expect(update).toBeVisible({ timeout: 15_000 });
+  const boxes = [await account.boundingBox(), await update.boundingBox(), await lab.nav('Settings').boundingBox()];
+  expect(boxes[0]!.x < boxes[1]!.x && boxes[1]!.x < boxes[2]!.x && Math.abs(boxes[0]!.y - boxes[2]!.y) < 8).toBe(true);
+  await account.press('Enter');
+  await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeVisible();
 });

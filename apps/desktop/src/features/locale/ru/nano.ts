@@ -134,6 +134,7 @@ export const nanoRu: Readonly<Record<string, string>> = {
   'Nano offline': 'Nano не в сети',
   'credits': 'кредитов',
   'Open Nano Cloud': 'Открыть Nano Cloud',
+  'Open the Nano Cloud window': 'Открыть окно облака Нано',
   'Could not open Nano Cloud': 'Не удалось открыть Nano Cloud',
   'Opening Nano Cloud…': 'Открываю Nano Cloud…',
   'Sign in to use Nano': 'Войдите, чтобы пользоваться Nano',

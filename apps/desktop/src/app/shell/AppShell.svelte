@@ -9,6 +9,7 @@
   import HomeView from './HomeView.svelte';
   import NavRail from './NavRail.svelte';
   import Sidebar from './Sidebar.svelte';
+  import SidebarFooter from './SidebarFooter.svelte';
   import RemoteSessionList from './RemoteSessionList.svelte';
   import { remotePhone } from '../nano/remotePhone.svelte';
   import { lazyViews, type LazyView } from './lazyViews.svelte';
@@ -481,7 +482,6 @@
             <nav class="cloud-sidebar" aria-label={$t('Workspace navigation')}>
               {#await import('../cloud/CloudSidebar.svelte') then sidebar}
                 <sidebar.default cloud={location.view === 'cloud' ? location.cloud : undefined} active={!location.casesShown}
-                  onSettings={() => { store.navigate({ name: 'settings', section: 'general' }); closeNavigation(); }}
                   onNavigate={() => { if (location) location.casesShown = false; closeNavigation(); }}>
                   {#snippet destinations()}
                     {#if location?.canReadCases}
@@ -518,6 +518,7 @@
               {:catch}
                 <Button size="sm" onclick={() => location?.showLocal()}>{$t('Show this computer')}</Button>
               {/await}
+              <SidebarFooter onOpen={(section) => { store.navigate({ name: 'settings', section }); closeNavigation(); }} />
             </nav>
           {:else}
           <Sidebar
@@ -695,7 +696,7 @@
     flex-direction: column;
     min-height: 0;
     height: 100%;
-    padding: var(--piui-space-2);
+    padding: var(--piui-space-2) var(--piui-space-2) 0;
     background: var(--piui-surface-1);
   }
 
