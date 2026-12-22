@@ -428,7 +428,7 @@ async fn a_failed_start_removes_the_fresh_worktree_and_keeps_the_branch() {
     let error = run(&fixture, create_command(&project, new_worktree(&planned)))
         .await
         .expect_err("start fails");
-    assert_eq!(error.code, "RUNTIME_FAILED");
+    assert_eq!(error.code, "HARNESS_EXITED");
     assert_eq!(worktree_count(&repo), 1);
     assert_eq!(
         git_output(&repo, &["branch", "--list", "piui/failed"]),

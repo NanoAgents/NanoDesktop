@@ -1036,6 +1036,14 @@ test("a newer app-server still has to pass the startup checks: protocol drift fa
       flag,
     );
   }
+  // A refusal Codex understood is not a protocol mismatch.
+  for (const [flag, bridgeCode] of [["--no-rollout", "native-history-missing"], ["--refuse-resume", "native-operation-failed"]]) {
+    await assert.rejects(
+      createCodexAdapter({ ...config, nativeId: "thread-resumed", runtimeArgs: [fixture, newer, flag] }, () => {}),
+      (error) => error.bridgeCode === bridgeCode && !/PRIVATE_NATIVE_DETAIL/.test(error.safeMessage),
+      flag,
+    );
+  }
   // model/list is read after the session is up; the session itself stays usable.
   for (const flag of ["--reject-startup=model/list", "--malformed-startup=model/list"]) {
     const adapter = await createCodexAdapter({ ...config, runtimeArgs: [fixture, newer, flag] }, () => {});
@@ -1722,6 +1730,26 @@ test("maps the 0.153+ and 0.163+ turn errors to fixed summaries", async () => {
       assert.deepEqual(events.filter((event) => event.type === "turnCompleted"), [{ type: "turnCompleted", outcome }]);
       assert.ok(events.some((event) => event.type === "error" && event.message === message), text);
       assert.equal(JSON.stringify(events).includes("raw fixture"), false);
+    } finally { await adapter.dispose(); }
+  }
+});
+
+test("a turn Codex retries itself reports no error, and a failed one reports its cause once and stays usable", async () => {
+  for (const [text, errors, outcome] of [
+    ["retry fixture", [], "succeeded"],
+    ["rate limit fixture", ["A Codex usage limit prevents this turn."], "failed"],
+  ]) {
+    const events = [];
+    const adapter = await createCodexAdapter(config, (event) => events.push(event));
+    try {
+      await adapter.prompt({ text, mode: "prompt" });
+      await waitFor(() => events.some((event) => event.type === "turnCompleted") && adapter.snapshot().status === "idle");
+      // The fixture also sends one unsupported host request per turn.
+      assert.deepEqual(events.filter((event) => event.type === "error").map((event) => event.message)
+        .filter((message) => message !== "Codex requested an unsupported host operation."), errors);
+      assert.deepEqual(events.filter((event) => event.type === "turnCompleted").map((event) => event.outcome), [outcome]);
+      // `failed` means a dead process to the host.
+      assert.ok(!events.some((event) => event.type === "status" && event.status === "failed"), text);
     } finally { await adapter.dispose(); }
   }
 });

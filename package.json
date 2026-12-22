@@ -1,6 +1,6 @@
 {
   "name": "piui",
-  "version": "0.3.41",
+  "version": "0.3.42",
   "private": true,
   "description": "A desktop workbench for native agent harnesses and multi-agent pipelines",
   "license": "MIT",

@@ -67,7 +67,7 @@ export async function createCodexPool(config, emit) {
     if (!native) {
       native=spawn(program,args,options);
       native.stderr.on('data',()=>{});
-      native.on('error',closeAll); native.on('close',closeAll);
+      native.stdin?.on('error',closeAll); native.on('error',closeAll); native.on('close',closeAll);
       native.stdout.on('data',chunk=>{
         buffer=Buffer.concat([buffer,chunk]); let n;
         while((n=buffer.indexOf(10))>=0) {

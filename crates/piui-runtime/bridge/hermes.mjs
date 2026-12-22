@@ -275,6 +275,8 @@ main()
     if (!Array.isArray(images) || images.length > 6 || images.some(image => !image || typeof image !== 'object' || !IMAGE_TYPES.has(image.mimeType) || typeof image.data !== 'string' || !image.data)) throw fail('invalid-request', 'The prompt images are invalid.');
     return images.map(image => ({ mimeType: image.mimeType, data: image.data }));
   };
+  // A process that exits mid-write is reported by its exit, not by an uncaught EPIPE.
+  child.stdin.on('error', () => {});
   const send = value => child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', ...value })}\n`);
   const request = (method, params) => new Promise((resolve, reject) => { const id = ++sequence; pending.set(id, { resolve, reject, method }); send({ id, method, params }); });
   const put = value => { const block = { label: value.title ?? value.kind, status: 'complete', ...value }; blocks.set(block.id, block); emit({ type: 'block', block }); };
@@ -304,6 +306,9 @@ main()
     if (!images) return text;
     const markers = Array.from({ length: images }, () => '[image]').join('\n');
     return text ? `${text}\n\n${markers}` : markers;
+  };
+  const retireApprovals = () => {
+    for (const requestId of [...approvals.keys()]) { approvals.delete(requestId); emit({ type: 'approvalResolved', requestId }); }
   };
   const startTurn = ({ text, images = [] }) => {
     ++turn;
@@ -487,14 +492,19 @@ main()
       }
     }
   });
-  const exited = () => { for (const slot of pending.values()) slot.reject(fail('native-exited')); pending.clear(); rejectFollowUps(); if (!disposed) setStatus('failed'); server?.close(); };
+  const exited = () => {
+    for (const slot of pending.values()) slot.reject(fail('native-exited'));
+    pending.clear(); rejectFollowUps(); retireApprovals();
+    if (!disposed && status !== 'failed') { setStatus('failed'); if (sessionId) emit({ type: 'error', message: 'Hermes stopped unexpectedly.' }); }
+    server?.close();
+  };
   child.once('error', exited); child.once('exit', exited);
   try {
     let initialized;
-    try { initialized = await request('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'piui', version: '0.3.41' } }); }
-    // An error answer, or an exit before any answer, means this agent does not
-    // speak the handshake PiUI patches and drives: typed drift, not a crash.
-    catch (error) { throw ['native-request-failed', 'native-exited'].includes(error?.bridgeCode) ? protocolMismatch() : error; }
+    try { initialized = await request('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'piui', version: '0.3.42' } }); }
+    // An error answer means this agent does not speak the handshake PiUI
+    // patches and drives. An exit is a crash and says nothing about it.
+    catch (error) { throw error?.bridgeCode === 'native-request-failed' ? protocolMismatch() : error; }
     if (initialized === null || typeof initialized !== 'object' || initialized.protocolVersion !== 1 || typeof initialized.agentInfo?.version !== 'string') throw protocolMismatch();
     if (!atLeastMinimum(initialized.agentInfo.version)) throw fail('unsupported-version', 'The Hermes ACP agent is older than the oldest version PiUI supports.');
     acceptsImages = initialized.agentCapabilities?.promptCapabilities?.image === true;
@@ -506,7 +516,8 @@ main()
         if (page === null || typeof page !== 'object' || !Array.isArray(page.sessions)) throw protocolMismatch();
         found = page.sessions.find(item => item?.sessionId === config.nativeId); cursor = page.nextCursor;
       } while (!found && cursor);
-      if (!found || !found.cwd || canonical(await realpath(found.cwd)) !== canonical(await realpath(config.cwd))) throw fail('invalid-session', 'The saved Hermes conversation is unavailable in this project.');
+      if (!found) throw fail('native-history-missing', "This chat's history is no longer on this computer.");
+      if (!found.cwd || canonical(await realpath(found.cwd)) !== canonical(await realpath(config.cwd))) throw fail('invalid-session', 'The saved Hermes conversation is unavailable in this project.');
       sessionId = config.nativeId;
     }
     loading = true;
@@ -538,11 +549,17 @@ main()
         followUps.push({ text, images });
         return { accepted: true };
       }
+      if (status === 'failed') throw fail('not-running');
       if (status !== 'idle') throw fail('busy');
       startTurn({ text, images });
       return { accepted: true };
     },
-    async interrupt() { send({ method: 'session/cancel', params: { sessionId } }); },
+    async interrupt() {
+      send({ method: 'session/cancel', params: { sessionId } });
+      // ACP: a cancelled turn's open permission requests are answered `cancelled`.
+      for (const { requestId } of approvals.values()) send({ id: requestId, result: { outcome: { outcome: 'cancelled' } } });
+      retireApprovals();
+    },
     async setModel({ model, thinkingLevel, serviceTier }) { if (status !== 'idle' || thinkingLevel || serviceTier === 'fast' || !models.some(m => m.id === model.id)) throw fail('unsupported-settings'); await request('session/set_model', { sessionId, modelId: model.id }); currentModel = models.find(m => m.id === model.id); },
     async respond({ requestId: approvalId, decision }) {
       const approval = approvals.get(approvalId); if (!approval) throw fail('invalid-approval');

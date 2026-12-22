@@ -928,10 +928,18 @@ export class WorkspaceStore {
     } catch (error) {
       if (!this.disposed && request === this.sessionRequest && this.selectedSessionId === sessionId) {
         this.sessionError = errorMessage(error);
+        await this.readSavedHistory(sessionId);
       }
     } finally {
       if (!this.disposed && request === this.sessionRequest) this.sessionLoading = false;
     }
+  }
+
+  /** A chat whose agent did not start still shows its saved messages; the open error stays the one reported. */
+  private async readSavedHistory(sessionId: string): Promise<void> {
+    if (this.snapshots[sessionId]) return;
+    const saved = await workspaceHost.snapshot(sessionId).catch(() => undefined);
+    if (saved && !this.disposed && !this.snapshots[sessionId]) this.storeSnapshot(saved);
   }
 
   setShownSessions(ids: readonly string[]): void {
@@ -1028,7 +1036,10 @@ export class WorkspaceStore {
       if (result.type === 'session') this.storeSnapshot(result.snapshot, true);
       else if (result.type === 'accepted') await this.reconcileSession(sessionId, true);
     } catch (error) {
-      if (!this.disposed) this.reportSessionError(sessionId, errorMessage(error));
+      if (!this.disposed) {
+        this.reportSessionError(sessionId, errorMessage(error));
+        await this.readSavedHistory(sessionId);
+      }
     } finally {
       const next = new Set(this.paneLoading);
       next.delete(sessionId);
@@ -1119,6 +1130,10 @@ export class WorkspaceStore {
       this.selectWorkspace(request.workspaceId);
       this.route = { name: 'chat', sessionId };
       writeJson(ROUTE_KEY, this.route);
+      // The error and the loading state of the chat left behind are not this one's.
+      this.sessionRequest++;
+      this.sessionLoading = false;
+      this.sessionError = undefined;
     }
     if (result.type === 'session') this.storeSnapshot(result.snapshot);
     else await this.reconcileSession(sessionId);

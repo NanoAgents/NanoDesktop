@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { workspaceHost, type SessionSnapshot, type WorkspaceEvent } from '../host-api/workspaceClient';
+import { WorkspaceOperationError, workspaceHost, type SessionSnapshot, type WorkspaceEvent } from '../host-api/workspaceClient';
 import { WorkspaceStore } from './workspaceStore.svelte';
 import * as settingsApi from '../host-api/runtimeSettings';
 import * as composerApi from '../host-api/composerClient';
@@ -337,6 +337,25 @@ describe('WorkspaceStore split panes', () => {
     expect(store.loadingFor(second)).toBe(false);
     expect(store.route).toEqual(route);
     expect(store.selectedSessionId).toBe(first);
+    store.dispose();
+  });
+
+  it('shows the saved messages of a chat whose agent did not start, and leaves its error behind in a new chat', async () => {
+    const { store, first } = await twoChats();
+    const original = workspaceHost.request;
+    vi.spyOn(workspaceHost, 'request').mockImplementation((command, dialog) => command.type === 'openSession'
+      ? Promise.reject(new WorkspaceOperationError('HARNESS_EXITED', 'The agent process stopped before it was ready.'))
+      : original(command, dialog));
+    store.snapshots = {};
+    await store.openSession(first, { navigate: false });
+    expect(store.snapshots[first]).toBeDefined();
+    expect(store.errorFor(first)).toBe('The agent process stopped before it was ready.');
+    expect(store.loadingFor(first)).toBe(false);
+
+    const workspaceId = store.snapshots[first]?.session.workspaceId ?? '';
+    const created = await store.startChat({ workspaceId, harness: 'codex', permissionMode: 'native', text: 'Start again' });
+    expect(store.selectedSessionId).toBe(created);
+    expect(store.errorFor(created)).toBeUndefined();
     store.dispose();
   });
 

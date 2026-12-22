@@ -19,6 +19,7 @@
   import { Badge, Button, EmptyState, IconButton, Menu, Skeleton, matchesShortcut, toasts } from '../../lib/ui';
   import type { ConversationMessageAction } from '../../../../../contracts/conversation-presentation-v1';
   import { WORK_TRANSFER_STATUS_COMMAND } from '../../../../../contracts/work-transfer-status-v1';
+  import { HISTORY_MISSING_TEXT } from '../../host-api/workspaceClient';
   import { readWorkspaceHistory } from '../../host-api/workspaceHistory';
   import { harnessMeta } from '../harnessMeta';
   import ApprovalCard from './ApprovalCard.svelte';
@@ -169,6 +170,8 @@
   const compact = $derived(mainWidth !== 0 && mainWidth < 560);
   /** The tab names the only chat on screen; side by side, or on a phone without tabs, the header has to. */
   const titled = $derived(onClosePane !== undefined || Boolean(remotePhone?.current));
+  /** No agent process: closed, or it died. A run member restarts with its run. */
+  const stopped = $derived(snapshot?.session.status === 'closed' || (snapshot?.session.status === 'failed' && !snapshot.session.runId));
   const turnActive = $derived(snapshot?.session.status === 'running' || snapshot?.session.status === 'stopping');
   const turnTerminal = $derived(snapshot?.session.status === 'closed' || snapshot?.session.status === 'failed');
   const echoes = $derived(snapshot ? visibleEchoes(steerEchoes.list(sessionId), snapshot.blocks, turnActive, turnTerminal) : []);
@@ -332,7 +335,7 @@
   // Why an answer's Send button is off, read live by the widgets; mirrors `composerShown` and `reply` above.
   const replyBlock = $derived<InteractiveReplyBlock | undefined>(
     store.safeMode ? 'safe-mode'
-    : session?.status === 'closed' ? 'closed'
+    : session?.status === 'closed' || stopped ? 'closed'
     : workRecovery || isSidekick || session?.runId ? 'read-only'
     : snapshot !== undefined && !snapshot.capabilities.prompt.supported ? 'no-prompt'
     : running ? 'busy'
@@ -556,10 +559,10 @@
         {/if}
       </div>
 
-      {#if loadError}
+      {#if loadError && snapshot}
         <div class="banner" role="alert">
           <span>{$t(loadError)}
-            {#if session.harness === 'pi' && snapshot?.session.model?.provider && piProviderError(loadError)}
+            {#if session.harness === 'pi' && snapshot.session.model?.provider && piProviderError(loadError)}
               {$t('Selected provider: {0}', [snapshot.session.model.provider])}
             {/if}
           </span>
@@ -567,7 +570,11 @@
             {#if session.harness === 'pi' && piProviderError(loadError) && !store.safeMode && !remoteMode && nanoAccount.availableModes.length && store.catalog.harnesses.some(item => item.kind === 'nano' && item.status === 'available')}
               <Button size="sm" variant="ghost" onclick={() => store.goHome(session.workspaceId, 'nano')}>{$t('New chat with Nano')}</Button>
             {/if}
-            <Button size="sm" variant="ghost" disabled={checkingStatus} onclick={() => void checkStatus()}>{$t(checkingStatus ? 'Checking…' : 'Check status')}</Button>
+            {#if loadError === HISTORY_MISSING_TEXT}
+              <Button size="sm" variant="ghost" onclick={() => store.goHome(session.workspaceId)}>{$t('New chat')}</Button>
+            {:else}
+              <Button size="sm" variant="ghost" disabled={checkingStatus} onclick={() => void checkStatus()}>{$t(checkingStatus ? 'Checking…' : 'Check status')}</Button>
+            {/if}
             <IconButton label={$t('Dismiss notice')} onclick={() => store.dismissSessionError(sessionId)}><X /></IconButton>
           </div>
         </div>
@@ -636,7 +643,7 @@
               </p>
             {:else if snapshot.session.status === 'closed' && placements.get(session.id)?.worktree?.state === 'removed'}
               <p class="notice">{$t("This chat's worktree was removed. Its history stays readable; start a new chat to keep working.")}</p>
-            {:else if snapshot.session.status === 'closed'}
+            {:else if stopped}
               <p class="notice">
                 {#if !snapshot.capabilities.prompt.supported && snapshot.capabilities.prompt.reason === 'This chat is open in another Codex process.'}
                   {$t('Another Codex process is using this chat. You can read its history here. Resume after the other process releases it.')}
@@ -683,7 +690,11 @@
         {:else}
           <EmptyState title={$t('The chat could not be opened')} description={loadError ? $t(loadError) : undefined}>
             {#snippet actions()}
-              <Button size="sm" onclick={() => void (active ? store.openSession(session.id) : store.showSession(session.id))} disabled={store.safeMode}>{$t('Try again')}</Button>
+              {#if loadError === HISTORY_MISSING_TEXT}
+                <Button size="sm" onclick={() => store.goHome(session.workspaceId)}>{$t('New chat')}</Button>
+              {:else}
+                <Button size="sm" onclick={() => void (active ? store.openSession(session.id) : store.showSession(session.id))} disabled={store.safeMode}>{$t('Try again')}</Button>
+              {/if}
             {/snippet}
           </EmptyState>
         {/if}

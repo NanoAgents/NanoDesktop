@@ -432,6 +432,16 @@ Pi has no version gate and an ACP descriptor has a range only when it declares o
   missing required field fails with the typed bridge code `native-protocol-mismatch`.
   The host maps `native-protocol-mismatch`, `unsupported-native-version`,
   `unsupported-version` and `unsupported-protocol` to `BridgeFailureCode::Incompatible`.
+  A rejection counts as a mismatch only when the harness does not know the request
+  (unknown method, invalid parameters, undecodable request); any other refusal keeps
+  its own code. A saved conversation that no longer exists is `native-history-missing`
+  (Codex: `no rollout found` on `thread/resume`; Claude Code: no transcript file;
+  Hermes: absent from `session/list`), and the host refuses a materialized Pi, Nano or
+  Prime chat whose file is gone before launch, because those would start an empty one.
+  A process that cannot start or exits before answering is `native-exited` or
+  `native-unavailable`. An `error` event is only for a failure that stands: a retry the
+  harness makes itself emits none (the host pauses its queue on one), and `failed` is
+  only for a dead process (the host then ends its lease and restarts it on reopen).
   Native history is never touched by such a failure.
 - Unrecognized version text with an established identity: Codex and Claude Code keep
   refusing (the version line is part of their identity proof). ACP launches

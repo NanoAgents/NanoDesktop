@@ -270,6 +270,14 @@ input.on("line", (line) => {
       send({ id: message.id, error: { code: -32600, message: `thread ${message.params.threadId} already has an active writer` } });
       return;
     }
+    if (message.method === "thread/resume" && process.argv.includes("--no-rollout")) {
+      send({ id: message.id, error: { code: -32600, message: `no rollout found for thread id ${message.params.threadId}` } });
+      return;
+    }
+    if (message.method === "thread/resume" && process.argv.includes("--refuse-resume")) {
+      send({ id: message.id, error: { code: -32600, message: "PRIVATE_NATIVE_DETAIL cannot resume" } });
+      return;
+    }
     if (message.method === rejectStartup) {
       send({ id: message.id, error: { code: -32601, message: "PRIVATE_NATIVE_DETAIL method not found" } });
       return;
@@ -725,6 +733,11 @@ input.on("line", (line) => {
       // `tooManyDenials` (strict circuit breaker) interrupts instead of failing.
       const failureInfo = { "fail fixture": "unauthorized", "rate limit fixture": "rateLimitExceeded", "policy fixture": "misalignmentPolicyViolation",
         "flex fixture": "flexUnavailable", "denials fixture": "tooManyDenials" }[requestedText];
+      if (requestedText === "retry fixture") send({ method: "error", params: { threadId, turnId: "turn-fixture", willRetry: true, error: { message: "raw fixture secret", codexErrorInfo: "serverOverloaded" } } });
+      if (requestedText === "rate limit fixture") {
+        send({ method: "error", params: { threadId, turnId: "turn-fixture", willRetry: false, error: { message: "raw fixture secret", codexErrorInfo: failureInfo } } });
+        send({ method: "thread/status/changed", params: { threadId, status: { type: "systemError" } } });
+      }
       const finalStatus = failureInfo === "tooManyDenials" ? "interrupted" : failureInfo ? "failed" : "completed";
       send({ method: "thread/tokenUsage/updated", params: { threadId, tokenUsage: { total: {inputTokens:10,outputTokens:4,cachedInputTokens:2,totalTokens:14} } } });
       if (process.argv.includes("--external-settings")) {

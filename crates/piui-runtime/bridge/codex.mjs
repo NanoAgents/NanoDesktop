@@ -1637,7 +1637,10 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
     if (method === "thread/status/changed") {
       if (params.status?.type === "active") setStatus("running");
       else if (params.status?.type === "idle" || params.status?.type === "notLoaded") setStatus("idle");
-      else if (params.status?.type === "systemError") setStatus("failed");
+      // A failed turn leaves its thread in `systemError`, which the next turn
+      // clears. `failed` means a dead runtime to the host (it ends the lease),
+      // so the turn's own completion settles the status.
+      else if (params.status?.type === "systemError" && !activeTurnId) setStatus("idle");
       return;
     }
     if (method === "turn/started") {
@@ -1676,7 +1679,6 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
             emit({ type: "block", block: turnBlock });
           }
         }
-        if (finalStatus === "failed") emit({ type: "error", message: "The Codex turn failed." });
         if (!activeTurnId) setStatus("idle");
       };
       // A sidekick's turn ends only after its background terminals exited or
@@ -1788,9 +1790,11 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
       return;
     }
     if (method === "error") {
-      setStatus(params.willRetry ? "running" : "failed");
-      if (!params.willRetry && typeof params.turnId === "string") reportedTurnErrors.add(params.turnId);
-      emit({ type: "error", message: params.willRetry ? "Codex reported a retryable error." : safeCodexErrorMessage(params.error) });
+      // Codex retries on its own: an `error` event would pause the queue.
+      if (params.willRetry) return;
+      // `turn/completed` follows and settles the status; the runtime is alive.
+      if (typeof params.turnId === "string") reportedTurnErrors.add(params.turnId);
+      emit({ type: "error", message: safeCodexErrorMessage(params.error) });
       return;
     }
     if (method === "thread/tokenUsage/updated") {
@@ -1863,6 +1867,11 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
       else waiter.reject(Object.assign(safeNativeError(), {
         nativeRejected: true,
         nativeErrorCode: Number.isSafeInteger(message.error?.code) ? message.error.code : undefined,
+        // Unknown method, bad parameters, or a request Codex could not decode.
+        nativeProtocolError: [-32601, -32602, -32700].includes(message.error?.code)
+          || (typeof message.error?.message === "string" && message.error.message.startsWith("Invalid request")),
+        nativeHistoryMissing: message.error?.code === -32600 && typeof message.error.message === "string"
+          && /^(?:no rollout found for thread id|thread not found)\b/.test(message.error.message),
         nativeTurnNotFound: typeof message.error?.message === "string" && message.error.message.startsWith("turn not found"),
       }));
       return;
@@ -2146,8 +2155,8 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
     settleNativeStop(false);
     return error;
   };
-  // A JSON-RPC error answer to a required startup request is a protocol
-  // mismatch; a lost transport keeps its own typed error.
+  // Only an error that says Codex does not know the request is a protocol
+  // mismatch; a refusal and a lost transport keep their own typed error.
   const callDuringStartup = async (method, params) => {
     try {
       return await callNative(method, params);
@@ -2158,12 +2167,16 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
           error.nativeTurnNotFound ? "That message is no longer in the chat this one branches from." : "This chat cannot be branched natively.",
         ));
       }
-      throw cleanupStartupFailure(error?.nativeRejected === true ? protocolMismatch() : error);
+      if (method === "thread/resume" && error?.nativeHistoryMissing) {
+        throw cleanupStartupFailure(fail("native-history-missing", "This chat's history file is no longer on this computer."));
+      }
+      // Any other refusal keeps its own code: Codex understood the request.
+      throw cleanupStartupFailure(error?.nativeProtocolError ? protocolMismatch() : error);
     }
   };
 
   const initialize = await callDuringStartup("initialize", {
-    clientInfo: { name: "piui", title: "PiUI", version: "0.3.41" },
+    clientInfo: { name: "piui", title: "PiUI", version: "0.3.42" },
     capabilities: { experimentalApi: true, requestAttestation: false },
   });
   if (!isRecord(initialize) || typeof initialize.codexHome !== "string" || !path.isAbsolute(initialize.codexHome)) {
@@ -2462,7 +2475,7 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
         try {
           page = await callNative("model/list", { cursor, includeHidden: true });
         } catch (error) {
-          throw error?.nativeRejected === true ? protocolMismatch() : error;
+          throw error?.nativeProtocolError ? protocolMismatch() : error;
         }
         // `data` (each model with an id) is a required field of every known version.
         if (!isRecord(page) || !Array.isArray(page.data)
