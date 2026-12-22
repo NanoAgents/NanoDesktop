@@ -6,7 +6,10 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
-No changes yet.
+### Nano Cloud
+
+- The message field looks and works like the field of a new chat on this computer: files, the assistant, the mode and the temporary chat switch are in its bottom row, and the chosen mode is always visible.
+- Skills, tasks and the schedule open from the + button of the message field.
 
 ## [0.3.41] - 2026-12-22
 

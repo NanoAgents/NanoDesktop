@@ -1,12 +1,19 @@
+import type { Page } from '@playwright/test';
 import { NANO_CLOUD_OPEN_CATALOG_V1 } from '../../../contracts/nano-cloud-schedules-v3';
 import { expect, test } from './fixtures';
 import { workLocation } from './work-location';
+
+/** Opens a cloud list from the message field's Add menu. */
+async function openList(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: 'Add', exact: true }).press('Enter');
+  await page.getByRole('menuitem', { name, exact: true }).click();
+}
 
 for (const scenario of ['runtime', 'graphs']) {
   test('the cloud calendar keeps jobs and graph revisions distinct · ' + scenario, async ({ lab, page }) => {
     await lab.open('demo', '&nano=signed-in&cloudSchedules=' + scenario);
     await workLocation(page).choose('Nano Cloud');
-    await page.getByRole('button', { name: 'Schedule', exact: true }).click();
+    await openList(page, 'Schedule');
     const dialog = page.getByRole('dialog', { name: 'Cloud schedules' });
     const jobs = dialog.locator('[data-catalog-row]');
     await expect(jobs.filter({ hasText: 'Cloud job' })).toContainText('Synthetic digest');
@@ -52,7 +59,7 @@ test('cloud page buttons are explicit, keep the draft and show the last outcome 
     ['Tasks', 'Synthetic report', 'Open task board'],
     ['Schedule', 'Last run failed', 'Manage schedules'],
   ]) {
-    await page.getByRole('button', { name: kind, exact: true }).click();
+    await openList(page, kind);
     const dialog = page.getByRole('dialog');
     await expect(dialog.locator('[data-work-line]').filter({ hasText: label })).toBeVisible();
     expect(await launches()).toBe(count);

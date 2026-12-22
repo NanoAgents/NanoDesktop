@@ -119,6 +119,16 @@ function shell(lab: Lab, page: Page) {
   };
 }
 
+/** The mode chip of the message field and its list. */
+function modePicker(page: Page) {
+  const list = page.getByRole('radiogroup', { name: 'Mode' });
+  return {
+    list,
+    chip: (name: string): Locator => page.getByRole('button', { name: `Mode: ${name}`, exact: true }),
+    option: (name: string): Locator => list.getByRole('radio', { name, exact: true }),
+  };
+}
+
 async function openCloud(lab: Lab, page: Page, search = '') {
   await lab.open('demo', `&nano=signed-in${search}`);
   const view = shell(lab, page);
@@ -147,6 +157,45 @@ test.beforeEach(async ({ page }) => {
       (window as unknown as { __printed: number }).__printed += 1;
     };
   });
+});
+
+test('the field of a new conversation keeps files, the mode and the temporary switch in its bottom row, reached in order with Tab', async ({ lab, page }) => {
+  await page.setViewportSize({ width: 1000, height: 700 });
+  const view = await openCloud(lab, page);
+  const modes = modePicker(page);
+  const temporary = page.getByRole('button', { name: 'Temporary chat' });
+  const field = page.locator('[data-nano-composer="surface"]');
+  const send = page.getByRole('button', { name: 'Send', exact: true });
+
+  const surface = (await field.boundingBox())!;
+  const editor = (await view.composer.boundingBox())!;
+  const row = await Promise.all([view.attach, modes.chip('Default mode'), temporary, send].map(async (control) => (await control.boundingBox())!));
+  row.forEach((box, index) => {
+    expect(box.y, 'under the text').toBeGreaterThanOrEqual(editor.y + editor.height);
+    expect(box.y + box.height, 'inside the field').toBeLessThan(surface.y + surface.height);
+    expect(Math.abs(box.y + box.height / 2 - row[0]!.y - row[0]!.height / 2), 'on one line').toBeLessThan(2);
+    if (index > 0) expect(box.x).toBeGreaterThanOrEqual(row[index - 1]!.x + row[index - 1]!.width);
+  });
+  expect(row[0]!.x - surface.x, 'clear of the field border').toBeGreaterThanOrEqual(8);
+  expect(row[2]!.width, 'compact while off').toBeLessThanOrEqual(32);
+
+  await view.composer.focus();
+  await page.keyboard.press('Tab');
+  await expect(view.attach).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(modes.chip('Default mode')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(modes.option('Auto')).toBeFocused();
+  await expect(modes.list.getByRole('radio', { checked: true })).toHaveCount(0);
+  await page.keyboard.press('Space');
+  await expect(modes.list).toHaveCount(0);
+  await expect(modes.chip('Auto')).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(temporary).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(temporary).toHaveAttribute('aria-pressed', 'true');
+  await expect(temporary).toHaveText('Temporary chat');
+  await expect(temporary).toBeFocused();
 });
 
 test('upload and send: the file uploads, the message is sent once with it, the reply streams and the server file downloads', async ({ lab, page }) => {
@@ -368,12 +417,11 @@ test('a correction outlives its reply: once the reply has ended its text stays, 
 test('a selected mode that becomes locked stays selected, and the keyboard still reaches the available modes', async ({ lab, page }) => {
   const view = await openCloud(lab, page);
   await openConversation(view, PORTO);
-  const modes = page.getByRole('radiogroup', { name: 'Mode' });
-  const mode = (name: string) => modes.getByRole('radio', { name, exact: true });
-  // Smart is picked on itself (focus, Space), not reached with Tab: the stop before any choice is not what this test is about.
-  await mode('Smart').focus();
+  const modes = modePicker(page);
+  await modes.chip('Default mode').click();
+  await modes.option('Smart').focus();
   await page.keyboard.press('Space');
-  await expect(mode('Smart')).toHaveAttribute('aria-checked', 'true');
+  await expect(modes.chip('Smart')).toBeFocused();
   // The account's next status, as the host's account event brings it: Smart needs more credits now.
   await page.evaluate(async (path) => {
     type Mode = { id: string; available: boolean; lockedReason: string | null };
@@ -385,29 +433,34 @@ test('a selected mode that becomes locked stays selected, and the keyboard still
     const locked = status.entitlements.modes.map((entry) => (entry.id === 'smart' ? { ...entry, available: false, lockedReason: 'credits' } : entry));
     nanoAccount.apply({ type: 'status', status: { ...status, revision: status.revision + 1, entitlements: { ...status.entitlements, modes: locked } } });
   }, NANO_ACCOUNT);
-  await expect(mode('Smart')).toBeDisabled();
-  await expect(mode('Smart')).toHaveAttribute('aria-checked', 'true');
+  await expect(modes.chip('Smart')).toHaveAccessibleDescription('Not enough credits');
 
-  // Keyboard only: Shift+Tab from the message field stops on an available mode; nothing is switched by it.
-  await view.composer.focus();
-  await page.keyboard.press('Shift+Tab');
-  await expect(mode('Auto')).toBeFocused();
-  await expect(mode('Auto')).toHaveAttribute('aria-checked', 'false');
-  await expect(mode('Smart')).toHaveAttribute('aria-checked', 'true');
-  // Only an arrow changes the choice, and it passes over the locked mode.
+  // Keyboard only: the list opens on an available mode; nothing is switched by it.
+  await page.keyboard.press('Enter');
+  await expect(modes.option('Auto')).toBeFocused();
+  await expect(modes.option('Auto')).toHaveAttribute('aria-checked', 'false');
+  await expect(modes.option('Smart')).toBeDisabled();
+  await expect(modes.option('Smart')).toHaveAttribute('aria-checked', 'true');
+  await expect(modes.option('Smart')).toHaveAccessibleDescription('Not enough credits');
+  // Only an arrow changes the choice, and it passes over the locked mode; the list stays open.
   await page.keyboard.press('ArrowLeft');
-  await expect(mode('Fast')).toBeFocused();
-  await expect(mode('Fast')).toHaveAttribute('aria-checked', 'true');
-  await expect(mode('Smart')).toHaveAttribute('aria-checked', 'false');
+  await expect(modes.option('Fast')).toBeFocused();
+  await expect(modes.option('Fast')).toHaveAttribute('aria-checked', 'true');
+  await expect(modes.option('Smart')).toHaveAttribute('aria-checked', 'false');
+  await page.keyboard.press('Escape');
+  await expect(modes.list).toHaveCount(0);
+  await expect(modes.chip('Fast')).toBeFocused();
 });
 
 test('modes with the same visible name stay distinct and a renamed choice needs a fresh activation', async ({ lab, page }) => {
   const view = await openCloud(lab, page);
   await openConversation(view, PORTO);
-  const modes = page.getByRole('radiogroup', { name: 'Mode' });
-  const fast = modes.locator('[data-mode="fast"]');
-  const smart = modes.locator('[data-mode="smart"]');
+  const modes = modePicker(page);
+  const fast = modes.list.locator('[data-mode="fast"]');
+  const smart = modes.list.locator('[data-mode="smart"]');
+  await modes.chip('Default mode').click();
   await fast.click();
+  await modes.chip('Fast').click();
   await smart.dispatchEvent('pointerdown');
   await page.evaluate(async (path) => {
     type Mode = { id: string; name: string };
@@ -425,6 +478,8 @@ test('modes with the same visible name stay distinct and a renamed choice needs 
   await smart.dispatchEvent('click');
   await expect(fast).toHaveAttribute('aria-checked', 'true');
   await smart.press('Space');
+  // The chip carries the same number as the list.
+  await modes.chip('Synthetic mode · 2/2').click();
   await expect(smart).toHaveAttribute('aria-checked', 'true');
   await expect(fast).toHaveAttribute('aria-checked', 'false');
 });

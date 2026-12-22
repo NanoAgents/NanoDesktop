@@ -5,6 +5,17 @@ import type { CloudCatalog } from './cloudConversations.svelte';
 import { NanoCloudOperationError } from '../../host-api/nanoCloudErrors';
 
 export type CatalogPage = 'agents' | 'skills' | 'tasks' | 'schedules';
+/** The lists the message field's Add menu offers for the agent of its draft; agents have a control of their own. */
+export type CatalogList = Exclude<CatalogPage, 'agents'>;
+export function catalogLists(catalog: CloudCatalog | undefined, agentId: number | undefined): readonly CatalogList[] {
+  if (catalog === undefined) return [];
+  return [
+    ...(catalog.skills && agentId !== undefined && (agentId === 0 || catalog.agents) ? ['skills' as const] : []),
+    ...(catalog.tasks ? ['tasks' as const] : []),
+    ...(catalog.schedules || catalog.schedulesV2 ? ['schedules' as const] : []),
+  ];
+}
+
 export interface CatalogRow {
   readonly title: string;
   readonly detail: string;
