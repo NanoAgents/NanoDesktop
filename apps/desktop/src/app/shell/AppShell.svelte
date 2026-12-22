@@ -18,7 +18,6 @@
   import { marks } from '../marks/marks.svelte';
   import { runLauncher } from '../triggers/runLauncher.svelte';
   import { syncTrayLabels } from '../settings/trayLabels';
-  import { scheduleUpdateNotices } from '../settings/updateNoticeLoader';
   import { placements } from '../worktrees/placements.svelte';
   import { WorkspaceOperationError } from '../../host-api/workspaceClient';
   import { fusionMembership } from '../fusion/fusionMembership.svelte';
@@ -321,8 +320,7 @@
         : { projects: new Set(store.catalog.workspaces.map((item) => item.id)), sessions: new Set(store.catalog.sessions.map((item) => item.id)) };
     void store.start();
     lazyViews.prefetch();
-    // A remote browser has no updater: update notices, plugins and the plugin theme stay out of it.
-    const stopUpdateNotices = remoteMode ? () => undefined : scheduleUpdateNotices(() => store.navigate({ name: 'settings', section: 'about' }));
+    // A remote browser has no updater: plugins and the plugin theme stay out of it.
     // Remote access (a local status read, no network) loads after first paint here, not in
     // the sidebar: a narrow window has no sidebar until the drawer opens, and a waiting
     // browser must still be able to ask for permission.
@@ -349,7 +347,6 @@
     query.addEventListener('change', update);
     return () => {
       query.removeEventListener('change', update);
-      stopUpdateNotices();
       stopRemote();
       stopBackgroundReceive();
       shellDisposed = true;

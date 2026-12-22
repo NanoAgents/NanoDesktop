@@ -38,7 +38,11 @@ export const releaseRu: Readonly<Record<string, string>> = {
   'The update could not be installed.': 'Не удалось установить обновление.',
   'Could not save this preference. The previous choice is kept.': 'Не удалось сохранить настройку. Оставлен прежний выбор.',
   'The update action could not be completed.': 'Не удалось выполнить действие с обновлением.',
-  // Notice after an automatic check
-  'Nano Desktop {0} is available': 'Доступна версия Nano Desktop {0}',
-  'View update': 'Посмотреть',
+  // Sidebar update button
+  'Update to Nano Desktop {0}': 'Обновить до Nano Desktop {0}',
+  'Downloading the update': 'Загрузка обновления',
+  'Downloading the update, {0}%': 'Загрузка обновления, {0}%',
+  'Installing the update': 'Установка обновления',
+  'Restart to update': 'Перезапустить для обновления',
+  'Could not update Nano Desktop': 'Не удалось обновить Nano Desktop',
 };

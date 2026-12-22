@@ -61,3 +61,6 @@ export const PROJECT_ICON_COMPONENTS: Record<ProjectIcon, typeof Folder> = {
   heart: Heart,
   gift: Gift,
 };
+
+/** The default folder of an expanded project. */
+export { default as FolderOpen } from '@lucide/svelte/icons/folder-open';

@@ -19,7 +19,7 @@
   import { t, language } from '../../features/locale/language';
   import { isLinux } from '../../lib/ui/platform';
   import { placements } from '../worktrees/placements.svelte';
-  import { IconButton, Kbd, StatusDot, Skeleton, type Status } from '../../lib/ui';
+  import { IconButton, StatusDot, Skeleton, type Status } from '../../lib/ui';
   import type { WorkspaceSession, WorkspaceSummary } from '../../../../../contracts/workspace-v15';
   import type { ProjectDialogRequest } from '../projects/projectActions';
   import { useWorkspace } from './context';
@@ -153,19 +153,15 @@
   let tooltipSourceId = '';
   let ChatRowMenu = $state<typeof import('./ChatMenu.svelte').default | undefined>();
   let ProjectMenu = $state<typeof import('./ProjectMenu.svelte').default | undefined>();
-  // Loaded after first paint; until then a chat row is still a plain button.
+  let UpdateButton = $state<typeof import('../settings/SidebarUpdateButton.svelte').default | undefined>();
+  // Loaded after first paint; until then a chat row is still a plain button and no update shows.
   $effect(() => {
     let alive = true;
-    void import('./ChatMenu.svelte')
-      .then((module) => {
-        if (alive) ChatRowMenu = module.default;
-      })
-      .catch(() => undefined);
-    void import('./ProjectMenu.svelte')
-      .then((module) => {
-        if (alive) ProjectMenu = module.default;
-      })
-      .catch(() => undefined);
+    const load = <T,>(module: Promise<{ default: T }>, show: (component: T) => void): void =>
+      void module.then((loaded) => alive && show(loaded.default), () => undefined);
+    load(import('./ChatMenu.svelte'), (component) => (ChatRowMenu = component));
+    load(import('./ProjectMenu.svelte'), (component) => (ProjectMenu = component));
+    load(import('../settings/SidebarUpdateButton.svelte'), (component) => (UpdateButton = component));
     return () => {
       alive = false;
     };
@@ -348,11 +344,15 @@
         <span class="nano-chip__credits">{creditsText(nanoChip.credits, $language === 'ru' ? 'ru-RU' : 'en-US', true)}<span class="visually-hidden"> {$t('credits')}</span></span>
       {/if}
     </button>
-    <button type="button" class="nav-item" onclick={() => go(() => store.navigate({ name: 'settings', section: 'general' }))} aria-current={route.name === 'settings' ? 'page' : undefined}>
-      <Settings size={16} />
-      <span class="nav-item__label">{$t('Settings')}</span>
-      <Kbd keys="Mod+," />
-    </button>
+    {#if UpdateButton}
+      <UpdateButton />
+    {/if}
+    <IconButton
+      label={$t('Settings')}
+      shortcut="Mod+,"
+      aria-current={route.name === 'settings' ? 'page' : undefined}
+      onclick={() => go(() => store.navigate({ name: 'settings', section: 'general' }))}
+    ><Settings /></IconButton>
   </div>
   {/if}
 </nav>
@@ -495,8 +495,9 @@
         onclick={() => store.toggleProject(workspace.id)}
         title={name}
       >
-        <span class="chevron" class:chevron--open={!collapsed}><ChevronRight size={12} /></span>
-        {#if projectMark}<Mark mark={projectMark} size={projectMark.kind === 'icon' ? 18 : 15} />{:else}<Icon size={15} />{/if}
+        <span class="project__icon">
+          {#if projectMark}<Mark mark={projectMark} size={projectMark.kind === 'icon' ? 18 : 16} open={!collapsed} />{:else}<Icon size={16} />{/if}
+        </span>
         <span class="project__name">{name}</span>
         {#if workspace.missing}
           <span class="tag">{$t('Missing')}</span>
@@ -599,11 +600,10 @@
     background: var(--piui-bg-raised);
   }
   .footer {
-    display: grid;
-    gap: 1px;
+    display: flex;
+    align-items: center;
+    gap: 2px;
     flex: none;
-  }
-  .footer {
     padding: var(--piui-space-2) 0;
     border-top: 1px solid var(--piui-border-subtle);
   }
@@ -623,11 +623,14 @@
       background-color var(--piui-duration-fast) var(--piui-ease-out),
       color var(--piui-duration-fast) var(--piui-ease-out);
   }
-  .nav-item:hover {
+  .nav-item:hover,
+  .chat:hover,
+  .chat__toggle:hover,
+  .chats__more:hover {
     background: var(--piui-hover);
     color: var(--piui-text);
   }
-  .nav-item[aria-current='page'] {
+  .footer :global([aria-current='page']) {
     background: var(--piui-selected);
     color: var(--piui-text);
   }
@@ -650,14 +653,6 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .nav-item :global(.kbd) {
-    opacity: 0;
-    transition: opacity var(--piui-duration-fast) var(--piui-ease-out);
-  }
-  .nav-item:hover :global(.kbd),
-  .nav-item:focus-visible :global(.kbd) {
-    opacity: 1;
-  }
   .section-head {
     display: flex;
     align-items: center;
@@ -666,10 +661,8 @@
     margin-top: var(--piui-space-2);
     padding: 0 var(--piui-space-2);
     color: var(--piui-text-muted);
-    font-size: var(--piui-text-xs);
-    font-weight: var(--piui-weight-semibold);
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
+    font-size: var(--piui-text-md);
+    font-weight: var(--piui-weight-medium);
     flex: none;
   }
   .section-head__actions,
@@ -771,10 +764,8 @@
   .loading {
     padding: var(--piui-space-2);
   }
-  .project {
-    margin-top: 2px;
-  }
   .project__row {
+    position: relative;
     display: flex;
     align-items: center;
     border-radius: var(--piui-radius-sm);
@@ -784,43 +775,59 @@
   }
   .project__row :global(.project-new-chat) {
     flex: none;
-    margin-inline-end: var(--piui-space-1);
+    margin-inline-end: 2px;
   }
+  /* Options and board take no width until the row is hovered or focused, so the name keeps the row. */
   .project__row .project__actions {
-    padding-right: 4px;
+    position: absolute;
+    top: 50%;
+    right: calc(var(--piui-control-md) + 4px);
+    transform: translateY(-50%);
     opacity: 0;
   }
   .project__row:hover .project__actions,
   .project__row:focus-within .project__actions {
     opacity: 1;
   }
+  .project__row:hover .project__toggle,
+  .project__row:focus-within .project__toggle {
+    padding-right: 52px;
+  }
   @media (hover: none) {
-    .project__row .project__actions { opacity: 1; }
+    .project__row .project__actions { position: static; transform: none; opacity: 1; }
+    .project__row .project__toggle { padding-right: var(--piui-space-2) !important; }
     .project__actions :global(.tiny-action),
     .project__row :global(.project-new-chat) { min-width: 44px; min-height: 44px; }
   }
   .project__toggle {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: var(--piui-space-2);
     flex: 1;
     min-width: 0;
     height: 30px;
-    padding: 0 var(--piui-space-1) 0 2px;
+    padding: 0 var(--piui-space-2);
     border: 0;
     background: transparent;
     color: var(--piui-text);
+    font-size: var(--piui-text-lg);
     text-align: left;
   }
   .project__toggle :global(svg) {
     flex: none;
     color: var(--piui-text-muted);
   }
+  .project__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    width: 18px;
+  }
   .project__name {
     flex: 1;
     min-width: 0;
     overflow: hidden;
-    font-weight: var(--piui-weight-medium);
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -847,27 +854,25 @@
   .chats {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 1px;
+    gap: 0;
     margin: 0;
-    padding: 1px 0 4px 22px;
+    padding: 0 0 6px 26px;
     list-style: none;
   }
   .chat {
+    position: relative;
     display: flex;
     align-items: center;
     gap: var(--piui-space-2);
     width: 100%;
-    height: 28px;
+    height: 30px;
+    font-size: var(--piui-text-lg);
     padding: 0 var(--piui-space-2);
     border: 0;
     border-radius: var(--piui-radius-sm);
     background: transparent;
     color: var(--piui-text-muted);
     text-align: left;
-  }
-  .chat:hover {
-    background: var(--piui-hover);
-    color: var(--piui-text);
   }
   .chat--current {
     background: var(--piui-selected);
@@ -886,12 +891,16 @@
   .chat__pin {
     display: inline-flex;
     flex: none;
-    color: var(--piui-accent);
+    color: var(--piui-text-faint);
   }
+  /* Status sits in the indent left of the title, so it never takes the title's width. */
   .chat__end {
+    position: absolute;
+    top: 50%;
+    left: -14px;
     display: inline-flex;
     align-items: center;
-    flex: none;
+    transform: translateY(-50%);
   }
   .chat__actions {
     position: absolute;
@@ -903,9 +912,6 @@
     pointer-events: none;
     opacity: 0;
     transition: opacity var(--piui-duration-fast) var(--piui-ease-out);
-  }
-  .chat__end:empty {
-    display: none;
   }
   .chats > li:has(> .chat__toggle) > .chat__actions {
     right: 32px;
@@ -932,7 +938,7 @@
   .chat__worktree {
     display: inline-flex;
     flex: none;
-    color: var(--piui-accent);
+    color: var(--piui-text-muted);
   }
   .chat__worktree--gone {
     color: var(--piui-text-faint);
@@ -959,18 +965,11 @@
     color: var(--piui-text-muted);
     font-size: var(--piui-text-xs);
   }
-  .chat__toggle:hover {
-    background: var(--piui-hover);
-    color: var(--piui-text);
-  }
   .chat__count {
     font-variant-numeric: tabular-nums;
   }
   .chats--nested {
-    margin-left: var(--piui-space-2);
-    padding: 1px 0 2px var(--piui-space-2);
-    border-left: 1px solid var(--piui-border);
-    border-bottom-left-radius: var(--piui-radius-sm);
+    padding: 0 0 2px var(--piui-space-4);
   }
   .chats__empty {
     margin: 2px 0 6px;
@@ -981,23 +980,19 @@
   .chats__more {
     display: block;
     width: 100%;
-    height: 26px;
+    height: 30px;
     padding: 0 var(--piui-space-2);
     border: 0;
     border-radius: var(--piui-radius-sm);
     background: transparent;
     color: var(--piui-text-muted);
-    font-size: var(--piui-text-sm);
+    font-size: var(--piui-text-md);
     text-align: left;
   }
   .chats__more.archive-back {
     display: flex;
     align-items: center;
     gap: var(--piui-space-1);
-  }
-  .chats__more:hover {
-    background: var(--piui-hover);
-    color: var(--piui-text);
   }
   .hint {
     padding: var(--piui-space-2);

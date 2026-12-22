@@ -129,7 +129,7 @@ fn incomplete_or_unsafe_sections_keep_updates_off() {
 fn the_preference_is_durable_and_fails_closed() {
     let directory = temporary_directory("settings");
     let path = directory.join(SETTINGS_FILE);
-    assert!(!load_auto_check(&path));
+    assert!(load_auto_check(&path), "on until the person chooses");
     save_auto_check(&path, true).expect("saves the preference");
     assert!(load_auto_check(&path));
     assert!(!path.with_extension("json.tmp").exists());

@@ -303,7 +303,7 @@ test.describe('appearance and language', () => {
     await rail.getByRole('button', { name: 'Новый чат', exact: true }).click();
     await expect(page.getByRole('heading', { level: 1, name: 'Что делаем?' })).toBeVisible();
 
-    await sidebar.getByRole('button', { name: 'Настройки Ctrl+,' }).click();
+    await sidebar.getByRole('button', { name: 'Настройки', exact: true }).click();
     await page.getByRole('group', { name: 'Язык' }).getByRole('radio', { name: 'English' }).click();
     await expect(page.locator('html')).toHaveAttribute('lang', 'en');
     await expect(lab.nav('New chat')).toBeVisible();

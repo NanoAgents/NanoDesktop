@@ -9,9 +9,9 @@
 //! controls).
 //!
 //! Policy owned by the host:
-//! - automatic checks run only after the person turned on "Check for updates
-//!   automatically" (`app-update.json`, off by default), start well after the
-//!   window opened, never run in safe mode and never install anything;
+//! - automatic checks follow "Check for updates automatically"
+//!   (`app-update.json`; on until the person turns it off, ADR-103), start well
+//!   after the window opened, never run in safe mode and never install anything;
 //! - an install needs an explicit request for the exact version that the last
 //!   check found (the version the person confirmed). The Tauri updater verifies
 //!   the download's minisign signature against the compiled public key before
@@ -750,11 +750,14 @@ pub fn set_auto_check<R: Runtime>(
     Ok(updates.publish(app))
 }
 
+/// On when the person never chose (no file, ADR-103); a saved choice stands, and an
+/// unreadable or unknown file fails closed.
 pub fn load_auto_check(path: &Path) -> bool {
-    fs::read(path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<StoredSettings>(&bytes).ok())
-        .is_some_and(|settings| settings.version == SETTINGS_VERSION && settings.auto_check)
+    match fs::read(path) {
+        Err(error) => error.kind() == io::ErrorKind::NotFound,
+        Ok(bytes) => serde_json::from_slice::<StoredSettings>(&bytes)
+            .is_ok_and(|settings| settings.version == SETTINGS_VERSION && settings.auto_check),
+    }
 }
 
 /// Writes a complete sibling file, flushes it and renames it over the

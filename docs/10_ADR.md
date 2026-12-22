@@ -2226,3 +2226,10 @@ level, and one phrase after three seconds of silence. See [the decision](adr/100
 A chat started here is named by the model of the signed-in Nano account after its first answer, and once more
 after its third; the host asks the cheapest open mode and the person's own name is never replaced. Signed out,
 in safe mode or on any failure the title stays and nothing is shown. See [the decision](adr/102-chat-auto-titles.md).
+
+## ADR-103 — Calm sidebar list and update button
+
+Sidebar rows lose chevrons, bold project names and right-edge status, so titles keep the row; Settings
+becomes an icon beside the account, and a download button appears left of it while an update is
+offered (still confirmed before installing). Automatic update checks are on until the person turns
+them off, amending ADR-039. See [the decision](adr/103-calm-sidebar-and-update-button.md).

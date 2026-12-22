@@ -12,13 +12,13 @@
   };
 
   /** The icon set loads after the first screen; a folder stands in for the moment it takes. */
-  let glyphs = $state<typeof import('./projectIconComponents').PROJECT_ICON_COMPONENTS | undefined>();
+  let glyphs = $state<typeof import('./projectIconComponents') | undefined>();
   let loading = false;
   function loadGlyphs(): void {
     if (loading) return;
     loading = true;
     void import('./projectIconComponents').then(
-      (module) => (glyphs = module.PROJECT_ICON_COMPONENTS),
+      (module) => (glyphs = module),
       () => (loading = false),
     );
   }
@@ -31,8 +31,10 @@
   interface Props {
     mark: Mark;
     size?: number;
+    /** An expanded project: the default folder is drawn open. */
+    open?: boolean;
   }
-  let { mark, size = 14 }: Props = $props();
+  let { mark, size = 14, open = false }: Props = $props();
   $effect(() => {
     if (mark.kind === 'icon' && !glyphs) loadGlyphs();
   });
@@ -41,7 +43,7 @@
 {#if mark.kind === 'emoji'}
   <span class="mark mark--emoji" data-mark="emoji" style="--mark-size: {size}px" aria-hidden="true">{mark.value}</span>
 {:else if mark.kind === 'icon'}
-  {@const Glyph = glyphs?.[mark.icon] ?? Folder}
+  {@const Glyph = (open && mark.icon === 'folder' ? glyphs?.FolderOpen : glyphs?.PROJECT_ICON_COMPONENTS[mark.icon]) ?? Folder}
   <span class="mark mark--icon" data-mark="icon" data-mark-icon={mark.icon} data-mark-color={mark.color} style="--mark-size: {size}px; --mark-color: var(--piui-mark-{mark.color})" aria-hidden="true">
     <Glyph size={Math.round(size * 0.68)} style="color: var(--piui-mark-{mark.color})" />
   </span>

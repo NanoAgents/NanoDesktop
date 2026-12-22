@@ -7,7 +7,8 @@
  * Otherwise `configured` is false, the updater plugin is never registered,
  * nothing contacts the network and the About page shows no update controls.
  *
- * - Automatic checks run only while `autoCheck` is on (off by default, saved by
+ * - Automatic checks run only while `autoCheck` is on (on until the person turns
+ *   it off, ADR-103; saved by
  *   the host), start well after the window opened, never in safe mode, and
  *   never install anything.
  * - `app_update_install_v1` installs only the version the last check found

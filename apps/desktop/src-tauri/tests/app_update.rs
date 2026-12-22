@@ -127,7 +127,10 @@ async fn a_configured_build_registers_the_updater_and_saves_the_preference() {
     let status = updates.status(&handle);
     assert!(status.configured);
     assert_eq!(status.feed_host.as_deref(), Some("updates.example.test"));
-    assert!(!status.auto_check, "automatic checks are off by default");
+    assert!(
+        status.auto_check,
+        "automatic checks are on until the person turns them off"
+    );
     let status = set_auto_check(&handle, &updates, true).expect("turns checks on");
     assert!(status.auto_check);
     assert!(load_auto_check(&directory.join(SETTINGS_FILE)));
