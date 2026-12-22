@@ -6,9 +6,15 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
+No changes yet.
+
+## [0.3.43] - 2026-12-22
+
 ### Nano Cloud
 
 - The sidebar ends with the same row as on this computer: your account, the update button when a new version is available, and Settings as an icon.
+- The message field looks and works like the field of a new chat on this computer: files, the assistant, the mode and the temporary chat switch are in its bottom row, and the chosen mode is always visible.
+- Skills, tasks and the schedule open from the + button of the message field.
 
 ### Navigation
 

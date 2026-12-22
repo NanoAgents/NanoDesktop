@@ -18,7 +18,7 @@ import {
 import { hostPart } from '../../shared/location/workLocation';
 import { desktopCloudRich } from '../cloud-rich/desktopCloudRich';
 import { CloudConversations, NEW_CONVERSATION as fresh } from './cloudConversations.svelte';
-import { catalogRows, insertSkill } from './cloudCatalog';
+import { catalogLists, catalogRows, insertSkill } from './cloudCatalog';
 
 const main = { id: 0, name: 'Нано' };
 const editor = { id: 9, name: 'Редактор' };
@@ -99,6 +99,18 @@ async function lab(runtimeJob?: NanoCloudScheduleV1) {
   return { store, sent, client, invoked, enable, context, pages, setOutcome: (value: unknown) => { outcome = value; }, loseAnswer: () => { interrupt = true; },
     override: (value: unknown) => { agents = value; }, setGraphs: (value: unknown) => { graphs = value; } };
 }
+
+describe('the lists of the Add menu', () => {
+  const read = async () => ({}) as never;
+  it('offers only what the account serves; another agent needs its own skills', () => {
+    expect(catalogLists(undefined, 0)).toEqual([]);
+    expect(catalogLists({}, 0)).toEqual([]);
+    expect(catalogLists({ skills: read, tasks: read, schedulesV2: read }, 0)).toEqual(['skills', 'tasks', 'schedules']);
+    expect(catalogLists({ skills: read, tasks: read }, undefined)).toEqual(['tasks']);
+    expect(catalogLists({ skills: read }, 9)).toEqual([]);
+    expect(catalogLists({ agents: read, skills: read }, 9)).toEqual(['skills']);
+  });
+});
 
 describe('owner-bound cloud catalogs', () => {
   const saved = new Map<string, string>();

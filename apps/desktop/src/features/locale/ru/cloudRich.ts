@@ -55,6 +55,7 @@ export const cloudRichRu: Readonly<Record<string, string>> = {
 
   // Modes, temporary chats, corrections
   Mode: 'Режим',
+  'Default mode': 'Режим по умолчанию',
   'Not in your plan': 'Нет в вашем тарифе',
   'Not enough credits': 'Недостаточно кредитов',
   'Turned off': 'Выключен',
