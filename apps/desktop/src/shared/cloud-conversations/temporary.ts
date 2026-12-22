@@ -43,7 +43,7 @@
  * whose owner the host cannot name erases nothing, and that account's next
  * entry here deletes what is queued. The web keeps its queue across a
  * sign-out in the same browser; the desktop's verified cleanup does not.
- * The copy says no more than this ("may", `ui/CloudTurnTools.svelte`), and
+ * The copy says no more than this ("may", `app/cloud/CloudComposer.svelte`), and
  * `app/cloud/cloudTemporarySignOut.svelte.test.ts` pins both sides through
  * `NanoAccount.signOut` and the shell's actual effects.
  */

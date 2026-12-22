@@ -32,6 +32,8 @@
     minWidth?: number;
   }
   let { items, open = $bindable(false), align = 'start', side = 'bottom', trigger, minWidth = 200 }: Props = $props();
+  /** Names alone start at the menu's edge, without an empty icon column. */
+  const marks = $derived(items.some((entry) => 'icon' in entry || 'checked' in entry));
 </script>
 
 <DropdownMenu.Root bind:open>
@@ -61,13 +63,15 @@
             textValue={entry.label}
             onSelect={entry.onSelect}
           >
-            <span class="piui-menu__icon">
-              {#if entry.checked}
-                <Check size={14} />
-              {:else if entry.icon}
-                <entry.icon size={14} />
-              {/if}
-            </span>
+            {#if marks}
+              <span class="piui-menu__icon">
+                {#if entry.checked}
+                  <Check size={14} />
+                {:else if entry.icon}
+                  <entry.icon size={14} />
+                {/if}
+              </span>
+            {/if}
             <span class="piui-menu__text">{entry.label}</span>
             {#if entry.shortcut}<Kbd keys={entry.shortcut} />{/if}
           </DropdownMenu.Item>

@@ -5,8 +5,8 @@
   import SquareSlash from '@lucide/svelte/icons/square-slash';
   import InboxIcon from '@lucide/svelte/icons/inbox';
   import Workflow from '@lucide/svelte/icons/workflow';
-  import History from '@lucide/svelte/icons/history';
-  import Clock from '@lucide/svelte/icons/clock-3';
+  import CirclePlay from '@lucide/svelte/icons/circle-play';
+  import AlarmClock from '@lucide/svelte/icons/alarm-clock';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import Settings from '@lucide/svelte/icons/settings';
   import Folder from '@lucide/svelte/icons/folder';
@@ -156,12 +156,12 @@
                 {/if}
                 {#if pipelineSectionAvailable('runs') && (hasRuns || !interfaceMode.hides('runs'))}
                 <Command.Item class="palette__item" value="action:runs" keywords={[$t('Open runs'), 'runs', 'history']} onSelect={() => run(() => store.navigate({ name: 'pipelines', section: 'runs' }))}>
-                  <History size={15} /><span>{$t('Open runs')}</span>
+                  <CirclePlay size={15} /><span>{$t('Open runs')}</span>
                 </Command.Item>
                 {/if}
                 {#if pipelineSectionAvailable('schedules') && !interfaceMode.hides('automations')}
                 <Command.Item class="palette__item" value="action:automations" keywords={[$t('Open automations'), 'automations', 'automation', 'schedules', 'triggers']} onSelect={() => run(() => store.navigate({ name: 'pipelines', section: 'schedules' }))}>
-                  <Clock size={15} /><span>{$t('Open automations')}</span>
+                  <AlarmClock size={15} /><span>{$t('Open automations')}</span>
                 </Command.Item>
                 {/if}
                 {#if historyWorkspaceId && !interfaceMode.hides('history')}

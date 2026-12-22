@@ -27,7 +27,12 @@ saw that an update existed.
    while a version is offered, an install runs or a restart is required. It
    keeps the About page's confirmation before installing (running chats stop),
    shows download progress as a ring and replaces the update toast.
-5. **Automatic checks are on by default.** With no saved preference the host
+5. **Rail.** The entries form three groups separated by space, and Runs and
+   Automations no longer share a clock. Menus list icons with names; a menu of
+   names alone has no empty icon column. The work location is one button in the
+   footer's row: the separate cloud icon looked like the other half of the
+   switch but opened a window, so that action moved into the switch's menu.
+6. **Automatic checks are on by default.** With no saved preference the host
    checks well after start and once a day; a saved choice stands, an unreadable
    or unknown file still fails closed (off), safe mode never checks and a check
    never installs. The person turns checks off in Settings → About.
@@ -35,5 +40,5 @@ saw that an update existed.
 ## Consequences
 
 An installed release contacts the configured update feed without an opt-in;
-builds without updater keys still make no request. The Nano Cloud sidebar keeps its own
-footer.
+builds without updater keys still make no request. Both sidebars, this
+computer and Nano Cloud, share the footer through `SidebarFooter`.

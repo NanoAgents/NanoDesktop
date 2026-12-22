@@ -8,7 +8,7 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 No changes yet.
 
-## [0.3.43] - 2026-12-22
+## [0.3.44] - 2026-12-22
 
 ### Nano and Pi
 
@@ -19,6 +19,19 @@ No changes yet.
 - A message an agent refused shows why: sign-in needed, the chat's history deleted or the agent not running. It stays in the queue and can be sent again.
 - With two chats side by side, an error from Stop, Rename or Close appears in the chat it belongs to.
 - A chat whose saved conversation an ACP agent no longer has offers a new chat instead of a general error.
+
+## [0.3.43] - 2026-12-22
+
+### Nano Cloud
+
+- The sidebar ends with the same row as on this computer: your account, the update button when a new version is available, and Settings as an icon.
+- The message field looks and works like the field of a new chat on this computer: files, the assistant, the mode and the temporary chat switch are in its bottom row, and the chosen mode is always visible.
+- Skills, tasks and the schedule open from the + button of the message field.
+
+### Navigation
+
+- The icon rail is grouped (chats, pipelines, everything else), lines up with the sidebar and marks the open view in color. Runs and Automations have distinct icons, and the More menu shows an icon beside each name.
+- One button at the bottom shows where you work and switches between this computer and Nano Cloud. Its menu also opens the Nano Cloud window.
 
 ## [0.3.42] - 2026-12-22
 

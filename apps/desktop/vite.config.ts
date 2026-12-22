@@ -66,9 +66,12 @@ export default defineConfig(({ mode }) => ({
     manifest: mode !== 'site-browser',
     emptyOutDir: mode !== 'site-browser',
     minify: 'terser',
-    ...(mode === 'site-browser' && {
-      rollupOptions: { input: fileURLToPath(new URL('./browser.html', import.meta.url)) },
-    }),
+    rollupOptions: {
+      ...(mode === 'site-browser' && { input: fileURLToPath(new URL('./browser.html', import.meta.url)) }),
+      // A primitive exported by the `lib/ui` barrel belongs to the chunks that render it. Its
+      // delegated event handlers would otherwise count as a side effect and join the first paint.
+      treeshake: { moduleSideEffects: (id) => !/\/src\/lib\/ui\/\w+\.svelte$/.test(id) },
+    },
   },
   server: {
     host: host ?? '127.0.0.1',

@@ -2,20 +2,20 @@
   import MessageSquare from '@lucide/svelte/icons/message-square';
   import PanelLeft from '@lucide/svelte/icons/panel-left';
   import Folder from '@lucide/svelte/icons/folder';
-  import Info from '@lucide/svelte/icons/info';
   import X from '@lucide/svelte/icons/x';
   import { remotePhone } from '../nano/remotePhone.svelte';
   import SquarePen from '@lucide/svelte/icons/square-pen';
   import Search from '@lucide/svelte/icons/search';
   import InboxIcon from '@lucide/svelte/icons/inbox';
   import Workflow from '@lucide/svelte/icons/workflow';
-  import History from '@lucide/svelte/icons/history';
-  import Clock from '@lucide/svelte/icons/clock-3';
+  import CirclePlay from '@lucide/svelte/icons/circle-play';
+  import AlarmClock from '@lucide/svelte/icons/alarm-clock';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import PanelLeftOpen from '@lucide/svelte/icons/panel-left-open';
   import Globe from '@lucide/svelte/icons/globe';
   import { language, t } from '../../features/locale/language';
-  import { IconButton, Menu, StatusDot, toasts, type MenuEntry } from '../../lib/ui';
+  import { IconButton, StatusDot, toasts, type MenuEntry } from '../../lib/ui';
   import { nanoAccount } from '../nano/nanoAccount.svelte';
   import { remoteMode, pipelineSectionAvailable } from '../nano/remoteMode';
   import { desktopAvailable, hostInvoke, hostRemote } from '../../host-api/transport';
@@ -23,6 +23,7 @@
   import { useWorkspace } from './context';
   import { interfaceMode } from './interfaceMode.svelte';
   import { railCurrent, type RailItem } from './navRail';
+  import { railMore } from './railMore';
 
   interface Props {
     onSearch: () => void;
@@ -63,9 +64,6 @@
   const running = $derived(store.runningSessions.some((session) => session.runId));
   /** A paused run or a step that waits for a decision has no running agent, so any run keeps Runs in Simple. */
   const hasRuns = $derived(store.catalog.sessions.some((session) => session.runId));
-  /** Session history of the current project, else the first available folder (same rule as the palette). */
-  const historyWorkspaceId = $derived(store.selectedWorkspaceId || (store.catalog.workspaces.find((item) => !item.missing)?.id ?? ''));
-
   function go(action: () => void): void {
     action();
     onNavigate();
@@ -99,8 +97,8 @@
       run: () => go(() => store.navigate({ name: 'inbox' })),
     },
     { id: 'pipelines', label: $t('Pipelines'), icon: Workflow, shortcut: undefined, run: () => go(() => store.navigate({ name: 'pipelines', section: 'systems' })) },
-    { id: 'runs', label: $t('Runs'), icon: History, shortcut: undefined, run: () => go(() => store.navigate({ name: 'pipelines', section: 'runs' })) },
-    { id: 'automations', label: $t('Automations'), icon: Clock, shortcut: undefined, run: () => go(() => store.navigate({ name: 'pipelines', section: 'schedules' })) },
+    { id: 'runs', label: $t('Runs'), icon: CirclePlay, shortcut: undefined, run: () => go(() => store.navigate({ name: 'pipelines', section: 'runs' })) },
+    { id: 'automations', label: $t('Automations'), icon: AlarmClock, shortcut: undefined, run: () => go(() => store.navigate({ name: 'pipelines', section: 'schedules' })) },
   ]);
   const items = $derived(allItems.filter(({ id }) => {
     // Simple keeps the entry of the open screen, and Runs once a pipeline has run.
@@ -118,28 +116,12 @@
     : store.route.name === 'inbox' ? 'inbox'
     : store.route.name === 'pipelines' && store.route.section === 'systems' ? 'pipelines' : 'more');
 
-  const more = $derived.by<MenuEntry[]>(() => {
-    const entries: MenuEntry[] = (interfaceMode.hides('library') ? [] : (['agents', 'teams', 'pipelines'] as const)).filter(pipelineSectionAvailable).map((section) => ({
-      label: $t({ agents: 'Agents', teams: 'Teams', pipelines: 'Step lists' }[section]),
-      onSelect: () => go(() => store.navigate({ name: 'pipelines', section })),
-    }));
-    if (remotePhone?.current) {
-      entries.unshift(
-        { label: $t('Projects'), icon: Folder, onSelect: () => onPanel('projects') },
-        ...items.filter(item => item.id === 'runs' || item.id === 'automations').map(item => ({ label: item.label, icon: item.icon, onSelect: item.run })),
-      );
-    }
-    const workspaceId = historyWorkspaceId;
-    if (workspaceId && !interfaceMode.hides('history')) {
-      if (entries.length) entries.push({ type: 'separator' });
-      entries.push({ label: $t('Session history'), onSelect: () => go(() => store.navigate({ name: 'history', workspaceId })) });
-    }
-    if (remoteMode) {
-      if (entries.length) entries.push({ type: 'separator' });
-      entries.push({ label: $t(remotePhone?.current ? 'About this connection' : 'Remote access details'), icon: Info, onSelect: () => { onNavigate(); accessOpen = true; } });
-    }
-    return entries;
-  });
+  /** The phone's More panel; the desktop menu is its own chunk. */
+  const phoneMore = $derived<MenuEntry[]>(remotePhone?.current ? [
+    { label: $t('Projects'), icon: Folder, onSelect: () => onPanel('projects') },
+    ...items.filter(item => item.id === 'runs' || item.id === 'automations').map(item => ({ label: item.label, icon: item.icon, onSelect: item.run })),
+    ...railMore(store, { t: $t, go, onAccess: () => (accessOpen = true) }),
+  ] : []);
 </script>
 
 {#if remotePhone?.current}
@@ -164,7 +146,7 @@
       <header><h2 id="remote-more-title" tabindex="-1" data-remote-panel-heading>{$t('More')}</h2>
         <button type="button" aria-label={$t('Close')} onclick={() => onPanel('more')}><X size={18} /></button>
       </header>
-      {#each more as entry}
+      {#each phoneMore as entry}
         {#if entry.type === 'separator'}<hr />
         {:else if entry.type !== 'label'}
           <button type="button" disabled={entry.disabled} onclick={entry.onSelect}>
@@ -183,8 +165,9 @@
       </IconButton>
     </span>
   {/if}
-  {#each items as item (item.id)}
-    <span class="rail__cell">
+  {#each items as item, index (item.id)}
+    <!-- New chat, Search and Inbox are always there; what follows them is a group of its own. -->
+    <span class="rail__cell" class:rail__group={index === 3}>
       <IconButton
         size="lg"
         label={item.label}
@@ -196,32 +179,28 @@
         <item.icon />
       </IconButton>
       {#if item.id === 'inbox' && inboxCount > 0}
-        <span class="rail__count" aria-hidden="true">{inboxCount}</span>
+        <span class="rail__count" aria-hidden="true">{inboxCount > 99 ? '99+' : inboxCount}</span>
       {:else if item.id === 'runs' && running}
         <span class="rail__dot"><StatusDot status="running" /></span>
       {/if}
     </span>
   {/each}
-  {#if siteBrowserAvailable && !store.safeMode && !interfaceMode.hides('browser')}
-    <span class="rail__cell">
+  <!-- The menus are never needed at first paint; their own chunks keep the first-paint budget. -->
+  <div class="rail__group">
+    {#if siteBrowserAvailable && !store.safeMode && !interfaceMode.hides('browser')}
       <IconButton size="lg" label={$t('Browser')} tooltipSide="right" onclick={openBrowser}><Globe /></IconButton>
-    </span>
-  {/if}
-  {#if more.length}
-    <Menu side="right" align="end" items={more}>
-      {#snippet trigger(props)}
-        <IconButton size="lg" label={$t('More')} tooltip={false} title={$t('More')} {...props}><Ellipsis /></IconButton>
-      {/snippet}
-    </Menu>
-  {/if}
+    {/if}
+    {#await import('./RailMore.svelte') then more}
+      <more.default {go} onAccess={() => (accessOpen = true)} />
+    {:catch}<!-- The palette opens the same views. -->{/await}
+  </div>
   {#if nanoAccount.canUseCloud && !remoteMode}
     <div class="rail__end">
-      <!-- Never needed at first paint; its own chunk keeps the first-paint budget. -->
       {#key locationAttempt}
         {#await import('../nano/WorkLocation.svelte') then location}
           <location.default {onNavigate} />
         {:catch}
-          <IconButton size="lg" label={$t('Try again')} onclick={() => (locationAttempt += 1)}><History /></IconButton>
+          <IconButton size="lg" label={$t('Try again')} tooltipSide="right" onclick={() => (locationAttempt += 1)}><RefreshCw /></IconButton>
         {/await}
       {/key}
     </div>
@@ -237,13 +216,15 @@
 
 <style>
   .rail {
+    --piui-control-lg: 36px;
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 2px;
+    gap: var(--piui-space-1);
     height: 100%;
     min-height: 0;
-    padding: var(--piui-space-2) 0;
+    /* The first entry shares its center line with the headers beside it. */
+    padding-top: 6px;
     overflow-y: auto;
     scrollbar-width: none;
     background: var(--piui-bg-raised);
@@ -252,47 +233,71 @@
   .rail__cell {
     position: relative;
     display: inline-flex;
+    flex: none;
+  }
+  .rail__group {
+    margin-top: var(--piui-space-3);
+  }
+  div.rail__group {
+    display: grid;
+    gap: var(--piui-space-1);
+  }
+  .rail :global(.icon-btn) {
+    border-radius: var(--piui-radius-md);
   }
   .rail :global(.icon-btn svg) {
-    width: 18px;
-    height: 18px;
+    width: 19px;
+    height: 19px;
+    stroke-width: 1.75;
+  }
+  .rail :global(.icon-btn[data-state='open']) {
+    background: var(--piui-hover);
+    color: var(--piui-text);
   }
   .rail :global(.icon-btn[aria-current='page']) {
-    background: var(--piui-selected);
-    color: var(--piui-text);
+    background: var(--piui-selected-strong);
+    color: var(--piui-accent);
+  }
+  .rail :global(.icon-btn:active) {
+    background: var(--piui-pressed);
   }
   /* The rail is narrower than the default focus ring offset allows. */
   .rail :global(.icon-btn:focus-visible) {
     outline-offset: 1px;
   }
-  .rail__count {
+  .rail__count,
+  .rail__dot {
     position: absolute;
-    top: 1px;
-    right: 1px;
+    top: 0;
+    right: 0;
+    border-radius: var(--piui-radius-full);
+    /* Cuts the mark out of the icon under it. */
+    box-shadow: 0 0 0 2px var(--piui-bg-raised);
+    pointer-events: none;
+  }
+  .rail__count {
     min-width: 16px;
     padding: 0 4px;
-    border-radius: var(--piui-radius-full);
     background: var(--piui-action);
     color: var(--piui-action-ink);
     font-size: var(--piui-text-xs);
     font-weight: var(--piui-weight-semibold);
     line-height: 16px;
     text-align: center;
-    pointer-events: none;
   }
   .rail__dot {
-    position: absolute;
-    top: 6px;
-    right: 6px;
+    top: 5px;
+    right: 5px;
     display: inline-flex;
-    pointer-events: none;
   }
+  /* One row with the sidebar footer. */
   .rail__end {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
+    display: grid;
+    place-content: center;
+    flex: none;
+    width: calc(100% - var(--piui-space-4));
+    height: 49px;
     margin-top: auto;
-    padding-top: var(--piui-space-2);
     border-top: 1px solid var(--piui-border-subtle);
   }
 </style>
