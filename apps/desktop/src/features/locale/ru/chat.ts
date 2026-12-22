@@ -72,6 +72,9 @@ export const chatRu: Readonly<Record<string, string>> = {
   'The dropped files are no longer available. Drop them again.': 'Перетащенные файлы больше недоступны. Перетащите их снова.',
   'The harness or its current model does not accept images. Your message is still queued; remove it or switch to a model that accepts images.':
     'Агент или его текущая модель не принимает изображения. Сообщение осталось в очереди: уберите его или выберите модель с поддержкой изображений.',
+  'The agent needs you to sign in. Your message is still queued.': 'Агенту нужен вход в аккаунт. Сообщение осталось в очереди.',
+  "This chat's history is no longer on this computer. Your message was not sent.": 'Истории этого чата больше нет на компьютере. Сообщение не отправлено.',
+  'The agent is not running. Your message is still queued.': 'Агент не запущен. Сообщение осталось в очереди.',
   'An attached image is no longer available. Remove this message and attach the image again.':
     'Прикреплённое изображение больше недоступно. Уберите это сообщение и прикрепите изображение снова.',
 };

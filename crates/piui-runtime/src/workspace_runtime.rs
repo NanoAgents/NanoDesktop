@@ -7506,6 +7506,7 @@ mod tests {
         for (version, admitted) in [
             (Some("1.4.0"), true),
             (Some("1.5.2"), true),
+            (Some("1.11.0"), true),
             (Some("1.3.9"), false),
             (Some("0.80.4"), false),
             (None, false),

@@ -8,6 +8,18 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 No changes yet.
 
+## [0.3.43] - 2026-12-22
+
+### Nano and Pi
+
+- The bundled Nano agent runs on Pi 1.11.0 (was 1.5.2). Existing chats, branches and transfers keep working.
+
+### Chats
+
+- A message an agent refused shows why: sign-in needed, the chat's history deleted or the agent not running. It stays in the queue and can be sent again.
+- With two chats side by side, an error from Stop, Rename or Close appears in the chat it belongs to.
+- A chat whose saved conversation an ACP agent no longer has offers a new chat instead of a general error.
+
 ## [0.3.42] - 2026-12-22
 
 ### Agent connections

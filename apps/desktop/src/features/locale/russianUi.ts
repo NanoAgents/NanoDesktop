@@ -150,7 +150,7 @@ export const russianUi: Readonly<Record<string, string>> = {
   "Agent systems.": "Системы агентов.",
   "Desktop host required": "Требуется настольное приложение",
   "Open the Nano Desktop desktop app to use orchestration.": "Откройте настольное приложение Nano Desktop для работы с системами.",
-  "Close was accepted, but its final status is not available yet. Refresh to check status.": "Закрытие принято, но итоговый статус ещё неизвестен. Обновите данные.",
+  "Close was accepted. Refresh to check its status.": "Закрытие принято. Обновите данные.",
   "A condition must select a declared field on a result dependency.": "Условие должно использовать объявленное поле результата зависимой задачи.",
   "A review needs a boolean result field and an upstream correction task.": "Для проверки нужны логическое поле результата и предшествующая задача для исправления.",
   "A review loop limit must be a whole number from 1 to 20.": "Лимит раундов проверки должен быть целым числом от 1 до 20.",

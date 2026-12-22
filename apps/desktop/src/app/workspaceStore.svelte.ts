@@ -1056,7 +1056,7 @@ export class WorkspaceStore {
     const placement = request.placement ?? newChatPlacement.requestFor(request.workspaceId);
     const outcome = await this.createChat(placement ? { ...request, placement } : request, { open: true, ...(request.title ? { title: request.title } : {}) });
     if (placement) newChatPlacement.started(request.workspaceId);
-    if (outcome.error) this.sessionError = outcome.error;
+    if (outcome.error) this.reportSessionError(outcome.sessionId, outcome.error);
     if (outcome.sessionId) this.registerAutoTitle(outcome.sessionId, request.title);
     return outcome.sessionId;
   }
@@ -1215,7 +1215,7 @@ export class WorkspaceStore {
       }
       if (member?.role === 'sidekick') {
         if (!member.leadSessionId) {
-          this.sessionError = 'This action is not available here.';
+          this.reportSessionError(sessionId, 'This action is not available here.');
           return false;
         }
         if (!cancelSelection) lazyPipelines.code?.chatPipelines.cancelAutomatic(sessionId);
@@ -1243,7 +1243,7 @@ export class WorkspaceStore {
       void this.reconcileSession(sessionId);
       return true;
     } catch (error) {
-      this.sessionError = fusionMembership.isSidekick(sessionId) || fusionMembership.isLead(sessionId) ? await fusionErrorText(error) : errorMessage(error);
+      this.reportSessionError(sessionId, fusionMembership.isSidekick(sessionId) || fusionMembership.isLead(sessionId) ? await fusionErrorText(error) : errorMessage(error));
       return false;
     } finally {
       this.interruptBusy = false;
@@ -1261,7 +1261,7 @@ export class WorkspaceStore {
       await this.applyRename(sessionId, await workspaceHost.request({ type: 'renameSession', sessionId, title: trimmed }));
       return true;
     } catch (error) {
-      this.sessionError = errorMessage(error);
+      this.reportSessionError(sessionId, errorMessage(error));
       return false;
     } finally {
       this.sessionActionBusy = false;
@@ -1276,7 +1276,7 @@ export class WorkspaceStore {
     return true;
   }
 
-  /** Renames a chat from the list. Returns the error text instead of writing `sessionError`, which belongs to the selected chat. */
+  /** Renames a chat from the list, which shows the returned error itself. */
   async renameChat(sessionId: string, title: string): Promise<string | undefined> {
     const trimmed = title.trim();
     if (!trimmed) return 'Enter a chat title.';
@@ -1320,15 +1320,15 @@ export class WorkspaceStore {
     const refreshed = await this.loadCatalog(closing.workspaceId);
     const catalogSession = refreshed?.sessions.find((session) => session.id === closing.id);
     const retained = this.snapshots[closing.id];
+    let error = commandError;
     if (retained) {
-      const resolution = resolveCloseAfterCatalog(retained, catalogSession, commandError);
+      const resolution = resolveCloseAfterCatalog(retained, catalogSession, error);
       this.snapshots = { ...this.snapshots, [closing.id]: resolution.snapshot };
-      if (resolution.error) this.sessionError = resolution.error;
-    } else if (commandError) {
-      this.sessionError = commandError;
-    } else if (!catalogSession) {
-      this.sessionError = 'Close was accepted, but its final status is not available yet. Refresh to check status.';
+      error = resolution.error;
+    } else if (!error && !catalogSession) {
+      error = 'Close was accepted. Refresh to check its status.';
     }
+    if (error) this.reportSessionError(closing.id, error);
   }
 
   async deleteChat(sessionId: string): Promise<void> {

@@ -35,7 +35,7 @@ test('release staging takes the engine from verified artifacts or stops', async 
       'export function readForkEngine(manifest, options) { return { manifest, ...options, fingerprint: "f" }; }\n');
     const pin = { commit };
     const fork = { nano: { engine: 'fork' } };
-    const call = (packageJson, env) => readForkRelease(directory, packageJson, pin, '1.5.2', env);
+    const call = (packageJson, env) => readForkRelease(directory, packageJson, pin, '1.11.0', env);
 
     assert.equal(await call({}, {}), null);
     assert.equal(await call({}, { PIUI_NANO_FORK_ARTIFACTS: '' }), null);
@@ -47,7 +47,7 @@ test('release staging takes the engine from verified artifacts or stops', async 
     await assert.rejects(call(fork, {}), new RegExp(commit));
 
     const release = await call(fork, { PIUI_NANO_FORK_ARTIFACTS: absolute });
-    assert.deepEqual(release.engine, { manifest: absolute, commit, version: '1.5.2', fingerprint: 'f' });
+    assert.deepEqual(release.engine, { manifest: absolute, commit, version: '1.11.0', fingerprint: 'f' });
     assert.equal(typeof release.fork.readForkEngine, 'function');
   } finally {
     rmSync(directory, { recursive: true, force: true });

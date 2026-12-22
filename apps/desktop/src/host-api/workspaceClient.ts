@@ -45,7 +45,7 @@ const SAFE_ERRORS: Record<string, string> = {
   // Worktree chats (workspace placement v1) refused by the ordinary open.
   WORKTREE_REMOVED: "This chat's worktree was removed. Its history stays readable; start a new chat to keep working.",
   WORKTREE_UNAVAILABLE: "This chat's worktree folder is missing or no longer belongs to the project's repository.",
-  GIT_UNAVAILABLE: 'Git was not found. Install git and make sure it is on PATH.',
+  GIT_UNAVAILABLE: 'Git was not found. Install git and add it to PATH.',
 };
 export class WorkspaceOperationError extends Error {
   constructor(readonly code: string, message: string) { super(message); this.name = 'WorkspaceOperationError'; }

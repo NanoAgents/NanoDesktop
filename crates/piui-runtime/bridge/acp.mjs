@@ -19,6 +19,7 @@ export async function createAcpAdapter(config, emit, coordinatorRequest, boardRe
   const AUTH_REQUIRED = -32000;
   const METHOD_NOT_FOUND = -32601;
   const INTERNAL_ERROR = -32603;
+  const RESOURCE_NOT_FOUND = -32002;
   // JSON-RPC errors that mean the agent did not understand a startup request.
   const REJECTED_REQUEST = [-32600, METHOD_NOT_FOUND, -32602];
   // Distinct unsupported-update notices kept per session.
@@ -675,7 +676,9 @@ export async function createAcpAdapter(config, emit, coordinatorRequest, boardRe
     pending.delete(message.id);
     if (message.error && typeof message.error === 'object') {
       const code = Number.isSafeInteger(message.error.code) ? message.error.code : undefined;
-      slot.reject(Object.assign(fail('native-request-failed', `${name} could not complete ${slot.method}.`), { nativeCode: code }));
+      // Only the verdict is kept: the agent's text never leaves the bridge.
+      const missingSession = code === RESOURCE_NOT_FOUND || /\bsession[ _]not[ _]found\b/i.test(String(message.error.message));
+      slot.reject(Object.assign(fail('native-request-failed', `${name} could not complete ${slot.method}.`), { nativeCode: code, missingSession }));
     } else slot.resolve(message.result);
   };
   const onLine = line => {
@@ -822,7 +825,7 @@ export async function createAcpAdapter(config, emit, coordinatorRequest, boardRe
     // The handshake is the compatibility gate, not the agent's release number.
     // A rejected or malformed handshake is a protocol mismatch, and so is any
     // protocol version other than 1 (version 2 is rejected until implemented).
-    const initialized = await request('initialize', { protocolVersion: PROTOCOL_VERSION, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'piui', title: 'PiUI', version: '0.3.42' } }).catch(error => {
+    const initialized = await request('initialize', { protocolVersion: PROTOCOL_VERSION, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: 'piui', title: 'PiUI', version: '0.3.43' } }).catch(error => {
       if (error?.bridgeCode !== 'native-request-failed') throw error;
       throw error.nativeCode === AUTH_REQUIRED ? fail('acp-sign-in-required', `Sign in to ${name} first.`, { authMethods: [] }) : fail('native-protocol-mismatch', `${name} rejected the ACP handshake.`);
     });
@@ -906,7 +909,11 @@ export async function createAcpAdapter(config, emit, coordinatorRequest, boardRe
       loading = true;
       let loaded;
       try { loaded = await request('session/load', { sessionId: config.nativeId, cwd, mcpServers }); }
-      catch (error) { throw signIn(error) ?? (error?.bridgeCode === 'native-request-failed' ? fail('invalid-session', `The saved conversation is no longer available in ${name}.`) : error); }
+      catch (error) {
+        throw signIn(error) ?? (error?.bridgeCode !== 'native-request-failed' ? error
+          : error.missingSession ? fail('native-history-missing', `The saved conversation is no longer available in ${name}.`)
+            : fail('invalid-session', `${name} could not reopen the saved conversation.`));
+      }
       if (foreignReplay || (loaded?.sessionId !== undefined && loaded.sessionId !== sessionId)
         || (typeof loaded?.cwd === 'string' && !await sameCwd(loaded.cwd))) {
         throw fail('invalid-session', `${name} returned a different saved conversation or project.`);

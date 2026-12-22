@@ -2,7 +2,7 @@
 
 Nano Harness is the CLI executor for Nano Desktop and headless hosts. This
 repository keeps the Pi source and its Git history. The first Nano package uses
-Pi 1.5.2, the engine version already verified in Nano Desktop. The package has
+Pi 1.11.0, the engine version already verified in Nano Desktop. The package has
 its own version and CLI entry point. Engine changes can be made on this fork.
 
 ## Install from this checkout
@@ -27,7 +27,7 @@ stream is for a trusted local controller.
 `package.json` declares `"nano": { "engine": "fork" }`. The Pi engine that
 ships is built from this repository's `packages/*`, so edits there reach Nano
 Desktop and the installed package. Package versions and the
-`@earendil-works` names stay those of Pi 1.5.2. Only third-party dependencies
+`@earendil-works` names stay those of Pi 1.11.0. Only third-party dependencies
 come from npm, at the versions `npm-shrinkwrap.json` locks.
 
 Release inputs are one artifact set of the built packages, from a clean checkout

@@ -19,7 +19,7 @@ export const SESSION_TOOL_ERROR_COPY: Readonly<Record<string, string>> = {
   STALE: 'This changed since you reviewed it. Check it again before continuing.',
   NOT_SUPPORTED: 'This action is not available here.',
   TOO_LARGE: 'This change is too large for Nano Desktop to show. Use git directly for it.',
-  GIT_UNAVAILABLE: 'Git was not found. Install git and make sure it is on PATH.',
+  GIT_UNAVAILABLE: 'Git was not found. Install git and add it to PATH.',
   GIT_REFUSED: 'Git refused this folder because it belongs to another account. Add it to safe.directory in your git settings.',
   GIT_BUSY: 'Another git command is using this repository. Try again in a moment.',
   GIT_FAILED: 'Git could not complete the operation.',

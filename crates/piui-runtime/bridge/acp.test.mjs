@@ -228,10 +228,18 @@ test('resume replays history through session/load and never substitutes a new se
     await done;
     assert.ok(!e.values.some(v => v.type === 'binding'), 'a resumed conversation keeps its binding');
   } finally { await a.dispose(); }
-  await assert.rejects(createAcpAdapter(config([], { nativeId: 'missing' }), () => {}), { bridgeCode: 'invalid-session' });
+  await assert.rejects(createAcpAdapter(config([], { nativeId: 'missing' }), () => {}), { bridgeCode: 'native-history-missing' });
   await assert.rejects(createAcpAdapter(config(['--no-load'], { nativeId: 'saved' }), () => {}), { bridgeCode: 'resume-unsupported' });
   const fresh = await createAcpAdapter(config(['--no-load']), () => {});
   try { assert.equal(fresh.snapshot().capabilities.resume.supported, false); } finally { await fresh.dispose(); }
+});
+
+test('only an unambiguous session/load refusal reports missing history', async () => {
+  const load = error => createAcpAdapter(config([`--load-error=${error}`], { nativeId: 'saved' }), () => {});
+  await assert.rejects(load('-32603:Session not found'), { bridgeCode: 'native-history-missing' });
+  for (const other of ['-32603:Session store is locked', '-32603:Model not found', '-32602:Invalid params']) {
+    await assert.rejects(load(other), { bridgeCode: 'invalid-session' }, other);
+  }
 });
 
 test('restored Antigravity work loads its managed native history before it has a local catalog row', async () => {

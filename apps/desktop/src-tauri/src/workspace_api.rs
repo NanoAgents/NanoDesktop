@@ -604,6 +604,16 @@ fn sidekick_response_unconsumed(error: &NativeRuntimeError) -> bool {
     }
 }
 
+/// The bridge answering with a refusal proves the prompt was not taken, so its
+/// typed reason is reported; anything else may follow an accepted write.
+fn send_failure(error: NativeRuntimeError) -> SendFailure {
+    if sidekick_response_unconsumed(&error) {
+        SendFailure::Refused(composer::native_error(error))
+    } else {
+        SendFailure::AcceptanceUnknown
+    }
+}
+
 /// Speed settings are refused before any native request when the adapter
 /// cannot honour them. Claude Code runs only at standard speed.
 fn reject_unsupported_speed(
@@ -3035,15 +3045,7 @@ impl WorkspaceHost {
             board.turn.fetch_add(1, Ordering::AcqRel);
             board.hooks.begin_turn(&board.turn_key());
         }
-        runtime.prompt(text, mode).await.map_err(|error| {
-            // The bridge answering with a refusal proves the prompt was not
-            // taken; anything else may follow an accepted write.
-            if sidekick_response_unconsumed(&error) {
-                SendFailure::Refused(WorkspaceError::runtime())
-            } else {
-                SendFailure::AcceptanceUnknown
-            }
-        })?;
+        runtime.prompt(text, mode).await.map_err(send_failure)?;
         // The harness accepted the prompt: the send happened. The catalog
         // flag below is rebuildable metadata, so failing to write it must not
         // report the accepted prompt as unsent (a caller would send it again,
@@ -7571,6 +7573,34 @@ Board."
                 !super::sidekick_response_unconsumed(&ambiguous),
                 "{ambiguous:?}"
             );
+        }
+    }
+
+    #[test]
+    fn a_refused_prompt_keeps_its_reason_and_an_unconfirmed_one_stays_unknown() {
+        use piui_runtime::workspace_runtime::{BridgeFailureCode, NativeRuntimeError};
+        for (refusal, code) in [
+            (BridgeFailureCode::NativeExited, "HARNESS_EXITED"),
+            (BridgeFailureCode::SubscriptionRequired, "SIGN_IN_REQUIRED"),
+            (BridgeFailureCode::HistoryMissing, "HISTORY_MISSING"),
+            (BridgeFailureCode::Incompatible, "HARNESS_INCOMPATIBLE"),
+            (BridgeFailureCode::TurnActive, "TURN_ACTIVE"),
+            (BridgeFailureCode::OperationFailed, "RUNTIME_FAILED"),
+        ] {
+            match super::send_failure(NativeRuntimeError::Bridge(refusal)) {
+                super::SendFailure::Refused(error) => assert_eq!(error.code, code),
+                other => panic!("{refusal:?}: {other:?}"),
+            }
+        }
+        for ambiguous in [
+            NativeRuntimeError::Timeout,
+            NativeRuntimeError::Channel,
+            NativeRuntimeError::UnexpectedExit,
+            NativeRuntimeError::Bridge(BridgeFailureCode::OutcomeUnknown),
+        ] {
+            let failure = super::send_failure(ambiguous);
+            assert!(matches!(failure, super::SendFailure::AcceptanceUnknown));
+            assert_eq!(failure.into_error().code, "RUNTIME_FAILED");
         }
     }
 

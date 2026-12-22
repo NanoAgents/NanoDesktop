@@ -1,6 +1,6 @@
 {
   "name": "@nanoagents/nano-harness",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "description": "Nano Harness CLI for Desktop and headless execution",
   "type": "module",
   "license": "MIT",
@@ -41,7 +41,7 @@
     "npm-shrinkwrap.json"
   ],
   "dependencies": {
-    "@earendil-works/pi-coding-agent": "1.5.2",
+    "@earendil-works/pi-coding-agent": "1.11.0",
     "yauzl": "3.4.0"
   }
 }

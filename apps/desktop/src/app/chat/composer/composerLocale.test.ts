@@ -38,6 +38,9 @@ it('translates the composer inputs copy, keeping placeholders', () => {
     'skill',
     'The harness or its current model does not accept images. Your message is still queued; remove it or switch to a model that accepts images.',
     'An attached image is no longer available. Remove this message and attach the image again.',
+    'The agent needs you to sign in. Your message is still queued.',
+    "This chat's history is no longer on this computer. Your message was not sent.",
+    'The agent is not running. Your message is still queued.',
   ]) {
     expect(translate(message, 'ru'), message).not.toBe(message);
   }
