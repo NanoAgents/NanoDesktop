@@ -1135,7 +1135,7 @@
   .changed-files summary {
     display: inline-flex; align-items: center; gap: var(--piui-space-1);
     padding: var(--piui-space-1) var(--piui-space-2);
-    border: 1px solid var(--piui-border); border-radius: var(--piui-radius-sm);
+    border-radius: var(--piui-radius-sm);
     color: var(--piui-text-muted); cursor: pointer;
   }
   .changed-files summary:hover { background: var(--piui-hover); color: var(--piui-text); }
