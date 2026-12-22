@@ -42,13 +42,13 @@
     /** Shows a chat in a new pane beside the current one (split panes). */
     onOpenBeside?: (sessionId: string) => void;
     /** Why a chat waits to be seen, if it does. */
-    attentionKind?: (sessionId: string) => string | undefined;
+    chatAttention?: Pick<import('../attention/attention.svelte').AttentionStore, 'kind' | 'markSeen'>;
     /** The chat a linked child (started by an agent, or a branch) is listed under; arrives after first paint. */
     linkParentOf?: (sessionId: string) => string | undefined;
     /** Asks the host for a chat's linked chats once (cached). */
     linkLoad?: (sessionId: string) => void;
   }
-  let { onTrust, onNavigate = () => {}, onDeleteSession, onMoveWork, onCollapse = undefined, onOpenBeside = undefined, attentionKind = undefined, linkParentOf = undefined, linkLoad = undefined }: Props = $props();
+  let { onTrust, onNavigate = () => {}, onDeleteSession, onMoveWork, onCollapse = undefined, onOpenBeside = undefined, chatAttention = undefined, linkParentOf = undefined, linkLoad = undefined }: Props = $props();
   const store = useWorkspace();
 
   const projects = $derived(store.catalog.workspaces.filter((workspace) => !workspace.personal));
@@ -358,9 +358,11 @@
       event.dataTransfer?.setData('application/x-piui-chat', session.id);
       if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
     }}
-    onclick={() => {
+    onclick={(event) => {
       stopChatTooltip();
       go(() => void store.openSession(session.id));
+      // A navigation guard may have kept the previous screen open.
+      if (event.isTrusted && store.selectedSessionId === session.id && store.snapshots[session.id]) chatAttention?.markSeen(session.id);
     }}
     onkeydown={(event) => rowKeydown(event)}
     onpointerenter={(event) => startChatTooltip(session, event)}
@@ -381,8 +383,8 @@
     <span class="chat__end">
       {#if status}
         <StatusDot {status} label={status === 'waiting' ? $t('Needs your decision') : status === 'running' ? $t('Running') : $t('Failed')} />
-      {:else if attentionKind?.(session.id)}
-        <span class="chat__attention" role="img" aria-label={attentionLabel(attentionKind?.(session.id))}></span>
+      {:else if chatAttention?.kind(session.id)}
+        <span class="chat__attention" role="img" aria-label={attentionLabel(chatAttention.kind(session.id))}></span>
       {/if}
     </span>
   </button>

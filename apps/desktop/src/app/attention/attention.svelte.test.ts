@@ -124,6 +124,17 @@ describe('attention state', () => {
     expect(attention.visible.size).toBe(0);
   });
 
+  it('acknowledges only the selected chat, once, without muting its next result', () => {
+    const attention = store();
+    attention.apply({ raised: [{ sessionId: 'a', kind: 'finished' }, { sessionId: 'b', kind: 'decision' }], cleared: [] });
+    attention.markSeen('a');
+    attention.markSeen('a');
+    expect(attention.count).toBe(1);
+    expect(attention.kind('b')).toBe('decision');
+    attention.apply({ raised: [{ sessionId: 'a', kind: 'finished' }], cleared: [] });
+    expect(attention.count).toBe(2);
+  });
+
   it('clears everything', () => {
     const attention = store();
     attention.apply({ raised: [{ sessionId: 'a', kind: 'failed' }], cleared: [] });

@@ -15,6 +15,9 @@ approval or a question), and the person is not looking at it, Nano Desktop plays
 a short sound and shows a red circle with a number on its taskbar button. The
 number counts chats, not events. It clears when the chat is shown in a focused
 window, when the chat starts running again, or when it goes away.
+Explicitly selecting a loaded chat in the sidebar or tab strip also acknowledges
+that chat, even if the WebView reports stale visibility or loses focus during
+activation. A cancelled navigation does not acknowledge the destination.
 
 - **The WebView decides, the host draws.** Pure rules in
   `app/attention/attentionRules.ts` compare two observations of the session list

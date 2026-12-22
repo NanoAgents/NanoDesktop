@@ -63,6 +63,34 @@ test.describe('attention', () => {
     await expect(row.getByRole('img', { name: 'New result' })).toHaveCount(0);
   });
 
+  for (const target of ['sidebar', 'tab'] as const) {
+    test(`acknowledges a result via ${target} even when focus is lost during activation`, async ({ lab, page }) => {
+      test.slow();
+      await lab.open();
+      await settleController(page);
+      const prompt = 'Check the background result';
+      await startChat(lab, prompt);
+      const row = lab.chat(prompt);
+      const id = await row.getAttribute('data-chat-id');
+      const tab = page.locator(`[data-tab="${id}"]`);
+      if (target === 'sidebar') await lab.openSettings();
+      await page.evaluate(() => {
+        Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false });
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+        window.dispatchEvent(new Event('blur'));
+        document.addEventListener('click', () => window.dispatchEvent(new Event('blur')), { capture: true, once: true });
+      });
+      const result = row.getByRole('img', { name: 'New result' });
+      await expect(result).toBeVisible({ timeout: 45_000 });
+      await expect.poll(taskbarCount(page)).toBe(1);
+      if (target === 'sidebar') await row.click();
+      else await tab.press('Enter'); // Re-select the already active tab.
+      await expect(tab).toHaveAttribute('aria-selected', 'true');
+      await expect(result).toHaveCount(0);
+      await expect.poll(taskbarCount(page)).toBe(0);
+    });
+  }
+
   test('the badge setting removes the number and brings it back', async ({ lab, page }) => {
     test.slow();
     await lab.open();

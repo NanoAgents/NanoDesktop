@@ -64,10 +64,12 @@
   }
 
   /** A chat on screen is only focused; any other is opened in the active pane. */
-  function select(id: string): void {
-    if (id === selected) return;
-    if (workbench.shown.includes(id)) store.focusSession(id);
-    else void store.openSession(id);
+  function select(id: string, trusted: boolean): void {
+    if (id !== selected) {
+      if (workbench.shown.includes(id)) store.focusSession(id);
+      else void store.openSession(id);
+    }
+    if (trusted && store.selectedSessionId === id && store.snapshots[id]) attention.markSeen(id);
   }
 
   function closeTab(id: string): void {
@@ -169,12 +171,12 @@
   }
 
   // ---- window shortcuts ----------------------------------------------------
-  function stepTab(by: 1 | -1): void {
+  function stepTab(by: 1 | -1, trusted: boolean): void {
     if (tabs.length === 0) return;
     const index = tabs.indexOf(selected);
     const next = index < 0 ? (by === 1 ? 0 : tabs.length - 1) : (index + by + tabs.length) % tabs.length;
     const id = tabs[next];
-    if (id) select(id);
+    if (id) select(id, trusted);
   }
 
   function stepPane(by: 1 | -1): void {
@@ -196,10 +198,10 @@
       closeTab(selected);
     } else if (matchesShortcut(event, 'Ctrl+Tab')) {
       event.preventDefault();
-      stepTab(1);
+      stepTab(1, event.isTrusted);
     } else if (matchesShortcut(event, 'Ctrl+Shift+Tab')) {
       event.preventDefault();
-      stepTab(-1);
+      stepTab(-1, event.isTrusted);
     } else if (store.route.name === 'chat' && matchesShortcut(event, 'F6')) {
       event.preventDefault();
       stepPane(1);
@@ -254,7 +256,7 @@
                   aria-keyshortcuts="Delete"
                   tabindex={id === tabStop ? 0 : -1}
                   title={session.title}
-                  onclick={() => select(id)}
+                  onclick={(event) => select(id, event.isTrusted)}
                   onkeydown={(event) => tabKey(event, id)}
                   onmousedown={(event) => {
                     if (event.button === 1) event.preventDefault();

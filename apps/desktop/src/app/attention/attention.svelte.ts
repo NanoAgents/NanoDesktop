@@ -96,6 +96,11 @@ export class AttentionStore {
     return this.unseen.get(sessionId);
   }
 
+  /** An explicit activation only acknowledges the result that was actually selected. */
+  markSeen(sessionId: string): void {
+    this.unseen.delete(sessionId);
+  }
+
   /** The shell says which chats are on screen. */
   setVisible(ids: readonly string[]): void {
     const same = ids.length === this.visible.size && ids.every((id) => this.visible.has(id));
@@ -123,7 +128,7 @@ export class AttentionStore {
    * Returns the chats that became newly unseen or got a stronger reason.
    */
   apply(verdict: AttentionVerdict): { sessionId: string; kind: AttentionKind }[] {
-    for (const id of verdict.cleared) this.unseen.delete(id);
+    for (const id of verdict.cleared) this.markSeen(id);
     const news: { sessionId: string; kind: AttentionKind }[] = [];
     for (const { sessionId, kind } of verdict.raised) {
       if (!this.wants(kind)) continue;

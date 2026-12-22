@@ -182,7 +182,7 @@
   // Sounds and the taskbar badge (ADR-065): their own chunk, after first paint.
   let AttentionController = $state<typeof import('../attention/AttentionController.svelte').default | undefined>();
   // Dots for chats that wait to be seen (ADR-065): the store arrives with the controller's chunk.
-  let attentionKind = $state.raw<((id: string) => string | undefined) | undefined>(undefined);
+  let chatAttention = $state.raw<typeof import('../attention/attention.svelte').attention | undefined>(undefined);
   // Linked chats (ADR-069): the store arrives in its own chunk after first paint.
   let linkParentOf = $state.raw<((id: string) => string | undefined) | undefined>(undefined);
   let linkLoad = $state.raw<((id: string) => void) | undefined>(undefined);
@@ -336,7 +336,7 @@
       void import('../plugins/pluginTheme.svelte').then((module) => module.startPluginTheme()).catch(() => undefined);
       void import('../plugins/PluginShellContributions.svelte').then((module) => (PluginShell = module.default)).catch(() => undefined);
       void import('../attention/AttentionController.svelte').then((module) => (AttentionController = module.default)).catch(() => undefined);
-      void import('../attention/attention.svelte').then((module) => (attentionKind = (id) => module.attention.kind(id))).catch(() => undefined);
+      void import('../attention/attention.svelte').then((module) => (chatAttention = module.attention)).catch(() => undefined);
       void import('../links/sessionLinks.svelte').then((module) => {
         linkParentOf = (id) => module.sessionLinks.parentOf(id);
         linkLoad = (id) => void module.sessionLinks.load(id);
@@ -528,7 +528,7 @@
             onMoveWork={(id, destination) => { if (destination === 'web') copyToWeb = id; else moveWorkTarget = id; }}
             onCollapse={narrow ? undefined : toggleSidebar}
             onOpenBeside={narrow ? undefined : openBeside}
-            {attentionKind}
+            {chatAttention}
             {linkParentOf}
             {linkLoad}
           />
