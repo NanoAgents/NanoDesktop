@@ -170,7 +170,7 @@ impl SessionTools {
     pub(crate) fn git(&self) -> Result<GitRunner, WorkspaceError> {
         GitRunner::resolve(self.hooks_dir.clone()).map_err(|_| WorkspaceError {
             code: "GIT_UNAVAILABLE",
-            message: "Git was not found. Install git and make sure it is on PATH.",
+            message: "Git was not found. Install git and add it to PATH.",
             recoverable: true,
         })
     }
@@ -290,7 +290,7 @@ pub(crate) fn git_error(error: piui_runtime::git::GitError) -> WorkspaceError {
         GitError::DoesNotApply => stale_error(),
         GitError::Run(GitRunError::Unavailable) => tool_error(
             "GIT_UNAVAILABLE",
-            "Git was not found. Install git and make sure it is on PATH.",
+            "Git was not found. Install git and add it to PATH.",
         ),
         GitError::Run(GitRunError::TooLarge) => tool_error(
             "TOO_LARGE",

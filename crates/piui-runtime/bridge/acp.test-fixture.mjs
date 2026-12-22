@@ -247,6 +247,8 @@ for await (const line of createInterface({ input: process.stdin, crlfDelay: Infi
   } else if (method === 'session/new' || method === 'session/load') {
     if (flag('--auth-required')) { send({ id, error: { code: -32000, message: 'Authentication required' } }); continue; }
     if (method === 'session/new' && flag('--reject-new')) { send({ id, error: { code: -32602, message: 'Invalid params' } }); continue; }
+    const loadError = method === 'session/load' && process.argv.find(value => value.startsWith('--load-error='))?.slice(13).split(':');
+    if (loadError) { send({ id, error: { code: Number(loadError[0]), message: loadError[1] } }); continue; }
     // `saved` and the id this fixture hands out can be reopened; both replay
     // the same short conversation.
     const acceptedNativeId = process.argv.find(value => value.startsWith('--native-session-id='))?.split('=')[1];

@@ -5,7 +5,7 @@ import { isDeepStrictEqual } from "node:util";
 
 // The Windows Nano bundle's verified SDK. Advance this only after checking that
 // the new version preserves the ID and every conversation record across roots.
-const SUPPORTED_PI_VERSION = "1.5.2";
+const SUPPORTED_PI_VERSION = "1.11.0";
 const PI_PACKAGE = "@earendil-works/pi-coding-agent";
 
 async function directEntry(path, kind) {

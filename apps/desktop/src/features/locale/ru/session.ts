@@ -186,7 +186,7 @@ export const sessionRu: Readonly<Record<string, string>> = {
   'This action is not available here.': 'Здесь это действие недоступно.',
   'This change is too large for Nano Desktop to show. Use git directly for it.':
     'Изменение слишком большое для показа в Nano Desktop. Работайте с ним напрямую через git.',
-  'Git was not found. Install git and make sure it is on PATH.': 'Git не найден. Установите git и добавьте его в PATH.',
+  'Git was not found. Install git and add it to PATH.': 'Git не найден. Установите git и добавьте его в PATH.',
   'Git refused this folder because it belongs to another account. Add it to safe.directory in your git settings.':
     'Git отказался работать с папкой: она принадлежит другой учётной записи. Добавьте её в safe.directory в настройках git.',
   'Another git command is using this repository. Try again in a moment.':

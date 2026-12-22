@@ -11,7 +11,7 @@ import { restoreGit } from "./transfer-git.js";
 
 const DIGEST = /^[a-f0-9]{64}$/;
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
-// Pi's native validator also accepts operator-assigned IDs. New Pi 1.5.2
+// Pi's native validator also accepts operator-assigned IDs. New Pi 1.11.0
 // sessions use UUIDv7 and must not be confused with the handover's UUIDv4.
 const NATIVE_ID = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/;
 const GIT_OID = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/;

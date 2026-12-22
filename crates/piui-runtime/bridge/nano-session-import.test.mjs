@@ -17,7 +17,7 @@ async function fixture(t) {
   await mkdir(project, { recursive: true });
   await mkdir(join(verifiedPiPackage, "dist"), { recursive: true });
   const packageJson = join(verifiedPiPackage, "package.json");
-  await writeFile(packageJson, JSON.stringify({ name: "@earendil-works/pi-coding-agent", version: "1.5.2", type: "module" }));
+  await writeFile(packageJson, JSON.stringify({ name: "@earendil-works/pi-coding-agent", version: "1.11.0", type: "module" }));
   // Filesystem admission tests should never invoke the SDK write path.
   await writeFile(join(verifiedPiPackage, "dist", "index.js"), "export const CURRENT_SESSION_VERSION = 3;");
   await writeFile(checkpoint, [

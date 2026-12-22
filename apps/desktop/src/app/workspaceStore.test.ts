@@ -374,6 +374,39 @@ describe('WorkspaceStore split panes', () => {
     store.dispose();
   });
 
+  it('keeps a failed stop, rename and close on the pane chat they acted on', async () => {
+    const { store, first, second } = await twoChats();
+    await store.openSession(first, { navigate: false });
+    store.setShownSessions([second]);
+    await store.showSession(second);
+    const original = workspaceHost.request.bind(workspaceHost);
+    vi.spyOn(workspaceHost, 'request').mockImplementation((command) =>
+      command.type === 'renameSession' || command.type === 'closeSession' ? Promise.reject(new Error(`${command.type} failed.`)) : original(command),
+    );
+
+    expect(await store.rename(second, 'New name')).toBe(false);
+    expect(store.errorFor(second)).toBe('renameSession failed.');
+    await store.close(second);
+    expect(store.errorFor(second)).toContain('closeSession failed.');
+    store.dismissSessionError(second);
+    await store.interrupt(second, 'stale-turn');
+    expect(store.errorFor(second)).toBeDefined();
+    expect(store.sessionError).toBeUndefined();
+    store.dispose();
+  });
+
+  it('adds no error to either pane when a rename succeeds', async () => {
+    const { store, first, second } = await twoChats();
+    await store.openSession(first, { navigate: false });
+    store.setShownSessions([second]);
+    await store.showSession(second);
+
+    expect(await store.rename(second, 'New name')).toBe(true);
+    expect(store.errorFor(second)).toBeUndefined();
+    expect(store.sessionError).toBeUndefined();
+    store.dispose();
+  });
+
   it('selects a loaded chat without a host request and carries the errors across', async () => {
     const { store, first, second } = await twoChats();
     await store.openSession(first, { navigate: false });

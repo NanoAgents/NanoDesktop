@@ -436,7 +436,8 @@ Pi has no version gate and an ACP descriptor has a range only when it declares o
   (unknown method, invalid parameters, undecodable request); any other refusal keeps
   its own code. A saved conversation that no longer exists is `native-history-missing`
   (Codex: `no rollout found` on `thread/resume`; Claude Code: no transcript file;
-  Hermes: absent from `session/list`), and the host refuses a materialized Pi, Nano or
+  Hermes: absent from `session/list`; ACP: `session/load` answers -32002 or
+  "session not found"), and the host refuses a materialized Pi, Nano or
   Prime chat whose file is gone before launch, because those would start an empty one.
   A process that cannot start or exits before answering is `native-exited` or
   `native-unavailable`. An `error` event is only for a failure that stands: a retry the
@@ -774,8 +775,9 @@ the selected Nano model. A mismatched source or mode fails before inference.
   never handles credentials; the user signs in with the agent's own flow.
 - Resume: a stored binding reopens with `session/load` only when the agent
   advertises `loadSession` (and the descriptor does not switch it off), else
-  `resume-unsupported`; a failed load is `invalid-session`, never a new
-  conversation. The replayed history arrives as whole `block` events (never text
+  `resume-unsupported`; a load refused with -32002 (resource not found) or
+  "session not found" is `native-history-missing`, any other refusal
+  `invalid-session`, never a new conversation. The replayed history arrives as whole `block` events (never text
   deltas) before the load response. A new conversation is bound (`binding`
   event) when its first prompt is admitted.
 - Settings: models, modes and reasoning come from `configOptions` (categories

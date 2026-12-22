@@ -191,7 +191,7 @@ fn attachment_unavailable() -> WorkspaceError {
         "An attached image is no longer available. Attach it again.",
     )
 }
-fn native_error(error: NativeRuntimeError) -> WorkspaceError {
+pub(super) fn native_error(error: NativeRuntimeError) -> WorkspaceError {
     match error {
         NativeRuntimeError::Bridge(BridgeFailureCode::TurnActive) => {
             operation_error("TURN_ACTIVE", "Wait for the current turn.")
@@ -203,7 +203,7 @@ fn native_error(error: NativeRuntimeError) -> WorkspaceError {
             WorkspaceError::not_supported()
         }
         NativeRuntimeError::Bridge(BridgeFailureCode::UnsupportedInput) => images_unsupported(),
-        _ => WorkspaceError::runtime(),
+        other => runtime_failure(&other),
     }
 }
 fn delivery_error(error: &NativeRuntimeError) -> &'static str {
@@ -218,6 +218,16 @@ fn delivery_error(error: &NativeRuntimeError) -> &'static str {
             "This harness does not support the requested operation. Your message is still queued."
         }
         NativeRuntimeError::Bridge(BridgeFailureCode::UnsupportedInput) => IMAGES_REFUSED,
+        NativeRuntimeError::Bridge(BridgeFailureCode::SubscriptionRequired)
+        | NativeRuntimeError::AgentSignInRequired { .. } => {
+            "The agent needs you to sign in. Your message is still queued."
+        }
+        NativeRuntimeError::Bridge(BridgeFailureCode::HistoryMissing) => {
+            "This chat's history is no longer on this computer. Your message was not sent."
+        }
+        NativeRuntimeError::Bridge(BridgeFailureCode::NotRunning) => {
+            "The agent is not running. Your message is still queued."
+        }
         error if rejected(error) => {
             "The harness declined the message. Edit it or resume the queue to try again."
         }
@@ -241,7 +251,10 @@ fn rejected(error: &NativeRuntimeError) -> bool {
                 | BridgeFailureCode::UnsupportedInput
                 | BridgeFailureCode::InvalidRequest
                 | BridgeFailureCode::NativeCommandRejected
-        )
+                | BridgeFailureCode::SubscriptionRequired
+                | BridgeFailureCode::HistoryMissing
+                | BridgeFailureCode::NotRunning
+        ) | NativeRuntimeError::AgentSignInRequired { .. }
     )
 }
 
@@ -974,5 +987,41 @@ mod tests {
         assert!(rejected(&refused));
         assert_eq!(delivery_error(&refused), IMAGES_REFUSED);
         assert_eq!(native_error(refused).code, "IMAGES_UNSUPPORTED");
+    }
+
+    #[test]
+    fn a_refusal_before_the_write_names_its_reason_and_a_lost_turn_stays_uncertain() {
+        for (refusal, reason) in [
+            (
+                NativeRuntimeError::Bridge(BridgeFailureCode::SubscriptionRequired),
+                "sign in",
+            ),
+            (
+                NativeRuntimeError::AgentSignInRequired {
+                    methods: Vec::new(),
+                },
+                "sign in",
+            ),
+            (
+                NativeRuntimeError::Bridge(BridgeFailureCode::HistoryMissing),
+                "history",
+            ),
+            (
+                NativeRuntimeError::Bridge(BridgeFailureCode::NotRunning),
+                "not running",
+            ),
+        ] {
+            assert!(rejected(&refusal), "{refusal:?}");
+            assert!(delivery_error(&refusal).contains(reason), "{refusal:?}");
+        }
+        for lost in [
+            NativeRuntimeError::Timeout,
+            NativeRuntimeError::UnexpectedExit,
+            NativeRuntimeError::Bridge(BridgeFailureCode::NativeExited),
+            NativeRuntimeError::Bridge(BridgeFailureCode::OutcomeUnknown),
+        ] {
+            assert!(!rejected(&lost), "{lost:?}");
+            assert!(delivery_error(&lost).starts_with("Delivery could not be confirmed"));
+        }
     }
 }

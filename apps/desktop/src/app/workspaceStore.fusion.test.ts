@@ -139,8 +139,9 @@ describe('WorkspaceStore and Fusion chats over the transport', () => {
   it('shows the host refusal when a lead Stop fails', async () => {
     const { lead } = await runningPair(store);
     vi.spyOn(fusionHost, 'request').mockRejectedValueOnce({ code: 'CONFLICT', message: 'raw' }).mockResolvedValue({ type: 'membership', role: null });
+    store.setShownSessions([lead]);
     expect(await store.interrupt(lead)).toBe(false);
-    expect(store.sessionError).toBe('The state changed meanwhile. Try again.');
+    expect(store.errorFor(lead)).toBe('The state changed meanwhile. Try again.');
   });
 
   it('refuses to delete a lead during an open round, then forgets the pair and its cached membership', async () => {
@@ -164,8 +165,9 @@ describe('WorkspaceStore and Fusion chats over the transport', () => {
     expect(fusionMembership.isCurrentSidekick(sidekick)).toBe(true);
 
     vi.spyOn(workspaceHost, 'request').mockRejectedValueOnce({ code: 'NOT_SUPPORTED', message: 'raw' });
+    store.setShownSessions([sidekick]);
     await store.close(sidekick);
-    expect(store.sessionError).toBe('This action is not available here.');
+    expect(store.errorFor(sidekick)).toBe('This action is not available here.');
     expect((await stateOf(lead)).sidekick).toBe('working');
     vi.restoreAllMocks();
 

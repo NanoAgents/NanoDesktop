@@ -186,7 +186,7 @@ test('the Nano bundle lock pins Pi and each npm registry package', () => {
   const pi = '@earendil-works/pi-coding-agent';
   const version = packageJson.dependencies[pi];
   assert.equal(pinnedPiVersion(lock, version), version);
-  assert.throws(() => pinnedPiVersion(lock, '^1.5.2'), /must pin/);
+  assert.throws(() => pinnedPiVersion(lock, '^1.11.0'), /must pin/);
   delete lock.packages[`node_modules/${pi}`].integrity;
   assert.throws(() => pinnedPiVersion(lock, version), /must pin/);
 });

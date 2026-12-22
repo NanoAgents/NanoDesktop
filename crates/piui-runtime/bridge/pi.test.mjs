@@ -1058,7 +1058,7 @@ test("a Nano session needs Pi 1.4.0 or newer when the version is known", async (
       await assert.rejects(createPiAdapter(recording.nanoConfig(), () => {}), { bridgeCode: "unsupported-native-version" }, version);
     } finally { await rm(recording.directory, { recursive: true, force: true }); }
   }
-  for (const version of ["1.4.0", "1.5.2", "2.0.0"]) {
+  for (const version of ["1.4.0", "1.5.2", "1.11.0", "2.0.0"]) {
     const recording = await recordingConfig(version);
     try {
       const adapter = await createPiAdapter(recording.nanoConfig(), () => {});
