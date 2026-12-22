@@ -548,11 +548,12 @@ export async function createClaudeAdapter(config, emit, coordinatorRequest, boar
     nativeActive = false;
     if (current.expected || disposed || !ready) return;
     sessionFailed = true;
-    setStatus("failed");
     emit({
       type: "error",
       message: current.failure ?? (spawnFailed ? "The Claude Code executable could not be started." : "Claude Code exited unexpectedly."),
     });
+    failOpenBlocks();
+    setStatus("failed");
   };
   const protocolFailure = (current) => {
     current.failure = "Claude Code sent a malformed protocol frame.";
@@ -637,7 +638,8 @@ export async function createClaudeAdapter(config, emit, coordinatorRequest, boar
     try {
       return await controlRequest({ subtype: "initialize" });
     } catch (error) {
-      throw ["native-exited", "native-command-rejected"].includes(error?.bridgeCode) ? protocolMismatch() : error;
+      // An exit (a crash, an update, a damaged transcript) says nothing about the protocol.
+      throw error?.bridgeCode === "native-command-rejected" ? protocolMismatch() : error;
     }
   };
   const stopProcess = async (current, timeoutMs) => {
@@ -808,6 +810,13 @@ export async function createClaudeAdapter(config, emit, coordinatorRequest, boar
     updateStatus();
   };
 
+  // The native process is gone: nothing it was writing can finish any more.
+  const failOpenBlocks = () => {
+    for (const block of [...blocks.values()]) {
+      if (block.status === "streaming") putBlock({ ...block, status: "failed" });
+    }
+  };
+
   // A policy breach stops the native process immediately, before any model
   // request of the current turn can be sent.
   const stopForPolicy = (message) => {
@@ -818,6 +827,7 @@ export async function createClaudeAdapter(config, emit, coordinatorRequest, boar
     }
     sessionFailed = true;
     showError(message);
+    failOpenBlocks();
     for (const turn of turns) {
       turn.failed = true;
       turn.pending.clear();
@@ -2174,7 +2184,7 @@ export async function createClaudeAdapter(config, emit, coordinatorRequest, boar
         throw fail("invalid-session", "The saved Claude Code conversation belongs to another project.");
       }
       if (!(await isFile(nativePath))) {
-        throw fail("invalid-session", "The saved Claude Code conversation is no longer available in this project.");
+        throw fail("native-history-missing", "This chat's history file is no longer on this computer.");
       }
       for (const block of await readHistory(nativePath)) blocks.set(block.id, block);
     }
@@ -2257,7 +2267,7 @@ export async function createClaudeAdapter(config, emit, coordinatorRequest, boar
     try {
       await stopProcess(proc, 3000);
       const exists = await isFile(transcriptPath(nativeId));
-      if (resuming && !exists) throw fail("invalid-session", "The saved Claude Code conversation is no longer available in this project.");
+      if (resuming && !exists) throw fail("native-history-missing", "This chat's history file is no longer on this computer.");
       const sessionArgs = exists ? ["--resume", nativeId] : forkArgs ?? ["--session-id", nativeId];
       verifyInitialize(await launch(sessionArgs));
     } catch (error) {

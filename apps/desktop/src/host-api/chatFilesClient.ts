@@ -27,6 +27,13 @@ export {
   CHAT_FILE_MAX_PER_SESSION,
 } from '../../../../contracts/chat-files-v1';
 
+const CHAT_FILE_ERRORS: Readonly<Record<string, string>> = {
+  CHAT_FILE_UNAVAILABLE: 'This file is no longer available.',
+  CHAT_FILE_NOT_PREVIEWABLE: 'This file cannot be previewed. Open it or save a copy.',
+  CHAT_FILE_OPEN_REFUSED: 'Nano Desktop does not open this kind of file. Save a copy or show it in its folder.',
+  CHAT_FILE_FAILED: 'The file action could not be completed.',
+};
+
 /**
  * Client of chat files v1 (ADR-074). The WebView never holds a path: it asks
  * for a session's files, then acts on an opaque file id. Results outside the
@@ -93,7 +100,7 @@ export async function chatFilesCommand(command: ChatFilesCommand): Promise<ChatF
   try {
     raw = await hostInvoke<unknown>(CHAT_FILES_ROUTE, { command });
   } catch (error) {
-    throw workspaceError(error);
+    throw workspaceError(error, CHAT_FILE_ERRORS);
   }
   const result = decodeChatFilesResult(command, raw);
   if (!result) throw workspaceError(undefined);

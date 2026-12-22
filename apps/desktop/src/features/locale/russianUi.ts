@@ -192,7 +192,7 @@ export const russianUi: Readonly<Record<string, string>> = {
   "Completed": "Завершено",
 
   "This operation is not supported by the selected harness or current mode.": "Выбранный агент или текущий режим не поддерживает это действие.",
-  "The harness could not complete the operation. Its saved history has not been removed.": "Агент не смог выполнить действие. Сохранённая история не удалена.",
+  "The harness could not complete the operation.": "Агент не смог выполнить действие.",
   "Stop turn": "Остановить ход", "Stopping…": "Останавливаем…", "Unsupported": "Не поддерживается", "English": "English",
   "Could not preserve the send request. Your message has not been sent.": "Не удалось сохранить запрос отправки. Сообщение не отправлено.",
   "The turn finished before Steer was accepted. Your message is still queued.": "Ход завершился раньше, чем агент принял сообщение. Оно осталось в очереди.",

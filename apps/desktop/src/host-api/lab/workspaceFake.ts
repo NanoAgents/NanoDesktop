@@ -177,7 +177,8 @@ function openSession(runtime: LabSessions, sessionId: string): WorkspaceResult {
   const record = requireRecord(state, sessionId);
   verifiedProject(state, record.workspaceId, true);
   if (!isUuid(sessionId)) throw workspaceFailure('INVALID_ARGUMENT');
-  if (record.live !== undefined) return { type: 'session', snapshot: liveSnapshot(state, record) };
+  // A dead process is replaced; a run member restarts only with its run.
+  if (record.live !== undefined && (record.live.status !== 'failed' || record.runId !== undefined)) return { type: 'session', snapshot: liveSnapshot(state, record) };
   // Managed run sessions stay readable through the process-free snapshot path only.
   if (record.runId !== undefined) throw workspaceFailure('NOT_SUPPORTED');
   assertAcpStartable(state, record.harness);

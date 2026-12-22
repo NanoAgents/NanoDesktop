@@ -15,6 +15,18 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 - The icon rail is grouped (chats, pipelines, everything else), lines up with the sidebar and marks the open view in color. Runs and Automations have distinct icons, and the More menu shows an icon beside each name.
 - One button at the bottom shows where you work and switches between this computer and Nano Cloud. Its menu also opens the Nano Cloud window.
 
+## [0.3.42] - 2026-12-22
+
+### Agent connections
+
+- A chat whose history was deleted says so and offers a new chat, instead of claiming the agent's protocol is unsupported. Pi, Nano and Prime chats no longer open empty in this case.
+- When an agent cannot start, its chat still shows the saved messages.
+- A chat whose agent process stopped can be resumed in place; opening it again starts a new process.
+- An agent that crashes at startup or does not answer in time gets its own message. Codex, Pi, Nano and Prime have more time to open a large chat.
+- A Codex retry no longer pauses queued messages, a failed Codex turn keeps its real cause, and a Codex chat on Nano works after a failed turn.
+- Stopping a Hermes turn closes its open permission request, and an agent that exits no longer takes its bridge down.
+- An error of one chat no longer appears in the new chat started after it.
+
 ## [0.3.41] - 2026-12-22
 
 ### Sidebar
