@@ -189,10 +189,10 @@ const CLAUDE_VERSION_TIMEOUT: Duration = Duration::from_secs(10);
 /// until the executable changes.
 const CLAUDE_VERSION_RETRY: Duration = Duration::from_secs(60);
 const CLAUDE_VERSION_OUTPUT_LIMIT: u64 = 4 * 1024;
-/// Claude Code resolves plugins, hooks and MCP servers before it answers the
-/// `initialize` control request; add that native phase to the transport
+/// A harness loads plugins, extensions, MCP servers and the saved conversation
+/// before it answers `initialize`; add that native phase to the transport
 /// allowance, like the Hermes ACP startup below.
-const CLAUDE_STARTUP_ALLOWANCE: Duration = Duration::from_secs(25);
+const NATIVE_STARTUP_ALLOWANCE: Duration = Duration::from_secs(25);
 /// An ACP agent answers `session/new` or `session/load` only after its own
 /// startup (sign-in refresh, MCP servers, history replay); add that native
 /// phase to the transport allowance, like the Hermes ACP startup below.
@@ -1555,6 +1555,11 @@ pub enum BridgeFailureCode {
     BranchUnsupported,
     /// The requested source message is no longer available to fork from.
     BranchPointNotFound,
+    /// The saved chat's native history no longer exists (deleted or pruned by
+    /// the harness), so it cannot be resumed.
+    HistoryMissing,
+    /// The harness process could not start or ended before it answered.
+    NativeExited,
     /// The request reached the native harness, but its outcome is unknown (a
     /// lost acknowledgement, the harness exited before answering, an answer
     /// without the started turn): it may be running. Never a refusal
@@ -2463,11 +2468,12 @@ impl NativeRuntime {
         // Add that native phase to the existing 20-second transport allowance.
         let startup_timeout = match config.harness {
             HarnessKind::Hermes => REQUEST_TIMEOUT + Duration::from_secs(30),
-            HarnessKind::ClaudeCode => REQUEST_TIMEOUT + CLAUDE_STARTUP_ALLOWANCE,
             HarnessKind::Acp(_) => REQUEST_TIMEOUT + ACP_STARTUP_ALLOWANCE,
-            HarnessKind::Pi | HarnessKind::Nano | HarnessKind::PrimeAgent | HarnessKind::Codex => {
-                REQUEST_TIMEOUT
-            }
+            HarnessKind::ClaudeCode
+            | HarnessKind::Pi
+            | HarnessKind::Nano
+            | HarnessKind::PrimeAgent
+            | HarnessKind::Codex => REQUEST_TIMEOUT + NATIVE_STARTUP_ALLOWANCE,
         };
         // An adapter may replay native history while it initializes (a Hermes
         // `session/load` or a resumed Codex page). Those events are retained
@@ -3300,6 +3306,8 @@ fn map_bridge_failure(code: &str) -> BridgeFailureCode {
         "unsupported-input" => BridgeFailureCode::UnsupportedInput,
         "branch-unsupported" => BridgeFailureCode::BranchUnsupported,
         "branch-point-not-found" => BridgeFailureCode::BranchPointNotFound,
+        "native-history-missing" => BridgeFailureCode::HistoryMissing,
+        "native-exited" | "native-unavailable" => BridgeFailureCode::NativeExited,
         "native-outcome-unknown" => BridgeFailureCode::OutcomeUnknown,
         _ => BridgeFailureCode::OperationFailed,
     }
@@ -5400,6 +5408,10 @@ mod tests {
         assert_eq!(
             map_bridge_failure("branch-point-not-found"),
             BridgeFailureCode::BranchPointNotFound
+        );
+        assert_eq!(
+            map_bridge_failure("native-history-missing"),
+            BridgeFailureCode::HistoryMissing
         );
     }
 

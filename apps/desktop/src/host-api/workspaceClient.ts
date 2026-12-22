@@ -10,6 +10,7 @@ export interface WorkspaceClient {
   snapshot(sessionId: string): Promise<SessionSnapshot>;
   listen(handler: (event: WorkspaceEvent) => void): Promise<() => void>;
 }
+export const HISTORY_MISSING_TEXT = "This chat's history is no longer on this computer.";
 const SAFE_ERRORS: Record<string, string> = {
   NOT_TRUSTED: 'Trust this project before starting or controlling its agents.',
   NOT_FOUND: 'This workspace or session is no longer available.',
@@ -24,6 +25,9 @@ const SAFE_ERRORS: Record<string, string> = {
   DELIVERY_UNCERTAIN: 'Check native history before dismissing the uncertain message.',
   RUNTIME_FAILED: 'The harness could not complete the operation. Its saved history has not been removed.',
   HARNESS_INCOMPATIBLE: 'The installed harness speaks a protocol this Nano Desktop version does not support. Update Nano Desktop or the harness.',
+  HISTORY_MISSING: HISTORY_MISSING_TEXT,
+  HARNESS_EXITED: 'The agent process stopped before it was ready.',
+  HARNESS_TIMEOUT: 'The agent did not answer in time.',
   SESSION_ALREADY_ACTIVE: 'This session is already active in another client. Stop it there before reopening it.',
   SAFE_MODE: 'Runtime actions are disabled in safe mode.',
   APPROVAL_EXPIRED: 'This approval is no longer pending. Refresh the session.',
@@ -38,11 +42,6 @@ const SAFE_ERRORS: Record<string, string> = {
   FILES_UNAVAILABLE: 'The project files could not be listed.',
   DROP_EXPIRED: 'The dropped files are no longer available. Drop them again.',
   PROJECT_UNAVAILABLE: 'The project folder is unavailable.',
-  // Chat files v1 (ADR-074).
-  CHAT_FILE_UNAVAILABLE: 'This file is no longer available.',
-  CHAT_FILE_NOT_PREVIEWABLE: 'This file cannot be previewed. Open it or save a copy.',
-  CHAT_FILE_OPEN_REFUSED: 'Nano Desktop does not open this kind of file. Save a copy or show it in its folder.',
-  CHAT_FILE_FAILED: 'The file action could not be completed.',
   // Worktree chats (workspace placement v1) refused by the ordinary open.
   WORKTREE_REMOVED: "This chat's worktree was removed. Its history stays readable; start a new chat to keep working.",
   WORKTREE_UNAVAILABLE: "This chat's worktree folder is missing or no longer belongs to the project's repository.",
@@ -51,14 +50,15 @@ const SAFE_ERRORS: Record<string, string> = {
 export class WorkspaceOperationError extends Error {
   constructor(readonly code: string, message: string) { super(message); this.name = 'WorkspaceOperationError'; }
 }
-export function workspaceError(cause: unknown): WorkspaceOperationError {
+/** `own`: messages of codes only the calling client can receive. */
+export function workspaceError(cause: unknown, own: Readonly<Record<string, string>> = {}): WorkspaceOperationError {
   let value: unknown = cause;
   if (typeof value === 'string') {
     try { value = JSON.parse(value) as unknown; } catch { value = undefined; }
   }
   const code = typeof value === 'object' && value !== null && 'code' in value && typeof value.code === 'string'
     ? value.code : 'UNKNOWN';
-  return new WorkspaceOperationError(code, SAFE_ERRORS[code] ?? 'The workspace operation could not be completed.');
+  return new WorkspaceOperationError(code, own[code] ?? SAFE_ERRORS[code] ?? 'The workspace operation could not be completed.');
 }
 export function createWorkspaceClient(invokeCommand: WorkspaceInvoke, listenEvents: WorkspaceListen): WorkspaceClient {
   async function request(command: WorkspaceCommand, webDialogRequestId?: string): Promise<WorkspaceResult> {

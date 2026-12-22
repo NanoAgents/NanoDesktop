@@ -301,6 +301,8 @@ export async function createPiAdapter(config, emit, _coordinatorRequest, _boardR
     ...(nano ? { env: nanoChildEnvironment(config.nano) } : {}),
   });
   child.stderr.on("data", () => {});
+  // A process that exits mid-write is reported by its exit, not by an uncaught EPIPE.
+  child.stdin.on("error", () => {});
 
   let closed = false;
   let disposing = false;

@@ -99,6 +99,25 @@ test.describe('chat tabs', () => {
     await expect(tab(lab, LISBON)).toBeVisible();
   });
 
+  test('a chat with deleted history offers a new chat instead of a retry', async ({ lab, page }) => {
+    await lab.open();
+    await page.evaluate(async (path) => {
+      const { workspaceHost, WorkspaceOperationError, HISTORY_MISSING_TEXT } = await import(path);
+      const request = workspaceHost.request;
+      const missing = () => Promise.reject(new WorkspaceOperationError('HISTORY_MISSING', HISTORY_MISSING_TEXT));
+      workspaceHost.request = (command: { type: string }, ...rest: unknown[]) => command.type === 'openSession' ? missing() : request(command, ...rest);
+      workspaceHost.snapshot = missing;
+    }, '/src/host-api/workspaceClient.ts');
+    await lab.showMoreChats('piui');
+    await lab.chat(CRASH).click();
+    const chat = pane(lab, CRASH);
+    await expect(chat.getByText('The chat could not be opened')).toBeVisible();
+    await expect(chat.getByText("This chat's history is no longer on this computer.")).toHaveCount(1);
+    await expect(chat.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+    await chat.getByRole('button', { name: 'New chat' }).click();
+    await expect(page.getByRole('region', { name: 'What should we work on?' })).toBeVisible();
+  });
+
   test('checking chat status clears a stale error and the notice can also be dismissed', async ({ lab, page }) => {
     await lab.open();
     await openChats(lab, [LISBON]);

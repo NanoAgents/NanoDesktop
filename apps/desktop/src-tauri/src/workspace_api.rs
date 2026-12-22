@@ -368,6 +368,28 @@ impl WorkspaceError {
             recoverable: true,
         }
     }
+    /// The chat's native history was deleted or pruned by its harness.
+    pub(crate) fn history_missing() -> Self {
+        Self {
+            code: "HISTORY_MISSING",
+            message: "This chat's history is no longer on this computer.",
+            recoverable: false,
+        }
+    }
+    fn harness_exited() -> Self {
+        Self {
+            code: "HARNESS_EXITED",
+            message: "The agent process stopped before it was ready.",
+            recoverable: true,
+        }
+    }
+    fn harness_timeout() -> Self {
+        Self {
+            code: "HARNESS_TIMEOUT",
+            message: "The agent did not answer in time.",
+            recoverable: true,
+        }
+    }
     fn closed() -> Self {
         Self {
             code: "NOT_FOUND",
@@ -516,6 +538,13 @@ pub(crate) fn runtime_failure(error: &NativeRuntimeError) -> WorkspaceError {
             message: piui_runtime::workspace_runtime::INCOMPATIBLE_HARNESS_MESSAGE,
             recoverable: true,
         },
+        NativeRuntimeError::Bridge(BridgeFailureCode::HistoryMissing) => {
+            WorkspaceError::history_missing()
+        }
+        NativeRuntimeError::Bridge(BridgeFailureCode::NativeExited)
+        | NativeRuntimeError::Spawn
+        | NativeRuntimeError::UnexpectedExit => WorkspaceError::harness_exited(),
+        NativeRuntimeError::Timeout => WorkspaceError::harness_timeout(),
         NativeRuntimeError::Bridge(BridgeFailureCode::BranchUnsupported) => branch_unsupported(),
         NativeRuntimeError::Bridge(BridgeFailureCode::BranchPointNotFound) => WorkspaceError {
             code: "BRANCH_POINT_NOT_FOUND",
@@ -2151,6 +2180,26 @@ impl WorkspaceHost {
         }
     }
 
+    /// A runtime whose native process died stays registered until it is
+    /// closed, and nothing can be sent to it. Opening the chat again retires
+    /// it, so the open starts a new process. Run members keep theirs: an
+    /// ordinary open cannot start them.
+    async fn retire_failed_runtime(&self, session_id: &str) -> Result<(), WorkspaceError> {
+        let Some((runtime, state)) = self.live_runtime(session_id)? else {
+            return Ok(());
+        };
+        if *lock(&state.status)? != SessionStatus::Failed
+            || self.record(session_id)?.run_id.is_some()
+        {
+            return Ok(());
+        }
+        self.stop_fusion_sidekick_before_close(session_id).await;
+        // Another close may have won, and disposing a dead process may fail:
+        // either way this runtime is no longer registered.
+        let _ = self.close_session_runtime(session_id, Some(&runtime)).await;
+        Ok(())
+    }
+
     /// Admits an ordinary reopen under the caller's operation gate.
     fn prepare_open(
         &self,
@@ -2440,6 +2489,18 @@ impl WorkspaceHost {
         }
         let started: Result<StartedRuntime, WorkspaceError> = async {
             let (resume_native_id, resume_native_path) = resume_binding(&record)?;
+            // These harnesses would silently start an empty conversation at
+            // the missing path. Codex and Claude Code answer for themselves.
+            if matches!(
+                record.harness,
+                HarnessKind::Pi | HarnessKind::Nano | HarnessKind::PrimeAgent
+            ) && record.materialized == Some(true)
+                && resume_native_path
+                    .as_deref()
+                    .is_some_and(native_file_missing)
+            {
+                return Err(WorkspaceError::history_missing());
+            }
             let fork = if resume_native_id.is_none() {
                 self.session_links_hooks()
                     .and_then(|hooks| hooks.branch_origin(&record.id))
@@ -3913,6 +3974,10 @@ fn known_absent_draft(record: &PersistedSession) -> Result<bool, WorkspaceError>
     }
 }
 
+fn native_file_missing(path: &Path) -> bool {
+    std::fs::metadata(path).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+}
+
 fn resume_binding(
     record: &PersistedSession,
 ) -> Result<(Option<String>, Option<PathBuf>), WorkspaceError> {
@@ -4005,6 +4070,7 @@ fn historical_content_registering(
         .native_path
         .clone()
         .ok_or_else(WorkspaceError::not_found)?;
+    let missing = native_file_missing(Path::new(&native_path));
     let source = HostNativeHistorySource::new(PathBuf::from(native_path), native_id, format);
     project_native_workspace_history(&source, directory)
         .map(|projection| {
@@ -4036,7 +4102,13 @@ fn historical_content_registering(
             }
             snapshot
         })
-        .map_err(|_| WorkspaceError::not_found())
+        .map_err(|_| {
+            if missing {
+                WorkspaceError::history_missing()
+            } else {
+                WorkspaceError::not_found()
+            }
+        })
 }
 
 fn empty_closed_snapshot(record: PersistedSession) -> SessionSnapshot {
@@ -5498,6 +5570,7 @@ pub(crate) async fn dispatch_workspace_command(
             })
         }
         WorkspaceCommand::OpenSession { session_id } => {
+            host.workspace.retire_failed_runtime(&session_id).await?;
             let opened = host
                 .workspace
                 .open_session(
@@ -7513,11 +7586,19 @@ Board."
             "Sign in to Claude Code with your Claude subscription: run `claude` in a terminal and use /login."
         );
         assert!(signed_out.recoverable);
-        for other in [
-            NativeRuntimeError::Timeout,
-            NativeRuntimeError::Bridge(BridgeFailureCode::OperationFailed),
+        for (error, code) in [
+            (
+                NativeRuntimeError::Bridge(BridgeFailureCode::OperationFailed),
+                "RUNTIME_FAILED",
+            ),
+            (NativeRuntimeError::Timeout, "HARNESS_TIMEOUT"),
+            (NativeRuntimeError::UnexpectedExit, "HARNESS_EXITED"),
+            (
+                NativeRuntimeError::Bridge(BridgeFailureCode::NativeExited),
+                "HARNESS_EXITED",
+            ),
         ] {
-            assert_eq!(super::runtime_failure(&other).code, "RUNTIME_FAILED");
+            assert_eq!(super::runtime_failure(&error).code, code);
         }
         // A missing harness or missing Node.js is a verdict the picker names.
         for missing in [
@@ -9413,13 +9494,18 @@ mod native_host_tests {
                 "BRANCH_POINT_NOT_FOUND",
                 "That message is no longer in the chat this one branches from.",
             ),
+            (
+                piui_runtime::workspace_runtime::BridgeFailureCode::HistoryMissing,
+                "HISTORY_MISSING",
+                "This chat's history is no longer on this computer.",
+            ),
         ] {
             let error = super::runtime_failure(
                 &piui_runtime::workspace_runtime::NativeRuntimeError::Bridge(code),
             );
             assert_eq!(error.code, expected);
             assert_eq!(error.message, message);
-            assert!(error.recoverable);
+            assert_eq!(error.recoverable, expected != "HISTORY_MISSING");
         }
     }
 
@@ -10164,6 +10250,69 @@ mod native_host_tests {
             Some(super::CODEX_THREAD_IN_USE)
         );
         assert!(no_live_or_starting_runtime(&host));
+        cleanup(host, root);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn opening_a_chat_whose_process_died_starts_a_new_one() {
+        let root = test_root("reopen-failed-runtime");
+        let host = Arc::new(HostState::open(&root, false).expect("host state"));
+        ControlledStarts::install(&host.workspace);
+        let workspace_id = &host.personal_workspace.project_id;
+        let id = session_of(dispatch(&host, create_command(workspace_id, "Crashed chat")).await)
+            .session
+            .id;
+        let open = || WorkspaceCommand::OpenSession {
+            session_id: id.clone(),
+        };
+        let live = || {
+            host.workspace
+                .live_runtime(&id)
+                .expect("live lookup")
+                .expect("live runtime")
+        };
+        let (first, state) = live();
+        session_of(dispatch(&host, open()).await);
+        assert!(Arc::ptr_eq(&first, &live().0), "a healthy one is kept");
+
+        *state.status.lock().expect("status") = SessionStatus::Failed;
+        let reopened = session_of(dispatch(&host, open()).await);
+        assert_eq!(reopened.session.status, SessionStatus::Idle);
+        assert!(!Arc::ptr_eq(&first, &live().0), "the dead one is replaced");
+        cleanup(host, root);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_chat_with_deleted_history_is_refused_before_launch() {
+        let root = test_root("deleted-history");
+        let host = Arc::new(HostState::open(&root, false).expect("host state"));
+        ControlledStarts::install(&host.workspace);
+        let workspace_id = &host.personal_workspace.project_id;
+        let id = session_of(dispatch(&host, create_command(workspace_id, "Pruned chat")).await)
+            .session
+            .id;
+        host.workspace.close_session(&id).await.expect("closes");
+        let missing = root.join("pruned.jsonl").to_string_lossy().into_owned();
+        host.workspace
+            .update_record(&id, |record| {
+                record.materialized = Some(true);
+                record.native_path = Some(missing.clone());
+            })
+            .expect("binds a deleted file");
+        for command in [
+            WorkspaceCommand::OpenSession {
+                session_id: id.clone(),
+            },
+            WorkspaceCommand::Snapshot {
+                session_id: id.clone(),
+            },
+        ] {
+            let error = dispatch(&host, command).await.expect_err("history is gone");
+            assert_eq!(error.code, "HISTORY_MISSING");
+        }
+        assert!(no_live_or_starting_runtime(&host));
+        let record = host.workspace.record(&id).expect("the row stays");
+        assert_eq!(record.native_path.as_deref(), Some(missing.as_str()));
         cleanup(host, root);
     }
 

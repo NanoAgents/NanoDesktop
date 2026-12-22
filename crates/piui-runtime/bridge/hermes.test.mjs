@@ -74,7 +74,7 @@ test('native ACP streams LF-framed text and preserves generic fallback', async (
 test('resume replays native history and rejects missing or foreign sessions', async () => {
   const a = await createHermesAdapter({ ...config, nativeId: 'saved' }, () => {});
   assert.equal(a.snapshot().blocks[0].text, 'native history'); await a.dispose();
-  await assert.rejects(createHermesAdapter({ ...config, nativeId: 'missing' }, () => {}), { bridgeCode: 'invalid-session' });
+  await assert.rejects(createHermesAdapter({ ...config, nativeId: 'missing' }, () => {}), { bridgeCode: 'native-history-missing' });
   await assert.rejects(createHermesAdapter({ ...config, nativeId: 'saved', runtimeArgs: [...config.runtimeArgs, '--wrong-cwd'] }, () => {}), { bridgeCode: 'invalid-session' });
 });
 test('permissions are native request responses and cancellation is terminal', async () => {
@@ -87,6 +87,16 @@ test('permissions are native request responses and cancellation is terminal', as
     assert.equal((await done).outcome, 'succeeded');
     const cancelled = e.next(v => v.type === 'turnCompleted' && v.outcome === 'interrupted');
     await a.prompt({ text: 'wait', mode: 'prompt' }); await a.interrupt(); await cancelled;
+    assert.equal(a.snapshot().approvals.length, 0);
+  } finally { await a.dispose(); }
+});
+test('stopping a turn answers its open permission request', async () => {
+  const e = events(), a = await createHermesAdapter(config, e.emit);
+  try {
+    const approval = e.next(v => v.type === 'approval'), resolved = e.next(v => v.type === 'approvalResolved');
+    await a.prompt({ text: 'approve', mode: 'prompt' }); await approval;
+    await a.interrupt();
+    assert.equal((await resolved).requestId, 'permission');
     assert.equal(a.snapshot().approvals.length, 0);
   } finally { await a.dispose(); }
 });
@@ -259,13 +269,17 @@ test('an older, pre-release or unrecognizable Hermes version is refused as unsup
 });
 
 test('handshake drift is a typed protocol mismatch without native text', async () => {
-  for (const args of [['--protocol-version=2'], ['--protocol-version=0'], ['--no-agent-info'], ['--initialize-error'], ['--exit-before-init']]) {
+  for (const args of [['--protocol-version=2'], ['--protocol-version=0'], ['--no-agent-info'], ['--initialize-error']]) {
     await assert.rejects(createHermesAdapter(withFixtureArgs(...args), () => {}), error => {
       assert.equal(error.bridgeCode, 'native-protocol-mismatch', args.join());
       assert.doesNotMatch(`${error.message} ${error.safeMessage}`, /PRIVATE_PAYLOAD/);
       return true;
     });
   }
+});
+
+test('a Hermes that exits before the handshake is a crash, not a protocol mismatch', async () => {
+  await assert.rejects(createHermesAdapter(withFixtureArgs('--exit-before-init'), () => {}), { bridgeCode: 'native-exited' });
 });
 
 test('reshaped session responses fail closed as a protocol mismatch', async () => {

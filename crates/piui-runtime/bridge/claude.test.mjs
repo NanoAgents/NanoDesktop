@@ -512,12 +512,12 @@ test("unsupported or unsafe settings fail before the CLI starts", async () => {
   await assert.rejects(createClaudeAdapter(setup({ model: { id: "sonnet", name: "Sonnet" }, serviceTier: "fast" }).config, () => {}), { bridgeCode: "unsupported-settings" });
 });
 
-test("a CLI that exits or rejects before the handshake is a typed protocol mismatch without native text", async () => {
-  for (const flag of ["--fixture-exit-before-init", "--fixture-reject-init"]) {
+test("a CLI that rejects the handshake is a protocol mismatch and one that exits is not, without native text", async () => {
+  for (const [flag, code] of [["--fixture-exit-before-init", "native-exited"], ["--fixture-reject-init", "native-protocol-mismatch"]]) {
     for (const catalogOnly of [false, true]) {
       const { config } = setup({ catalogOnly }, [flag]);
       await assert.rejects(createClaudeAdapter(config, () => {}), (error) => {
-        assert.equal(error.bridgeCode, "native-protocol-mismatch", `${flag} catalogOnly=${catalogOnly}`);
+        assert.equal(error.bridgeCode, code, `${flag} catalogOnly=${catalogOnly}`);
         assert.doesNotMatch(`${error.message} ${error.safeMessage}`, /PRIVATE_PAYLOAD/);
         return true;
       });
@@ -967,7 +967,7 @@ test("resume rebuilds the active branch of the native transcript without replay"
     assert.equal((await adapter.snapshot()).blocks.at(-1).text, "ack hello");
   } finally { await adapter.dispose(); }
 
-  await assert.rejects(createClaudeAdapter(setup({ nativeId: "99999999-2222-4333-8444-555555555555" }).config, () => {}), { bridgeCode: "invalid-session" });
+  await assert.rejects(createClaudeAdapter(setup({ nativeId: "99999999-2222-4333-8444-555555555555" }).config, () => {}), { bridgeCode: "native-history-missing" });
   await assert.rejects(createClaudeAdapter(setup({ nativeId, nativePath: join(tmpdir(), `${nativeId}.jsonl`) }).config, () => {}), { bridgeCode: "invalid-session" });
 });
 
