@@ -35,5 +35,5 @@ saw that an update existed.
 ## Consequences
 
 An installed release contacts the configured update feed without an opt-in;
-builds without updater keys still make no request. The Nano Cloud sidebar keeps its own
-footer.
+builds without updater keys still make no request. Both sidebars, this
+computer and Nano Cloud, share the footer through `SidebarFooter`.

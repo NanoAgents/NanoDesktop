@@ -6,7 +6,9 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
-No changes yet.
+### Nano Cloud
+
+- The sidebar ends with the same row as on this computer: your account, the update button when a new version is available, and Settings as an icon.
 
 ## [0.3.41] - 2026-12-22
 

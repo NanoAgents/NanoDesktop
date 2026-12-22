@@ -39,7 +39,8 @@ gauges, current selection and popovers, never a whole screen of glow.
   other views. Rail buttons have an accessible name and a tooltip, never a
   caption; exactly one carries `aria-current="page"`. The list beside it keeps
   projects with their chats and one footer row: the account chip, the update
-  button while an update is offered, and Settings as an icon (ADR-103). In
+  button while an update is offered, and Settings as an icon (ADR-103). The
+  Nano Cloud list ends with the same row (`SidebarFooter`). In
   a narrow window the rail stays and only the list becomes a drawer. On wide
   windows, drag the list's right edge or use its arrow keys to resize it.
   The width is remembered. Home on the separator or a double click restores
