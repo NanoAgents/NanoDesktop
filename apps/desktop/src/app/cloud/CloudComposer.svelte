@@ -6,6 +6,7 @@
   import Plus from '@lucide/svelte/icons/plus';
   import Sparkles from '@lucide/svelte/icons/sparkles';
   import Square from '@lucide/svelte/icons/square';
+  import { tick } from 'svelte';
   import { isNanoCloudBlank } from '../../../../../contracts/nano-cloud-v1';
   import { t } from '../../features/locale/language';
   import { IconButton, Menu, Spinner, type MenuEntry } from '../../lib/ui';
@@ -116,6 +117,20 @@ ${correction}`);
   function focusMessage(): void {
     queueMicrotask(() => surface?.querySelector<HTMLTextAreaElement>('textarea')?.focus());
   }
+
+  // A quote asked for this editor, possibly before it was mounted: the caret goes after it.
+  $effect(() => {
+    const owner = cloud;
+    const element = surface;
+    if (owner.composerFocus !== conversation || !element) return;
+    void tick().then(() => {
+      const field = element.querySelector<HTMLTextAreaElement>('textarea');
+      if (!field) return;
+      owner.composerFocus = undefined;
+      field.focus();
+      field.setSelectionRange(field.value.length, field.value.length);
+    });
+  });
 
   // An unmounting editor writes its pending draft at once. The owner is captured: a view that
   // waits for a fresh context unmounts this editor after its `cloud` was already taken away.

@@ -26,6 +26,8 @@ export interface BranchOptions {
   draft?: string | undefined;
   /** `beside` opens in place where panes are not drawn, and leaves the branch unopened when four panes leave no room. */
   open: 'here' | 'beside' | 'none';
+  /** `beside` splits the pane that shows this chat, else the active one. */
+  besideSession?: string | undefined;
   /** Called once the branch exists, before it is opened: opening beside mounts the source's composer again. */
   created?: (() => void) | undefined;
   /** Translates the title suffix. */
@@ -35,9 +37,9 @@ export interface BranchOptions {
 /**
  * What opening a chat beside the current one came to: `opened` in a new pane,
  * `in-place` where panes are not drawn (the chat replaces the shown one, which
- * is what the person gets everywhere there), `full` when four panes leave no room.
+ * is what the person gets everywhere there), `full` when four panes leave no room, `gone` when the source chat left the screen.
  */
-export type BesideOutcome = 'opened' | 'in-place' | 'full';
+export type BesideOutcome = 'opened' | 'in-place' | 'full' | 'gone';
 
 export type BranchResult =
   | {
@@ -50,6 +52,8 @@ export type BranchResult =
       empty?: true;
       /** `beside` was asked and no pane was free: the branch exists but nothing was opened. */
       noRoom?: true;
+      /** The chat it was asked from left the screen: it was created but not opened. */
+      unopened?: true;
       /** The chat exists, but its first message was not sent. */
       error?: string;
     }
@@ -58,7 +62,7 @@ export type BranchResult =
 export type BranchStore = Pick<WorkspaceStore, 'createChat' | 'updateDraft' | 'openSession' | 'safeMode'>;
 
 export interface BranchDeps {
-  openBeside(sessionId: string): Promise<BesideOutcome>;
+  openBeside(sessionId: string, source?: string): Promise<BesideOutcome>;
   worktreeReady(sessionId: string): boolean;
 }
 
@@ -182,10 +186,10 @@ async function create(
   // A first message that was refused is already kept as the chat's draft.
   if (draft !== '' && outcome.error === undefined) store.updateDraft(sessionId, draft);
   options.created?.();
-  let noRoom = false;
-  if (options.open === 'beside') noRoom = (await deps.openBeside(sessionId)) === 'full';
-  // With no room the screen is left as it is: opening the branch would replace a chat the person is using.
-  if (options.open !== 'none' && !noRoom) await store.openSession(sessionId);
+  const beside = options.open === 'beside' ? await deps.openBeside(sessionId, options.besideSession) : undefined;
+  const noRoom = beside === 'full';
+  // With no room, or with the source gone, the screen is left as it is: opening the branch would replace a chat the person is using.
+  if (options.open !== 'none' && !noRoom && beside !== 'gone') await store.openSession(sessionId);
   return {
     ok: true,
     sessionId,
@@ -193,6 +197,7 @@ async function create(
     mode,
     ...(empty ? { empty: true as const } : {}),
     ...(noRoom ? { noRoom: true as const } : {}),
+    ...(beside === 'gone' ? { unopened: true as const } : {}),
     ...(outcome.error === undefined ? {} : { error: outcome.error }),
   };
 }

@@ -292,7 +292,7 @@
   .inline-image-host:global([data-active='true']) + .inline-image-fallback { display: none; }
   .inline-image-host :global(img) { display: block; max-width: 100%; height: auto; }
   .code-block { width: min(100%, 78ch); margin: 1em 0; overflow: hidden; border: 1px solid var(--piui-border-subtle); border-radius: var(--piui-radius-md); background: color-mix(in srgb, var(--piui-bg) 72%, var(--piui-surface-1)); }
-  .code-block figcaption { display: flex; min-height: 32px; align-items: center; justify-content: space-between; gap: var(--piui-space-3); padding: 0 10px 0 12px; border-bottom: 1px solid var(--piui-border-subtle); color: var(--piui-text-faint); font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+  .code-block figcaption { display: flex; min-height: 32px; align-items: center; justify-content: space-between; gap: var(--piui-space-3); padding: 0 10px 0 12px; border-bottom: 1px solid var(--piui-border-subtle); color: var(--piui-text-faint); font-size: 10px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; user-select: none; }
   .code-block button { padding: 4px 6px; border: 0; border-radius: 5px; background: transparent; color: var(--piui-text-muted); font-size: 10px; text-transform: none; letter-spacing: normal; }.code-block button:hover { background: var(--piui-surface-2); color: var(--piui-text); }
   .code-block pre { max-width: 100%; margin: 0; padding: 13px 14px; overflow: auto; color: var(--piui-text); font-family: var(--piui-font-mono); font-size: var(--piui-chat-code-font-size); line-height: 1.58; tab-size: 2; white-space: pre; }
   .print .code-block pre { white-space: pre-wrap; overflow-wrap: anywhere; overflow: visible; }

@@ -22,6 +22,13 @@ export function announceBranch(
       action: { label: translate('Open'), run: () => open(result.sessionId) },
     });
   }
+  if (result.unopened) {
+    sink.show({
+      tone: 'neutral',
+      title: translate('Branch created.'),
+      action: { label: translate('Open'), run: () => open(result.sessionId) },
+    });
+  }
   if (result.mode === 'linked') {
     sink.show({
       tone: 'neutral',

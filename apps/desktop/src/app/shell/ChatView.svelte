@@ -12,7 +12,7 @@
   import X from '@lucide/svelte/icons/x';
   import Power from '@lucide/svelte/icons/power';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import { t } from '../../features/locale/language';
   import { composerRequest } from '../../host-api/composerClient';
   import { statusLabel } from '../../features/workspace/workspaceState';
@@ -49,6 +49,8 @@
   import { placements } from '../worktrees/placements.svelte';
   import { startHandoff } from '../handoff/startHandoff';
   import { startBranch } from '../branch/branchChat';
+  import { appendToDraft } from '../review/review';
+  import { quoteDraft } from '../chat/transcript/selectionQuote';
   import { announceBranch } from '../branch/branchFeedback';
   import { branchCutAfter, buildMessageControls, editDraft } from '../branch/messageActions';
   import { CopyFeedback } from '../branch/copyFeedback.svelte';
@@ -312,7 +314,7 @@
   // promptable session outside safe mode. While it shows its own "Stop turn" the header
   // stays quiet, so a running turn has exactly one stop control.
   const composerShown = $derived(
-    snapshot !== undefined && !workRecovery && !store.safeMode && !isSidekick && !snapshot.session.runId && snapshot.session.status !== 'closed' && snapshot.capabilities.prompt.supported,
+    snapshot !== undefined && !workRecovery && !store.safeMode && !isSidekick && !snapshot.session.runId && !stopped && snapshot.capabilities.prompt.supported,
   );
   const composerStops = $derived(composerShown && (session?.status === 'running' || session?.status === 'stopping'));
   const stopReason = $derived(store.stopReason(sessionId));
@@ -394,6 +396,35 @@
     }
   }
 
+  // Selected answer text: a side question in a branch, as `/btw`, or a quote in this chat's draft.
+  async function askAbout(text: string): Promise<void> {
+    const current = snapshot;
+    if (!current || branching) return;
+    branching = true;
+    try {
+      const result = await startBranch(store, current, { at: 'end' }, { draft: quoteDraft(text), open: 'beside', besideSession: current.session.id, translate: $t });
+      if (!result.ok) {
+        toasts.error($t(result.error));
+        return;
+      }
+      if (result.error) toasts.error($t(result.error));
+      announceBranch(result, $t, (id) => void store.openSession(id));
+    } finally {
+      branching = false;
+    }
+  }
+  let main = $state<HTMLElement | null>(null);
+  async function quoteHere(text: string): Promise<void> {
+    // The composer follows its draft: nothing in it is mounted again.
+    store.updateDraft(sessionId, appendToDraft(store.draftFor(sessionId), quoteDraft(text)));
+    await tick();
+    const field = main?.querySelector<HTMLTextAreaElement>('[data-nano-composer="surface"] textarea');
+    field?.focus();
+    field?.setSelectionRange(field.value.length, field.value.length);
+    // Moving the caret from code fires no event the composer follows.
+    field?.dispatchEvent(new Event('select'));
+  }
+
   // A running chat shows its progress once, in the feed; the header names only states the feed does not.
   const statusTone = $derived(
     session?.status === 'failed' ? 'danger' : session?.status === 'closed' ? 'neutral' : undefined,
@@ -404,7 +435,7 @@
 
 {#if session}
   <div class="chat" class:chat--details={roomy && detailsOpen && !reviewOpen} class:chat--review={roomy && reviewOpen} bind:clientWidth={width}>
-    <section class="chat__main" class:chat__main--computer-use={computerUseActive} aria-labelledby={active ? 'chat-title' : undefined} aria-label={active ? undefined : session.title} bind:clientWidth={mainWidth}>
+    <section class="chat__main" class:chat__main--computer-use={computerUseActive} aria-labelledby={active ? 'chat-title' : undefined} aria-label={active ? undefined : session.title} bind:clientWidth={mainWidth} bind:this={main}>
       <header class="chat__head" class:chat__head--titled={titled}>
         {#if titled}
           <HarnessMark kind={session.harness} size={20} decorative={false} />
@@ -582,12 +613,15 @@
 
       {#if snapshot}
           <Transcript
+            {active}
             blocks={shownBlocks}
             interactive={!store.safeMode}
             onReply={reply}
             {replyBlock}
             onApp={remoteMode ? undefined : appAction}
             onOpenLink={remoteMode ? undefined : openLinkInHost}
+            onAsk={composerShown && !remoteMode && !branching ? (text) => void askAbout(text) : undefined}
+            onQuote={composerShown ? (text) => void quoteHere(text) : undefined}
             {messageControls}
             onMessageAction={messageAction}
             attachments={fileCards}

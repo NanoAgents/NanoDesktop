@@ -139,6 +139,7 @@ import { CloudGraphs } from './cloudGraphState.svelte';
 import { NANO_CLOUD_GRAPHS_FAMILY } from '../../../../../contracts/nano-cloud-graphs-v1';
 import type { NanoCloudGraphsPort } from '../../host-api/nanoCloudGraphsPort';
 import { staleCode } from '../cloudGraphs/cloudGraphPersistence';
+import { appendToDraft } from '../review/review';
 
 export { NEW_CONVERSATION } from './cloudDrafts';
 
@@ -495,6 +496,8 @@ export class CloudConversations {
   private disposed = false;
   /** A route change waiting for the person's choice about unsaved pipeline changes. */
   leave = $state.raw<CloudLeaveRequest | undefined>(undefined);
+  /** The conversation whose composer takes the focus once it is on screen. */
+  composerFocus = $state.raw<string | undefined>(undefined);
   /** Why the previous owner's pipelines were closed, and the account they belonged to. */
   private closedGraphs = $state.raw<{ readonly reason: CloudGraphsClosed; readonly accountId: string } | undefined>(undefined);
 
@@ -704,6 +707,7 @@ export class CloudConversations {
       graphs.dispose();
     }
     this.leave = undefined;
+    this.composerFocus = undefined;
     this.drafts.unbind();
     this.draftVersion += 1;
     this.owner = undefined;
@@ -1566,9 +1570,10 @@ export class CloudConversations {
    * copy; edit puts the text into the composer; branch creates the branch
    * once and opens it; repeat sends the last own question as a new turn;
    * refresh follows an interrupted reply again. Rejects when it could not
-   * be done (the surface says so); nothing is repeated by itself.
+   * be done (the surface says so); nothing is repeated by itself. Answers the
+   * id of the branch this call created, else undefined.
    */
-  async actOnMessage(sessionId: string, controlId: string, action: ConversationMessageAction): Promise<void> {
+  async actOnMessage(sessionId: string, controlId: string, action: ConversationMessageAction): Promise<string | undefined> {
     const owner = this.owner;
     const rich = owner?.rich;
     if (owner === undefined || rich === undefined) throw new Error('Message actions are not available.');
@@ -1597,17 +1602,32 @@ export class CloudConversations {
         else await this.check(sessionId);
         return;
       case 'branch':
-        await this.branchAt(owner, rich, sessionId, intent.blockId, intent.messageId);
-        return;
+        return this.branchAt(owner, rich, sessionId, intent.blockId, intent.messageId);
     }
+  }
+
+  /** A side question: branches at the message and quotes into that branch only. */
+  async askInBranch(sessionId: string, controlId: string, quote: string): Promise<string | undefined> {
+    const owner = this.owner;
+    const branch = await this.actOnMessage(sessionId, controlId, 'branch');
+    if (branch === undefined || owner === undefined || !this.current(owner)) return undefined;
+    this.quoteInto(branch, quote);
+    // Answers the branch only when it was not opened.
+    return this.route.name === 'conversation' && this.route.sessionId === branch ? undefined : branch;
+  }
+
+  /** Appends a quote to a conversation's draft; its composer takes the focus when it is the one shown. */
+  quoteInto(conversation: string, quote: string): void {
+    this.setDraft(conversation, appendToDraft(this.draft(conversation), quote));
+    if (this.route.name === 'conversation' && this.route.sessionId === conversation) this.composerFocus = conversation;
   }
 
   /**
    * Branches the conversation at a server message once; the source keeps
-   * its history. The branch is listed, opened, and its draft goes into an
-   * empty composer. An unknown outcome is said and never asked again.
+   * its history. The branch is listed, opened if the person is still in the
+   * source, and its draft goes into an empty composer. An unknown outcome is said and never asked again.
    */
-  private async branchAt(owner: Owner, rich: CloudRichOwner, sessionId: string, blockId: string, messageId: number): Promise<void> {
+  private async branchAt(owner: Owner, rich: CloudRichOwner, sessionId: string, blockId: string, messageId: number): Promise<string | undefined> {
     const outcome = await rich.branch.branch(sessionId, blockId, messageId);
     if (!this.current(owner)) return;
     const source = this.conversation(owner, sessionId);
@@ -1633,9 +1653,11 @@ export class CloudConversations {
           } satisfies NanoCloudConversationV1, ...list];
         }
         this.refreshList();
-        this.open({ name: 'conversation', sessionId: branch.sessionId });
+        // Opening it from anywhere else would take the person away, and delete a temporary conversation.
+        if (this.route.name === 'conversation' && this.route.sessionId === sessionId) this.open({ name: 'conversation', sessionId: branch.sessionId });
         if (branch.draft !== null && this.draft(branch.sessionId).trim() === '') this.setDraft(branch.sessionId, branch.draft);
-        break;
+        this.bump();
+        return branch.sessionId;
       }
       case 'unconfirmed':
         source.notice = { kind: 'branch-unconfirmed' };

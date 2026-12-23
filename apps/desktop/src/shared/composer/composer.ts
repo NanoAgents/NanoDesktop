@@ -51,7 +51,8 @@ export function attachComposer(input: HTMLTextAreaElement, initial: ComposerOpti
     const touchOnly = options.touchOnly?.() ?? (view.matchMedia('(pointer: coarse)').matches && !view.matchMedia('(any-pointer: fine)').matches);
     if (touchOnly && !event.ctrlKey && !event.metaKey) return;
     event.preventDefault();
-    options.onSubmit(event);
+    // A key still held from the press that brought the focus here sends nothing.
+    if (!event.repeat) options.onSubmit(event);
   };
   // Observe width, not height, to avoid feeding the auto-grow write back into itself.
   let width = input.getBoundingClientRect().width;

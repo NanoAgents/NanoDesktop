@@ -8,6 +8,14 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 No changes yet.
 
+## [0.3.45] - 2026-12-23
+
+### Chats
+
+- Select text in an answer: Ask opens a branch beside the chat with the quote in its draft, Reply to this quotes it into the current draft.
+- `/btw`, `/compact` and `/stop` no longer clear words added to the draft while they run, and a held Enter does not send a message.
+- The new-result mark goes away when the chat is selected.
+
 ## [0.3.44] - 2026-12-22
 
 ### Nano and Pi

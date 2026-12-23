@@ -425,11 +425,12 @@ export function createLabNanoCloudRich(options: LabRichOptions): LabNanoCloudRic
       if (lose('delete')) return answer(fence, { outcome: 'unconfirmed' });
       return answer(fence, { outcome: existed ? 'deleted' : 'already-gone' });
     },
-    [NANO_CLOUD_RICH_COMMANDS_V1.branch]: (args) => {
+    [NANO_CLOUD_RICH_COMMANDS_V1.branch]: async (args) => {
       const { fields, fence, place } = admit('branch', args, ['sessionId', 'messageId']);
       const sessionId = session(fields.sessionId);
       if (!Number.isSafeInteger(fields.messageId) || (fields.messageId as number) < 1) throw refusal('invalid');
       requests.push('POST sessions/{sessionId}/branch');
+      await gate('branch');
       const source = sessions.get(fence.location, sessionId);
       const at = source?.messages.findIndex((entry) => entry.id === fields.messageId && (entry.role === 'user' || entry.role === 'assistant')) ?? -1;
       if (source === undefined) throw refusal('not-found');
