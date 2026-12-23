@@ -613,6 +613,7 @@
 
       {#if snapshot}
           <Transcript
+            {active}
             blocks={shownBlocks}
             interactive={!store.safeMode}
             onReply={reply}

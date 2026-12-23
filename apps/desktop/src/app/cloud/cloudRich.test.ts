@@ -521,7 +521,7 @@ describe('rich cloud conversations in the store', () => {
     expect(store.conversations.some((item) => item.id === route.sessionId)).toBe(true);
   });
 
-  it('a side question quotes into the branch it made, and nowhere when none was made or the person is elsewhere', async () => {
+  it('a side question quotes into the branch it made and opens it only from its source', async () => {
     const { store, rich } = await lab();
     store.open({ name: 'conversation', sessionId: 'cs-porto-01' });
     await flush();
@@ -539,13 +539,21 @@ describe('rich cloud conversations in the store', () => {
     await flush();
     store.open({ name: 'conversation', sessionId: 'cs-meals-02' });
     rich.release('branch');
-    await asked;
+    const unopened = (await asked)!;
+    expect(unopened).toMatch(/^sess_lab_branch/);
+    expect(store.route).toEqual({ name: 'conversation', sessionId: 'cs-meals-02' });
     expect(store.draft('cs-meals-02')).toBe('Other draft');
     expect(store.draft('cs-porto-01')).toBe('Source draft');
+    expect(store.draft(unopened)).toContain('> quote');
+    expect(store.conversations.some((item) => item.id === unopened)).toBe(true);
+    expect(store.composerFocus).toBeUndefined();
+
+    store.open({ name: 'conversation', sessionId: 'cs-porto-01' });
+    await flush();
+    expect(await store.askInBranch('cs-porto-01', control(), '> quote\n\n')).toBeUndefined();
     const route = store.route;
     if (route.name !== 'conversation') throw new Error('the branch opens');
     expect(route.sessionId).toMatch(/^sess_lab_branch/);
-    expect(store.draft(route.sessionId)).toContain('> quote');
     expect(store.composerFocus).toBe(route.sessionId);
   });
 

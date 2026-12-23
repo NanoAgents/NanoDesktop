@@ -12,6 +12,7 @@ export const branchRu: Readonly<Record<string, string>> = {
   Ask: 'Спросить',
   'Reply to this': 'Ответить на это',
   'Selection actions': 'Действия с выделенным',
+  'Branch created.': 'Ветка создана.',
   'Branch of': 'Ветка чата',
   'This chat cannot be branched natively.': 'Этот чат нельзя ответвить средствами самого агента.',
   'That message is no longer in this chat. Refresh and try again.': 'Этого сообщения больше нет в чате. Обновите чат и повторите.',

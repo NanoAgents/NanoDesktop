@@ -4,7 +4,7 @@
   import Reply from '@lucide/svelte/icons/reply';
   import { t } from '../../../features/locale/language';
   import { Button } from '../../../lib/ui';
-  import { answerSelection, placeActions, visiblePart, type AnswerSelection } from './selectionQuote';
+  import { answerSelection, placeActions, visibleBounds, visiblePart, type AnswerSelection } from './selectionQuote';
 
   interface Props {
     /** The feed whose answers can be quoted. */
@@ -15,8 +15,10 @@
     onReply?: ((text: string) => void) | undefined;
     /** Whether this answer can be asked about; every answer when omitted. */
     canAsk?: ((blockId: string) => boolean) | undefined;
+    /** Only the active pane has the buttons and takes keys for them. */
+    active?: boolean;
   }
-  let { root, resetKey, onAsk = undefined, onReply = undefined, canAsk = undefined }: Props = $props();
+  let { root, resetKey, onAsk = undefined, onReply = undefined, canAsk = undefined, active = true }: Props = $props();
 
   let picked = $state<AnswerSelection | undefined>();
   let position = $state({ top: 0, left: 0 });
@@ -24,6 +26,8 @@
   let pressed = false;
   // Set by a selection change: after the buttons were put away, only a new selection brings them back.
   let fresh = false;
+  // The selection moved on from the shown one. Kept here: the feed collapses it on a click, before the button hears of it.
+  let stale = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const asks = $derived(!!picked && !!onAsk && (canAsk?.(picked.blockId) ?? true));
@@ -35,13 +39,23 @@
     fresh = false;
     picked = undefined;
   }
-  /** Scrolling and resizing put shown buttons away; a selection still being made is left alone. */
+  const focusFeed = () => root?.querySelector<HTMLElement>('[tabindex="0"]')?.focus({ preventScroll: true });
+  /** Scrolling and resizing put the buttons away, shown or about to be; a selection still being made is left alone. */
   function drop(): void {
-    if (picked) hide();
+    if (pressed) return;
+    if (inside(document.activeElement)) focusFeed();
+    hide();
+  }
+  /** Whether the selection, unless collapsed, is no longer `shownFor`. */
+  function movedOn(shownFor: AnswerSelection): boolean {
+    const selection = document.getSelection();
+    if (!root || !selection || selection.isCollapsed) return false;
+    const live = answerSelection(selection, root);
+    return live?.blockId !== shownFor.blockId || live.text !== shownFor.text;
   }
 
   async function show(): Promise<void> {
-    if (!fresh) return;
+    if (!fresh || !active) return;
     const selection = document.getSelection();
     const next = root && (onAsk || onReply) ? answerSelection(selection, root) : undefined;
     const range = next ? selection!.getRangeAt(0) : undefined;
@@ -55,10 +69,13 @@
       return;
     }
     picked = next;
+    stale = false;
     await tick();
     if (!toolbar) return;
+    // The feed around the answers: a code block's own scroller does not bound the buttons.
+    const feed = element!.closest('[data-timeline-block]')?.parentElement ?? element!;
     position = placeActions(box, { width: toolbar.offsetWidth, height: toolbar.offsetHeight },
-      { width: document.documentElement.clientWidth, height: window.innerHeight }, window.matchMedia('(pointer: coarse)').matches);
+      visibleBounds(feed), window.matchMedia('(pointer: coarse)').matches);
   }
 
   function later(delay: number): void {
@@ -70,11 +87,9 @@
     const current = picked;
     if (!current || !root) return;
     // A selection made since the buttons appeared makes them stale; a collapsed one is the press itself.
-    const selection = document.getSelection();
-    const live = answerSelection(selection, root);
-    const stale = !!selection && !selection.isCollapsed && (live?.blockId !== current.blockId || live.text !== current.text);
+    const outdated = stale || movedOn(current);
     hide();
-    if (stale) return;
+    if (outdated) return;
     document.getSelection()?.removeAllRanges();
     action(current.text, current.blockId);
   }
@@ -87,7 +102,7 @@
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      if (inside(focused)) root?.querySelector<HTMLElement>('[tabindex="0"]')?.focus({ preventScroll: true });
+      if (inside(focused)) focusFeed();
       hide();
     } else if (event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey && !inside(focused)) {
       // The buttons sit after the feed in the page: Tab from the selection goes straight to them.
@@ -102,6 +117,10 @@
   });
 
   $effect(() => {
+    if (!active) hide();
+  });
+
+  $effect(() => {
     const down = (event: PointerEvent) => {
       if (inside(event.target)) return;
       pressed = true;
@@ -113,6 +132,7 @@
     };
     const changed = () => {
       fresh = true;
+      if (picked && !document.getSelection()?.isCollapsed) stale = movedOn(picked);
       if (!pressed) later(150);
     };
     const keyup = (event: KeyboardEvent) => {

@@ -1607,10 +1607,13 @@ export class CloudConversations {
   }
 
   /** A side question: branches at the message and quotes into that branch only. */
-  async askInBranch(sessionId: string, controlId: string, quote: string): Promise<void> {
+  async askInBranch(sessionId: string, controlId: string, quote: string): Promise<string | undefined> {
     const owner = this.owner;
     const branch = await this.actOnMessage(sessionId, controlId, 'branch');
-    if (branch !== undefined && owner !== undefined && this.current(owner)) this.quoteInto(branch, quote);
+    if (branch === undefined || owner === undefined || !this.current(owner)) return undefined;
+    this.quoteInto(branch, quote);
+    // Answers the branch only when it was not opened.
+    return this.route.name === 'conversation' && this.route.sessionId === branch ? undefined : branch;
   }
 
   /** Appends a quote to a conversation's draft; its composer takes the focus when it is the one shown. */
@@ -1621,8 +1624,8 @@ export class CloudConversations {
 
   /**
    * Branches the conversation at a server message once; the source keeps
-   * its history. The branch is listed, opened, and its draft goes into an
-   * empty composer. An unknown outcome is said and never asked again.
+   * its history. The branch is listed, opened if the person is still in the
+   * source, and its draft goes into an empty composer. An unknown outcome is said and never asked again.
    */
   private async branchAt(owner: Owner, rich: CloudRichOwner, sessionId: string, blockId: string, messageId: number): Promise<string | undefined> {
     const outcome = await rich.branch.branch(sessionId, blockId, messageId);
@@ -1650,7 +1653,8 @@ export class CloudConversations {
           } satisfies NanoCloudConversationV1, ...list];
         }
         this.refreshList();
-        this.open({ name: 'conversation', sessionId: branch.sessionId });
+        // Opening it from anywhere else would take the person away, and delete a temporary conversation.
+        if (this.route.name === 'conversation' && this.route.sessionId === sessionId) this.open({ name: 'conversation', sessionId: branch.sessionId });
         if (branch.draft !== null && this.draft(branch.sessionId).trim() === '') this.setDraft(branch.sessionId, branch.draft);
         this.bump();
         return branch.sessionId;

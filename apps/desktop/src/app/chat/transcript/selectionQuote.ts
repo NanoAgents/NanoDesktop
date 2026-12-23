@@ -29,7 +29,8 @@ export function answerSelection(selection: Selection | null, root: Element): Ans
     const tail = answer.ownerDocument.createRange();
     tail.setStart(answer, answer.childNodes.length);
     tail.setEnd(range.endContainer, range.endOffset);
-    if (tail.toString().trim() !== '') return undefined;
+    // A button or a field there counts as much as text: an icon button has none.
+    if (tail.toString().trim() !== '' || tail.cloneContents().querySelector(INTERACTIVE)) return undefined;
   }
   for (const element of answer.querySelectorAll(INTERACTIVE)) {
     if (!element.closest(CAPTION) && range.intersectsNode(element)) return undefined;
@@ -49,30 +50,48 @@ export function quoteDraft(text: string): string {
 
 interface Box { top: number; bottom: number; left: number; width: number }
 interface Size { width: number; height: number }
+interface Bounds { top: number; right: number; bottom: number; left: number }
 
-/** The part of `box` seen through the viewport and every clipping ancestor of `from`, or undefined when none of it is. */
-export function visiblePart(box: Box, from: Element): Box | undefined {
-  let top = 0;
-  let bottom = window.innerHeight;
+/** What the viewport and every clipping ancestor of `from`, itself included, leave visible. */
+export function visibleBounds(from: Element): Bounds {
+  const bounds = { top: 0, right: window.innerWidth, bottom: window.innerHeight, left: 0 };
+  const clips = (overflow: string) => overflow !== '' && overflow !== 'visible';
   for (let node: Element | null = from; node && node !== document.body; node = node.parentElement) {
-    const overflow = getComputedStyle(node).overflowY;
-    if (overflow === '' || overflow === 'visible') continue;
+    const style = getComputedStyle(node);
+    const x = clips(style.overflowX);
+    const y = clips(style.overflowY);
+    if (!x && !y) continue;
     const rect = node.getBoundingClientRect();
-    top = Math.max(top, rect.top);
-    bottom = Math.min(bottom, rect.bottom);
+    if (x) {
+      bounds.left = Math.max(bounds.left, rect.left);
+      bounds.right = Math.min(bounds.right, rect.right);
+    }
+    if (y) {
+      bounds.top = Math.max(bounds.top, rect.top);
+      bounds.bottom = Math.min(bounds.bottom, rect.bottom);
+    }
   }
-  if (box.bottom <= top || box.top >= bottom) return undefined;
-  return { top: Math.max(box.top, top), bottom: Math.min(box.bottom, bottom), left: box.left, width: box.width };
+  return bounds;
 }
 
-/** Above the selection, or below it (first where a touch callout takes the top), inside the viewport. */
-export function placeActions(selection: Box, size: Size, viewport: Size, preferBelow: boolean): { top: number; left: number } {
+/** The part of `box` seen from `from`, or undefined when none of it is. */
+export function visiblePart(box: Box, from: Element): Box | undefined {
+  const bounds = visibleBounds(from);
+  const top = Math.max(box.top, bounds.top);
+  const bottom = Math.min(box.bottom, bounds.bottom);
+  const left = Math.max(box.left, bounds.left);
+  const right = Math.min(box.left + box.width, bounds.right);
+  return top < bottom && left < right ? { top, bottom, left, width: right - left } : undefined;
+}
+
+/** Above the selection, or below it (first where a touch callout takes the top), inside `bounds`. */
+export function placeActions(selection: Box, size: Size, bounds: Bounds, preferBelow: boolean): { top: number; left: number } {
   const gap = 8;
   const above = selection.top - gap - size.height;
   const below = selection.bottom + gap;
-  const fitsAbove = above >= gap;
-  const fitsBelow = below + size.height <= viewport.height - gap;
-  const top = fitsBelow && (preferBelow || !fitsAbove) ? below : fitsAbove ? above : viewport.height - gap - size.height;
+  const fitsAbove = above >= bounds.top + gap;
+  const fitsBelow = below + size.height <= bounds.bottom - gap;
+  const top = fitsBelow && (preferBelow || !fitsAbove) ? below : fitsAbove ? above : bounds.bottom - gap - size.height;
   const centre = selection.left + selection.width / 2 - size.width / 2;
-  return { top, left: Math.max(gap, Math.min(centre, viewport.width - size.width - gap)) };
+  return { top, left: Math.max(bounds.left + gap, Math.min(centre, bounds.right - size.width - gap)) };
 }

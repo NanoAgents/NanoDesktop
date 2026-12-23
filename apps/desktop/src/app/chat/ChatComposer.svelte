@@ -107,6 +107,8 @@
   // A pending send may acknowledge the draft after this editor remounts.
   const text = $derived(draft);
   let caret = $state(untrack(() => draft.length));
+  /** Selected text in the field is not being typed: no suggestions for it. */
+  let ranged = $state(false);
   let input = $state<HTMLTextAreaElement | null>(null);
   let catalog = $state.raw<NativeEntries>({ commands: [], skills: [] });
   let htmlDragging = $state(false);
@@ -153,7 +155,7 @@
   const unlessDismissed = (found: ActiveMention | undefined): ActiveMention | undefined =>
     found?.trigger === 'space' && dismissedSpace === spaceKey(text, found.start) ? undefined : found;
   const mention = $derived(
-    menuDismissed
+    menuDismissed || ranged
       ? undefined
       // A remote browser cannot read the desktop's files or skills: no `@` file or `$` skill menus.
       : unlessDismissed(activeMention(text, caret, { slash: true, at: !remoteMode && Boolean(workspaceId), dollar: !remoteMode && support.skillMentions && catalog.skills.length > 0, macros: macros.list.length > 0 })),
@@ -462,6 +464,7 @@
   async function place(value: string, position: number): Promise<void> {
     setText(value);
     caret = position;
+    ranged = false;
     menuIndex = 0;
     await tick();
     if (active) input?.focus();
@@ -470,6 +473,7 @@
 
   function syncCaret(): void {
     caret = input?.selectionStart ?? text.length;
+    ranged = input !== null && input.selectionStart !== input.selectionEnd;
   }
 
   /** Dictated words go in at the caret. */
@@ -512,9 +516,11 @@
     }
     busy = true;
     error = '';
+    // Only the draft the command was started from is cleared: a quote or words added meanwhile stay.
+    const acknowledge = store.captureDraftAcknowledgement(sessionId, []);
     try {
       // The pane beside mounts this composer again from the saved draft: the command leaves it before that.
-      const result = await startBranch(store, snapshot, { at: 'end' }, { ...(question ? { prompt: question } : {}), open: 'beside', translate: $t, created: () => setText('') });
+      const result = await startBranch(store, snapshot, { at: 'end' }, { ...(question ? { prompt: question } : {}), open: 'beside', translate: $t, created: acknowledge });
       if (!result.ok) {
         error = result.error;
         return false;
@@ -541,10 +547,9 @@
     } else if (name === 'btw') {
       // `branchBeside` empties the text itself, as soon as the branch exists.
       await branchBeside(argument ?? '');
-    } else if (name === 'stop') {
-      if (await interrupt()) setText('');
-    } else if (await action({ type: 'compact', sessionId })) {
-      setText('');
+    } else {
+      const acknowledge = store.captureDraftAcknowledgement(sessionId, []);
+      if (name === 'stop' ? await interrupt() : await action({ type: 'compact', sessionId })) acknowledge();
     }
     menuDismissed = true;
   }
@@ -742,7 +747,7 @@
       // Escape after a macro space keeps the space as typed, and only that space stays closed.
       if (mention?.trigger === 'space') dismissedSpace = spaceKey(text, mention.start);
       else menuDismissed = true;
-    } else if (items.length && (event.key === 'Tab' || (event.key === 'Enter' && !event.shiftKey))) {
+    } else if (items.length && ((event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) || (event.key === 'Enter' && !event.shiftKey))) {
       event.preventDefault();
       choose(activeIndex, event.key === 'Tab' ? 'Tab' : 'Enter');
     }

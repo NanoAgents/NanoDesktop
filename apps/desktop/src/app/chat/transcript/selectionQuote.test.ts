@@ -65,6 +65,16 @@ describe('quoteDraft', () => {
   });
 });
 
+describe('a selection ending past the answer', () => {
+  it('may run into empty space but not over a control', () => {
+    const answer = document.querySelector('[data-timeline-block="a2"] article')!;
+    answer.insertAdjacentHTML('beforeend', '<footer><span></span><button><svg></svg></button></footer>');
+    const footer = answer.querySelector('footer')!;
+    expect(answerSelection(select(text(A2), 0, footer, 0), feed)).toBeDefined();
+    expect(answerSelection(select(text(A2), 0, footer, 2), feed)).toBeUndefined();
+  });
+});
+
 describe('visiblePart', () => {
   it('clips to the scrolling feed and gives nothing outside it', () => {
     const scroller = document.createElement('div');
@@ -76,11 +86,20 @@ describe('visiblePart', () => {
     expect(visiblePart(box(20), scroller)).toBeUndefined();
     expect(visiblePart(box(600), scroller)).toBeUndefined();
   });
+  it('clips a long line sideways too', () => {
+    const scroller = document.createElement('div');
+    scroller.style.overflowX = 'auto';
+    scroller.getBoundingClientRect = () => ({ left: 100, right: 300 }) as DOMRect;
+    document.body.append(scroller);
+    const box = (left: number, width: number) => ({ top: 10, bottom: 30, left, width });
+    expect(visiblePart(box(50, 900), scroller)).toMatchObject({ left: 100, width: 200 });
+    expect(visiblePart(box(400, 50), scroller)).toBeUndefined();
+  });
 });
 
 describe('placeActions', () => {
   const size = { width: 200, height: 40 };
-  const viewport = { width: 400, height: 600 };
+  const viewport = { left: 0, top: 0, right: 400, bottom: 600 };
   const at = (top: number, left = 100) => ({ top, bottom: top + 20, left, width: 100 });
   it('stays above, moves below at the top edge or for touch, and inside the sides', () => {
     expect(placeActions(at(300), size, viewport, false)).toEqual({ top: 252, left: 50 });
@@ -88,5 +107,9 @@ describe('placeActions', () => {
     expect(placeActions(at(300), size, viewport, true).top).toBe(328);
     expect(placeActions(at(300, 0), size, viewport, false).left).toBe(8);
     expect(placeActions(at(300, 380), size, viewport, false).left).toBe(192);
+  });
+  it('stays inside the source feed', () => {
+    const feed = { left: 400, top: 100, right: 800, bottom: 500 };
+    expect(placeActions(at(110, 100), size, feed, false)).toEqual({ top: 138, left: 408 });
   });
 });

@@ -55,8 +55,10 @@
     onAsk?: ((text: string) => void) | undefined;
     /** Quotes selected answer text into this chat's draft; omitted where it cannot be written to. */
     onQuote?: ((text: string) => void) | undefined;
+    /** False in a pane that is not the active one. */
+    active?: boolean;
   }
-  let { searchOpen = $bindable(false), interactive = false, onReply = undefined, replyBlock = undefined, onApp = undefined, onOpenLink = undefined, onAsk = undefined, onQuote = undefined, running = false, ...props }: Props = $props();
+  let { searchOpen = $bindable(false), interactive = false, onReply = undefined, replyBlock = undefined, onApp = undefined, onOpenLink = undefined, onAsk = undefined, onQuote = undefined, active = true, running = false, ...props }: Props = $props();
   const decorateMessage = untrack(() => interactive) ? interactiveDecoration({
     reply: () => onReply,
     replyBlock: () => replyBlock,
@@ -119,7 +121,7 @@
   <ConversationTranscript {...props} {running} language={$language} readHistory={historyReader} nativeMarkers={true} {positionStore} {decorateMessage} richMarkdown={false} bind:searchOpen />
 {/key}
 </div>
-<SelectionActions root={feed} resetKey={props.sessionKey} {onAsk} onReply={onQuote} />
+<SelectionActions root={feed} resetKey={props.sessionKey} {active} {onAsk} onReply={onQuote} />
 
 <style>
   .feed {

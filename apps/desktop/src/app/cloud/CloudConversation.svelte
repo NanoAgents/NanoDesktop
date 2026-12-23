@@ -53,7 +53,10 @@
     asking = true;
     try {
       // A refused or unconfirmed branch quotes nothing and says so on its source.
-      await cloud.askInBranch(sessionId, control.id, quoteDraft(text));
+      const unopened = await cloud.askInBranch(sessionId, control.id, quoteDraft(text));
+      if (unopened !== undefined) {
+        toasts.show({ tone: 'neutral', title: $t('Branch created.'), action: { label: $t('Open'), run: () => cloud.open({ name: 'conversation', sessionId: unopened }) } });
+      }
     } catch {
       toasts.error($t('Could not complete the message action.'));
     } finally {

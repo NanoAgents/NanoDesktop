@@ -92,6 +92,14 @@ describe('startBranch', () => {
     expect(openSession).toHaveBeenCalledWith('child');
   });
 
+  it('leaves the screen as it is when the source chat is no longer on it', async () => {
+    const { store, openSession } = fakeStore(async () => ({ sessionId: 'child' }));
+    const gone = deps({ openBeside: vi.fn(async () => 'gone' as const) });
+    const result = await startBranch(store, snapshot(), { at: 'end' }, { open: 'beside', besideSession: 'source' }, gone);
+    expect(result).toMatchObject({ ok: true, sessionId: 'child', unopened: true });
+    expect(openSession).not.toHaveBeenCalled();
+  });
+
   it('fills the required permission mode with the adapter default, because the host uses the source chat mode', async () => {
     const { store, createChat } = fakeStore(async () => ({ sessionId: 'child' }));
     const other = { ...snapshot(), session: { ...snapshot().session, id: 'unrecorded' } } as SessionSnapshot;

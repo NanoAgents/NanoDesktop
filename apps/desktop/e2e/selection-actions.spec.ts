@@ -216,12 +216,41 @@ test('a cloud side question that fails or is left behind touches no other draft'
   const other = (await title.textContent())!;
   await message.fill('Other draft');
   await probe('release');
-  // The branch opens with the quote and the focus; the conversation left for keeps its own text.
+  // The branch is made and listed; the conversation on screen stays with its own text.
+  await expect(page.getByText('Branch created.')).toBeVisible();
+  await expect(title).toHaveText(other);
+  await expect(message).toHaveValue('Other draft');
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
   await expect(title).not.toHaveText(other);
   await expect(message).toHaveValue(/> /);
+});
+
+test('an Enter held after Reply to this sends nothing', async ({ lab, page }) => {
+  await openSource(lab);
+  const message = page.getByRole('textbox', { name: 'Message' });
+  await drag(page, answers(page).first());
+  const text = await selected(page);
+  await actions(page).getByRole('button', { name: 'Reply to this' }).focus();
+  await page.keyboard.down('Enter');
   await expect(message).toBeFocused();
-  await list.getByRole('button', { name: other }).click();
-  await expect(message).toHaveValue('Other draft');
+  // A second down without an up is the auto-repeat.
+  await page.keyboard.down('Enter');
+  await page.keyboard.up('Enter');
+  await expect(message).toHaveValue(quoted(text));
+});
+
+test('only the active pane has the buttons', async ({ lab, page }) => {
+  await openSource(lab);
+  await drag(page, answers(page).first());
+  await actions(page).getByRole('button', { name: 'Ask' }).click();
+  const pane = (title: string) => page.getByRole('region', { name: title, exact: true });
+  await expect(pane(BRANCH).getByRole('textbox', { name: 'Message' })).toBeFocused();
+  await drag(page, pane(SOURCE).locator('article.assistant .message-markdown p').first());
+  await expect(actions(page)).toBeVisible();
+  // A button takes the focus without collapsing the selection.
+  await pane(BRANCH).getByRole('button').first().focus();
+  await expect(actions(page)).toHaveCount(0);
+  expect(await selected(page)).not.toBe('');
 });
 
 test('safe mode has no buttons', async ({ lab, page }) => {
