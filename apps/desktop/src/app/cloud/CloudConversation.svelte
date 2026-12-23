@@ -3,7 +3,9 @@
   import Printer from '@lucide/svelte/icons/printer';
   import type { ConversationOwner } from '../../../../../contracts/conversation-presentation-v1';
   import { t, language } from '../../features/locale/language';
-  import { Button, EmptyState, IconButton } from '../../lib/ui';
+  import { Button, EmptyState, IconButton, toasts } from '../../lib/ui';
+  import SelectionActions from '../chat/transcript/SelectionActions.svelte';
+  import { quoteDraft } from '../chat/transcript/selectionQuote';
   import ConversationSurface from '../../shared/conversation/ConversationSurface.svelte';
   import { ConversationController } from '../../shared/conversation/conversationController.svelte';
   import CloudLinkedSuggestions from '../../shared/cloud-conversations/ui/CloudLinkedSuggestions.svelte';
@@ -40,6 +42,24 @@
 
   let portal = $state<HTMLElement | null>(null);
   let controller = $state.raw<ConversationController>();
+  // A cloud side question is the owner's own branch at that answer.
+  const branchControl = (blockId: string) => snapshot?.messageControls
+    ?.find((control) => control.blockId === blockId && control.actions.some((item) => item.kind === 'branch' && !item.disabled));
+
+  let asking = $state(false);
+  async function askAbout(text: string, blockId: string): Promise<void> {
+    const control = branchControl(blockId);
+    if (!control || asking) return;
+    asking = true;
+    try {
+      // A refused or unconfirmed branch quotes nothing and says so on its source.
+      await cloud.askInBranch(sessionId, control.id, quoteDraft(text));
+    } catch {
+      toasts.error($t('Could not complete the message action.'));
+    } finally {
+      asking = false;
+    }
+  }
 
   // Display lifetime only: the cloud owner keeps history, streams, files and decisions. Every
   // operation goes to the store, which applies it to its current owner or refuses it.
@@ -54,7 +74,7 @@
         if (next === undefined) throw new Error('The cloud conversation is no longer shown.');
         return next;
       },
-      actOnMessage: (controlId, action) => cloud.actOnMessage(sessionId, controlId, action),
+      actOnMessage: async (controlId, action) => void (await cloud.actOnMessage(sessionId, controlId, action)),
       downloadAttachment: (attachmentId) => cloud.downloadAttachment(sessionId, attachmentId),
     };
   }
@@ -157,6 +177,8 @@
         <ConversationSurface {controller} language={$language} agentLabel={$t('Nano')} portalTarget={portal} />
       {/if}
     </div>
+    <SelectionActions root={portal} resetKey={sessionId} canAsk={(id) => !asking && !!branchControl(id)}
+      onAsk={(text, blockId) => void askAbout(text, blockId)} onReply={(text) => cloud.quoteInto(sessionId, quoteDraft(text))} />
     {#if rich !== undefined}
       <div class="cloud-conversation__linked">
         <CloudLinkedSuggestions model={rich.linked} {sessionId} onOpen={(id) => cloud.open({ name: 'conversation', sessionId: id })} />

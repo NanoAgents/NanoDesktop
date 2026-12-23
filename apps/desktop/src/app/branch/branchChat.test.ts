@@ -195,7 +195,7 @@ describe('startBranch', () => {
     const beside = fakeStore(async () => ({ sessionId: 'child' }));
     const free = deps();
     await startBranch(beside.store, snapshot(), { at: 'end' }, { open: 'beside' }, free);
-    expect(free.openBeside).toHaveBeenCalledWith('child');
+    expect(free.openBeside).toHaveBeenCalledWith('child', undefined);
     expect(beside.openSession).toHaveBeenCalledWith('child');
 
     const narrow = fakeStore(async () => ({ sessionId: 'child' }));

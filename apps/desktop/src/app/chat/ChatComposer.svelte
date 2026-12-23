@@ -930,6 +930,7 @@
           if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) syncCaret();
         }}
         onclick={syncCaret}
+        onselect={syncCaret}
         onpaste={pasted}
         minRows={1}
         maxRows={14}

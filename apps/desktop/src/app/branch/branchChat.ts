@@ -26,6 +26,8 @@ export interface BranchOptions {
   draft?: string | undefined;
   /** `beside` opens in place where panes are not drawn, and leaves the branch unopened when four panes leave no room. */
   open: 'here' | 'beside' | 'none';
+  /** `beside` splits the pane that shows this chat, else the active one. */
+  besideSession?: string | undefined;
   /** Called once the branch exists, before it is opened: opening beside mounts the source's composer again. */
   created?: (() => void) | undefined;
   /** Translates the title suffix. */
@@ -58,7 +60,7 @@ export type BranchResult =
 export type BranchStore = Pick<WorkspaceStore, 'createChat' | 'updateDraft' | 'openSession' | 'safeMode'>;
 
 export interface BranchDeps {
-  openBeside(sessionId: string): Promise<BesideOutcome>;
+  openBeside(sessionId: string, source?: string): Promise<BesideOutcome>;
   worktreeReady(sessionId: string): boolean;
 }
 
@@ -183,7 +185,7 @@ async function create(
   if (draft !== '' && outcome.error === undefined) store.updateDraft(sessionId, draft);
   options.created?.();
   let noRoom = false;
-  if (options.open === 'beside') noRoom = (await deps.openBeside(sessionId)) === 'full';
+  if (options.open === 'beside') noRoom = (await deps.openBeside(sessionId, options.besideSession)) === 'full';
   // With no room the screen is left as it is: opening the branch would replace a chat the person is using.
   if (options.open !== 'none' && !noRoom) await store.openSession(sessionId);
   return {

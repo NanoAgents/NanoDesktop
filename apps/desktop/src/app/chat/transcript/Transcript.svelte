@@ -14,6 +14,7 @@
   import ConversationTranscript from '../../../shared/conversation/ConversationTranscript.svelte';
   import { setConversationPresentation, type ConversationPresentation } from '../../../shared/conversation/context';
   import NativeToolRenderer from './NativeToolRenderer.svelte';
+  import SelectionActions from './SelectionActions.svelte';
 
   interface Props {
     blocks: TimelineBlock[];
@@ -50,8 +51,12 @@
     onRevealAttachment?: (id: string) => Promise<void>;
     /** Opens an http(s) link of a message through the host. Resolve false when it cannot: the link is copied instead. */
     onOpenLink?: ConversationPresentation['openLink'];
+    /** A side question about selected answer text; omitted where this chat cannot branch beside itself. */
+    onAsk?: ((text: string) => void) | undefined;
+    /** Quotes selected answer text into this chat's draft; omitted where it cannot be written to. */
+    onQuote?: ((text: string) => void) | undefined;
   }
-  let { searchOpen = $bindable(false), interactive = false, onReply = undefined, replyBlock = undefined, onApp = undefined, onOpenLink = undefined, running = false, ...props }: Props = $props();
+  let { searchOpen = $bindable(false), interactive = false, onReply = undefined, replyBlock = undefined, onApp = undefined, onOpenLink = undefined, onAsk = undefined, onQuote = undefined, running = false, ...props }: Props = $props();
   const decorateMessage = untrack(() => interactive) ? interactiveDecoration({
     reply: () => onReply,
     replyBlock: () => replyBlock,
@@ -76,6 +81,7 @@
     gate: untrack(() => props.mediaGate),
   });
   onDestroy(() => chatFiles.dispose());
+  let feed = $state<HTMLDivElement | null>(null);
   setConversationPresentation({
     notify(level, message) { toasts[level](message); },
     chatFiles,
@@ -108,6 +114,15 @@
   };
 </script>
 
+<div class="feed" bind:this={feed}>
 {#key props.sessionKey}
   <ConversationTranscript {...props} {running} language={$language} readHistory={historyReader} nativeMarkers={true} {positionStore} {decorateMessage} richMarkdown={false} bind:searchOpen />
 {/key}
+</div>
+<SelectionActions root={feed} resetKey={props.sessionKey} {onAsk} onReply={onQuote} />
+
+<style>
+  .feed {
+    display: contents;
+  }
+</style>
