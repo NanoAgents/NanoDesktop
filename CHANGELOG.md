@@ -17,6 +17,7 @@ No changes yet.
 ### Interface
 
 - The Russian interface names the app «Нано для компьютера», including the window title and the tray.
+- Russian text writes the brand as «Нано»: «Войти в Нано», «облако Нано».
 
 ## [0.3.45] - 2026-12-23
 
