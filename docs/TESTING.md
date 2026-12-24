@@ -33,7 +33,7 @@ and pipeline runs with timers, and never starts an agent, touches a file or
 calls the network. Each test gets a fresh page, so the lab starts from its seed.
 
 ```bash
-pnpm test:lab                                        # both projects
+pnpm test:lab                                        # every project
 pnpm --filter @piui/desktop test:lab --project=lab   # dev server only
 pnpm --filter @piui/desktop test:lab:prod            # production build + CSP only
 pnpm --filter @piui/desktop test:lab -g "approvals"  # by title
@@ -42,8 +42,14 @@ pnpm --filter @piui/desktop test:lab --headed        # watch it
 
 Projects (`apps/desktop/playwright.config.ts`):
 
-- `lab` — the Vite dev server on `127.0.0.1:5391` (`--strictPort`). A global
-  setup visits every lazy view once so a cold server does not race the specs.
+- `lab` — the Vite dev server on `127.0.0.1:5391` (`--strictPort`), only for
+  specs that import or intercept `/src/...` modules or frame a plugin panel
+  (the config finds them by content; `lab-panel` is one such case of
+  `screens.spec.ts`). Every page load there fetches hundreds of modules, so
+  prefer a spec without `/src/...`. A global setup visits every lazy view once
+  so a cold server does not race the specs.
+- `lab-built` — every other spec, on the production build below. After
+  `pnpm build`, `PIUI_E2E_PREBUILT=1` reuses `dist/`.
 - `prod-csp` — `vite build`, served by `e2e/serve-dist.mjs` on `127.0.0.1:5392`
   with the `Content-Security-Policy` read from `src-tauri/tauri.conf.json` at
   start. The walk fails on any `securitypolicyviolation` event or console CSP
@@ -178,9 +184,9 @@ only) for native-window screenshots.
   validators, svelte-check, e2e spec types, Vitest, contract tests, example
   system files, bridge tests, agent API tests, build, static smoke, asset budget.
 - **Frontend tests** (Windows): repository audit and Vitest.
-- **UI Lab E2E** (Ubuntu, six shards): installs Playwright Chromium, runs
-  `pnpm test:lab --shard=N/6` (lab + prod-csp). On failure a shard uploads
-  `lab-e2e-report-N` (HTML report, traces, screenshots).
+- **UI Lab E2E** (Ubuntu): installs Playwright Chromium and runs `pnpm test:lab`
+  in six shards, three against the dev server and three against the production
+  build. On failure a shard uploads `lab-e2e-report-<suite>-<N>` (HTML report, traces, screenshots).
 - **Rust** (Ubuntu and Windows): fmt, clippy with `-D warnings`, and tests for
   the whole workspace; Ubuntu installs the Tauri system packages. Windows runs
   lint, the desktop crate's tests and the other crates' tests as separate jobs.
