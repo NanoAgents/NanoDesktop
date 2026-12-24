@@ -1,7 +1,7 @@
 //! Board run engine rules: capacity, queue order, cooldown, chain-depth
 //! stop, run-end mapping and idempotent run-end recording.
 
-use super::{capacity_available, format_outputs, needs_run_end};
+use super::{capacity_available, format_outputs, needs_run_end, review_end};
 use crate::board::BoardService;
 use crate::board::model::{
     BoardActor, BoardError, CardChange, CardDraft, CardPriority, CardStartMode, CardStatus,
@@ -691,4 +691,33 @@ fn declared_outputs_become_readable_result_text() {
         Some("count: 2".to_owned())
     );
     assert_eq!(format_outputs(&outputs, &serde_json::Map::new()), None);
+}
+
+#[test]
+fn review_verdict_must_explicitly_accept() {
+    assert!(matches!(
+        review_end(RunEnd::Succeeded {
+            result: Some(r#"{"accepted":true,"summary":"ok"}"#.into())
+        }),
+        RunEnd::Succeeded { .. }
+    ));
+    assert!(matches!(
+        review_end(RunEnd::Succeeded {
+            result: Some(r#"{"accepted":false,"summary":"missing numbers"}"#.into())
+        }),
+        RunEnd::Failed { reason } if reason.contains("missing numbers")
+    ));
+    assert!(matches!(
+        review_end(RunEnd::Succeeded {
+            result: Some("ПРИНЯТО".into())
+        }),
+        RunEnd::Failed { .. }
+    ));
+    assert!(matches!(
+        review_end(RunEnd::Succeeded {
+            result: Some("accepted: true\nsummary: checked".into())
+        }),
+        RunEnd::Succeeded { .. }
+    ));
+    assert!(matches!(review_end(RunEnd::Cancelled), RunEnd::Cancelled));
 }

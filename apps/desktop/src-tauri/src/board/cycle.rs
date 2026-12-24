@@ -55,6 +55,7 @@ impl BoardService {
                 if !is_root_run(board, &root_id, run_id)
                     || existing.assignee.as_deref() != Some(teammate_id)
                     || existing.status.is_closed()
+                    || existing.claim.as_ref().and_then(|c| c.run_id.as_deref()) != Some(run_id)
                 {
                     return Err(BoardError::Forbidden(
                         "This automation root card no longer matches its scheduled run.",
@@ -81,6 +82,7 @@ impl BoardService {
             )?;
             let created = board.card_mut(&created_id).ok_or(BoardError::Io)?;
             created.id = root_id.clone();
+            created.review_sources = Some(Vec::new());
             created.assignee = Some(teammate_id.to_owned());
             created.claim = Some(CardClaim {
                 actor: BoardActor::Host,
@@ -143,11 +145,27 @@ fn auto_parent_id(board: &Board, card_id: &str) -> Option<String> {
     (child_run == run_id).then(|| root.id.clone())
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Whether `card_id` is a scheduled/event automation root.
+pub(crate) fn is_automation_root(board: &Board, card_id: &str) -> bool {
+    board.card(card_id).and_then(automation_run_id).is_some()
+}
+
+/// Automation root that owns `card_id`: itself for a root, its parent root
+/// for an automated child, otherwise `None`.
+pub(crate) fn automation_root_for_card(board: &Board, card_id: &str) -> Option<String> {
+    if is_automation_root(board, card_id) {
+        return Some(card_id.to_owned());
+    }
+    auto_parent_id(board, card_id)
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct ChildState {
     number: u64,
     status: CardStatus,
     failure: Option<&'static str>,
+    ready: bool,
+    issue: Option<String>,
 }
 
 fn latest_run_outcome(card: &Card) -> Option<RunOutcome> {
@@ -160,6 +178,19 @@ fn latest_run_outcome(card: &Card) -> Option<RunOutcome> {
         })
 }
 
+fn run_outcome_for(card: &Card, run_id: &str) -> Option<RunOutcome> {
+    card.activity
+        .iter()
+        .rev()
+        .find_map(|activity| match &activity.change {
+            CardChange::RunFinished {
+                run_id: finished,
+                outcome,
+            } if finished == run_id => Some(*outcome),
+            _ => None,
+        })
+}
+
 fn is_ready_status(status: CardStatus) -> bool {
     matches!(status, CardStatus::InReview | CardStatus::Done)
 }
@@ -168,23 +199,10 @@ fn child_failure_label(card: &Card) -> Option<&'static str> {
     if card.status == CardStatus::Cancelled {
         return Some("cancelled");
     }
-    // A ready card has been intentionally finished/reviewed; an older failed
-    // attempt does not turn it back into a failure.
-    if is_ready_status(card.status) {
-        return None;
-    }
     match latest_run_outcome(card) {
         Some(RunOutcome::Failed) => Some("failed"),
         Some(RunOutcome::Cancelled) => Some("cancelled"),
         _ => None,
-    }
-}
-
-fn child_state(child: &Card) -> ChildState {
-    ChildState {
-        number: child.number,
-        status: child.status,
-        failure: child_failure_label(child),
     }
 }
 
@@ -196,27 +214,99 @@ fn blockers_closed(board: &Board, card: &Card) -> bool {
     })
 }
 
-fn root_children_states(board: &Board, root: &Card, run_id: &str) -> Vec<ChildState> {
-    let mut states: Vec<ChildState> = board
+fn has_waiting_start(board: &Board, card_id: &str) -> bool {
+    board
+        .pending_starts
+        .iter()
+        .any(|pending| pending.card_id == card_id)
+        || board
+            .queued_starts
+            .iter()
+            .any(|queued| queued.card_id == card_id)
+}
+
+fn child_state(board: &Board, child: &Card) -> ChildState {
+    let failure = child_failure_label(child);
+    let issue = if failure.is_some() {
+        None
+    } else if !is_ready_status(child.status) {
+        Some(format!("is {}", child.status.as_str()))
+    } else if child.claim.is_some() {
+        Some("has an active claim".to_owned())
+    } else if has_waiting_start(board, &child.id) {
+        Some("has a waiting start".to_owned())
+    } else if latest_run_outcome(child) != Some(RunOutcome::Succeeded) {
+        Some("has no successful run".to_owned())
+    } else if !blockers_closed(board, child) {
+        Some("has open blockers".to_owned())
+    } else {
+        None
+    };
+    ChildState {
+        number: child.number,
+        status: child.status,
+        failure,
+        ready: failure.is_none() && issue.is_none(),
+        issue,
+    }
+}
+
+fn auto_children<'a>(board: &'a Board, root: &Card, run_id: &str) -> Vec<&'a Card> {
+    board
         .cards
         .iter()
         .filter(|card| is_auto_child(card, root, run_id))
-        .map(child_state)
+        .collect()
+}
+
+fn root_children_states(board: &Board, root: &Card, run_id: &str) -> Vec<ChildState> {
+    let mut states: Vec<ChildState> = auto_children(board, root, run_id)
+        .into_iter()
+        .map(|child| child_state(board, child))
         .collect();
     states.sort_by_key(|state| state.number);
     states
 }
 
 fn root_run_succeeded(root: &Card, run_id: &str) -> bool {
-    root.activity.iter().rev().any(|activity| {
-        matches!(
-            &activity.change,
-            CardChange::RunFinished {
-                run_id: finished,
-                outcome: RunOutcome::Succeeded,
-            } if finished == run_id
-        )
+    run_outcome_for(root, run_id) == Some(RunOutcome::Succeeded)
+}
+
+fn root_initial_run_recorded(root: &Card, run_id: &str) -> bool {
+    run_outcome_for(root, run_id).is_some()
+}
+
+fn root_latest_run_succeeded(root: &Card) -> bool {
+    latest_run_outcome(root) == Some(RunOutcome::Succeeded)
+}
+
+fn latest_linked_run_unfinished(card: &Card) -> bool {
+    card.links.iter().any(|link| match link {
+        CardLink::Run { run_id, .. } => run_outcome_for(card, run_id).is_none(),
+        CardLink::Session { .. } => false,
     })
+}
+
+/// Whether `root_id` is an automation root with its initial run succeeded
+/// and every child card genuinely ready for final review.
+pub(crate) fn ready_for_summary(board: &Board, root_id: &str) -> bool {
+    let Some(root) = board.card(root_id) else {
+        return false;
+    };
+    let Some(run_id) = automation_run_id(root) else {
+        return false;
+    };
+    if root.status.is_closed()
+        || !root_run_succeeded(root, run_id)
+        || !root_latest_run_succeeded(root)
+        || root.claim.is_some()
+        || has_waiting_start(board, root_id)
+        || !blockers_closed(board, root)
+    {
+        return false;
+    }
+    let states = root_children_states(board, root, run_id);
+    !states.is_empty() && states.iter().all(|state| state.ready)
 }
 
 fn summary_body(states: &[ChildState]) -> String {
@@ -246,14 +336,11 @@ fn blocked_body(states: &[ChildState], blockers_closed: bool) -> String {
             Some("cancelled") => {
                 pending.push(format!("child card #{} was cancelled", state.number));
             }
-            _ if !is_ready_status(state.status) => {
-                pending.push(format!(
-                    "child card #{} is {}",
-                    state.number,
-                    state.status.as_str()
-                ));
+            _ => {
+                if let Some(issue) = &state.issue {
+                    pending.push(format!("child card #{} {}", state.number, issue));
+                }
             }
-            _ => {}
         }
     }
     if !blockers_closed {
@@ -266,6 +353,131 @@ fn blocked_body(states: &[ChildState], blockers_closed: bool) -> String {
         format!("Automation root is blocked: {}.", pending.join("; ")),
         MAX_AUTOMATION_BODY_BYTES,
     )
+}
+
+fn reviewed(board: &Board, root: &Card, run_id: &str) -> bool {
+    // Legacy roots without review metadata keep their original acceptance rules.
+    let Some(sources) = &root.review_sources else {
+        return true;
+    };
+    let children = crate::board_automation::review_sources(board, run_id);
+    if children.is_empty() {
+        return true;
+    }
+    let review_id = crate::board_automation::review_id(run_id);
+    run_outcome_for(root, &review_id) == Some(RunOutcome::Succeeded)
+        && sources.iter().eq(children.iter().map(|(_, id)| id))
+}
+
+fn validate_root_children(board: &Board, root: &Card, run_id: &str) -> Result<(), BoardError> {
+    let states = root_children_states(board, root, run_id);
+    if let Some(state) = states.iter().find(|state| !state.ready) {
+        return Err(BoardError::Invalid(match state.failure {
+            Some("failed") => "An automation root cannot be closed while a child card failed.",
+            Some("cancelled") => {
+                "An automation root cannot be closed while a child card is cancelled."
+            }
+            Some(_) => "An automation root cannot be closed while a child card needs attention.",
+            None => "An automation root can only be closed after all child cards succeed.",
+        }));
+    }
+    Ok(())
+}
+
+/// Refuses moving an automation root to `done` until its initial run
+/// succeeded, no run/start/blocker is pending, and every child has a real
+/// successful result ready for final review.
+pub(crate) fn validate_root_done(board: &Board, root_id: &str) -> Result<(), BoardError> {
+    let Some(root) = board.card(root_id) else {
+        return Ok(());
+    };
+    let Some(run_id) = automation_run_id(root) else {
+        return Ok(());
+    };
+    if !root_initial_run_recorded(root, run_id) {
+        return Err(BoardError::Invalid(
+            "An automation root cannot be closed before its run finishes.",
+        ));
+    }
+    if root.claim.is_some() || has_waiting_start(board, root_id) {
+        return Err(BoardError::Invalid(
+            "An automation root cannot be closed while a run or start is pending.",
+        ));
+    }
+    let review_id = crate::board_automation::review_id(run_id);
+    let review_failed = run_outcome_for(root, &review_id) == Some(RunOutcome::Failed);
+    if !root_latest_run_succeeded(root) && !review_failed {
+        return Err(BoardError::Invalid(
+            "An automation root cannot be closed after its latest run did not succeed.",
+        ));
+    }
+    if !blockers_closed(board, root) {
+        return Err(BoardError::Invalid(
+            "An automation root cannot be closed while it has open blockers.",
+        ));
+    }
+    validate_root_children(board, root, run_id)?;
+    if !reviewed(board, root, run_id) && !review_failed {
+        return Err(BoardError::Invalid(
+            "Wait for the director to review the worker results.",
+        ));
+    }
+    Ok(())
+}
+
+/// Refuses deleting a running or still-awaited automation root/child, which
+/// would orphan its run record, children or results.
+pub(crate) fn ensure_deletable(board: &Board, card_id: &str) -> Result<(), BoardError> {
+    let Some(card) = board.card(card_id) else {
+        return Ok(());
+    };
+    if let Some(run_id) = automation_run_id(card) {
+        if card.claim.is_some()
+            || has_waiting_start(board, card_id)
+            || latest_linked_run_unfinished(card)
+        {
+            return Err(BoardError::Invalid(
+                "This automation root is still running or awaiting its run.",
+            ));
+        }
+        if !card.status.is_closed() {
+            return Err(BoardError::Invalid(
+                "Close this automation root before deleting it.",
+            ));
+        }
+        for child in auto_children(board, card, run_id) {
+            if child.claim.is_some()
+                || has_waiting_start(board, &child.id)
+                || latest_linked_run_unfinished(child)
+                || !child.status.is_closed()
+            {
+                return Err(BoardError::Invalid(
+                    "This automation root still has running or unfinished child cards.",
+                ));
+            }
+        }
+        return Ok(());
+    }
+    if let Some(parent_id) = auto_parent_id(board, card_id) {
+        if card.claim.is_some()
+            || has_waiting_start(board, card_id)
+            || latest_linked_run_unfinished(card)
+            || !card.status.is_closed()
+        {
+            return Err(BoardError::Invalid(
+                "This automation child card is still running or awaiting review.",
+            ));
+        }
+        if board
+            .card(&parent_id)
+            .is_some_and(|parent| !parent.status.is_closed())
+        {
+            return Err(BoardError::Invalid(
+                "Close the automation root before deleting its child cards.",
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn set_automation_status(
@@ -365,17 +577,32 @@ fn reconcile_root(board: &mut Board, root_id: &str, now: &Now) -> Result<bool, B
     let Some(run_id) = automation_run_id(&root).map(str::to_owned) else {
         return Ok(false);
     };
-    if root.status.is_closed() || !root_run_succeeded(&root, &run_id) {
+    if root.status.is_closed() || !root_initial_run_recorded(&root, &run_id) {
         return Ok(false);
     }
     let states = root_children_states(board, &root, &run_id);
-    let has_failure = states.iter().any(|state| state.failure.is_some());
-    let all_ready = states.iter().all(|state| is_ready_status(state.status));
     let blockers_ok = blockers_closed(board, &root);
-    if has_failure {
+    if states.iter().any(|state| state.failure.is_some()) {
         return block_root(board, root_id, blocked_body(&states, blockers_ok), now);
     }
-    if all_ready && blockers_ok {
+    // A different active/queued root run owns the card right now; even if its
+    // initial run succeeded, its children must wait for that run to settle.
+    if root.claim.is_some() || has_waiting_start(board, root_id) {
+        return Ok(false);
+    }
+    let all_ready = states.iter().all(|state| state.ready);
+    if all_ready && blockers_ok && root_latest_run_succeeded(&root) {
+        if !reviewed(board, &root, &run_id) {
+            return block_root(
+                board,
+                root_id,
+                "Waiting for the director to review worker results.".into(),
+                now,
+            );
+        }
+        if root.review_sources.is_some() && !states.is_empty() {
+            return set_automation_status(board, root_id, CardStatus::InReview, None, now);
+        }
         let mut changed = false;
         if root.status != CardStatus::InReview {
             changed |= set_automation_status(
@@ -402,6 +629,20 @@ fn reconcile_root(board: &mut Board, root_id: &str, now: &Now) -> Result<bool, B
     block_root(board, root_id, blocked_body(&states, blockers_ok), now)
 }
 
+/// Reconciles an automation root or child after an edit/undo changed its
+/// blockers or parent relationship.
+pub(crate) fn on_card_changed(
+    board: &mut Board,
+    card_id: &str,
+    now: &Now,
+) -> Result<bool, BoardError> {
+    if is_automation_root(board, card_id) {
+        reconcile_root(board, card_id, now)
+    } else {
+        on_child_status_changed(board, card_id, now)
+    }
+}
+
 /// Whether `run_id` is the linked run of an automation root card.
 pub(crate) fn is_root_run(board: &Board, card_id: &str, run_id: &str) -> bool {
     board
@@ -415,7 +656,9 @@ pub(crate) fn has_auto_parent(board: &Board, card_id: &str) -> bool {
     auto_parent_id(board, card_id).is_some()
 }
 
-/// Applies automation rules when a run ends on its card.
+/// Applies automation rules when a run ends on its card. A later run on the
+/// root can reconcile an already-successful initial run, but never
+/// substitutes for the initial run or promotes the root on its own.
 pub(crate) fn on_root_run_end(
     board: &mut Board,
     card_id: &str,
@@ -429,9 +672,10 @@ pub(crate) fn on_root_run_end(
     let Some(root_run) = automation_run_id(&root) else {
         return Ok(false);
     };
-    if root_run != run_id || root.status.is_closed() {
+    if root.status.is_closed() {
         return Ok(false);
     }
+    let initial = root_run == run_id;
     match outcome {
         RunOutcome::Succeeded => reconcile_root(board, card_id, now),
         RunOutcome::Failed => {
@@ -448,10 +692,17 @@ pub(crate) fn on_root_run_end(
             if root.status == CardStatus::Blocked {
                 return Ok(false);
             }
-            let body = format!(
-                "Automation root card #{} was cancelled. Start a new run after checking its child cards.",
-                root.number
-            );
+            let body = if initial {
+                format!(
+                    "Automation root card #{} was cancelled. Start a new run after checking its child cards.",
+                    root.number
+                )
+            } else {
+                format!(
+                    "Automation root card #{} was cancelled. Review its child cards before closing it.",
+                    root.number
+                )
+            };
             block_root(board, card_id, body, now)
         }
     }
@@ -524,110 +775,59 @@ pub(crate) fn on_unblocked(
     }
 }
 
-/// A person explicitly moved an automation root to `done`. Complete safe,
-/// successful `inReview` auto children in the same transaction and leave
-/// cancelled/failed/unrelated cards untouched. Unsafe items are deferred and
-/// reported on the root, never forced.
+/// A person explicitly moved an automation root to `done`. Its readiness is
+/// validated before that move; complete ready `inReview` auto children in
+/// the same transaction and return any dependents their closes unblocked so
+/// the caller can reconcile and wake them.
 pub(crate) fn on_parent_done(
     board: &mut Board,
     root_id: &str,
     now: &Now,
-) -> Result<bool, BoardError> {
+) -> Result<Vec<String>, BoardError> {
     let Some(root) = board.card(root_id).cloned() else {
-        return Ok(false);
+        return Ok(Vec::new());
     };
     if root.status != CardStatus::Done {
-        return Ok(false);
+        return Ok(Vec::new());
     }
     let Some(run_id) = automation_run_id(&root).map(str::to_owned) else {
-        return Ok(false);
+        return Ok(Vec::new());
     };
-    let children: Vec<Card> = board
-        .cards
-        .iter()
-        .filter(|card| is_auto_child(card, &root, &run_id))
+    validate_root_children(board, &root, &run_id)?;
+    let children: Vec<Card> = auto_children(board, &root, &run_id)
+        .into_iter()
         .cloned()
         .collect();
-    if children.is_empty() {
-        return Ok(false);
-    }
-    if !blockers_closed(board, &root) {
-        return add_host_comment_once(
-            board,
-            root_id,
-            "Automation auto-close deferred: the parent card still has open blockers.",
-            now,
-        );
-    }
-    let mut eligible: Vec<(String, u64)> = Vec::new();
-    let mut deferred: Vec<String> = Vec::new();
-    for child in &children {
-        if matches!(child.status, CardStatus::Done | CardStatus::Cancelled) {
+    let mut unblocked = Vec::new();
+    for child in children {
+        if child.status != CardStatus::InReview {
             continue;
         }
-        if child.status == CardStatus::InReview {
-            if child_failure_label(child).is_some() {
-                continue;
-            }
-            if !blockers_closed(board, child) {
-                deferred.push(format!("card #{} has open blockers", child.number));
-                continue;
-            }
-            if child.claim.is_some() {
-                deferred.push(format!("card #{} has an active claim", child.number));
-                continue;
-            }
-            let has_waiting_start = board
-                .pending_starts
-                .iter()
-                .any(|pending| pending.card_id == child.id)
-                || board
-                    .queued_starts
-                    .iter()
-                    .any(|queued| queued.card_id == child.id);
-            if has_waiting_start {
-                deferred.push(format!("card #{} has a waiting start", child.number));
-                continue;
-            }
-            eligible.push((child.id.clone(), child.number));
-        } else if child_failure_label(child).is_none() {
-            deferred.push(format!(
-                "card #{} is {}",
-                child.number,
-                child.status.as_str()
-            ));
-        }
-    }
-    let mut changed = false;
-    let mut completed = Vec::new();
-    for (card_id, number) in &eligible {
         let reason = format!("Completed with automation parent card #{}.", root.number);
-        if set_automation_status(board, card_id, CardStatus::Done, Some(reason), now)? {
-            completed.push(format!("#{number}"));
-            changed = true;
-        }
+        let moved = set_status_in(
+            board,
+            &child.id,
+            CardStatus::Done,
+            Some(reason),
+            &BoardActor::Host,
+            now,
+            false,
+        )?;
+        unblocked.extend(moved.unblocked);
     }
-    if !completed.is_empty() {
-        let body = format!(
-            "Automation completed child card(s) {}.",
-            completed.join(", ")
-        );
-        changed |= add_host_comment_once(board, root_id, &body, now)?;
-    }
-    if !deferred.is_empty() {
-        let body = format!("Automation auto-close deferred: {}.", deferred.join("; "));
-        changed |= add_host_comment_once(board, root_id, &body, now)?;
-    }
-    Ok(changed)
+    Ok(unblocked)
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::model::{
-        BoardActor, BoardError, CardClaim, CardDraft, CardLink, CardStatus, RunOutcome,
+        BoardActor, BoardError, CardChange, CardClaim, CardDraft, CardLink, CardPatch, CardStatus,
+        QueuedStartRecord, RunOutcome,
     };
-    use super::super::ops::{BoardService, RunEnd};
+    use super::super::ops::{Availability, BoardService, RunEnd, TeammateRef, push_activity};
     use super::super::store::MemoryBoardStore;
+    use super::ready_for_summary;
+    use piui_orchestration::{BoardRunCause, TeammateStartRule};
 
     const PROJECT: &str = "project";
 
@@ -726,9 +926,42 @@ mod tests {
             .expect("claims child");
     }
 
+    fn record_run(service: &BoardService, card_id: &str, run_id: &str, outcome: RunOutcome) {
+        service
+            .transact(PROJECT, |board, now| {
+                let card = board
+                    .card_mut(card_id)
+                    .ok_or(BoardError::NotFound("card"))?;
+                push_activity(
+                    card,
+                    &BoardActor::Host,
+                    now,
+                    CardChange::RunFinished {
+                        run_id: run_id.to_owned(),
+                        outcome,
+                    },
+                    false,
+                );
+                Ok(())
+            })
+            .expect("records run outcome");
+    }
+
+    fn set_claim(service: &BoardService, card_id: &str, claim: Option<CardClaim>) {
+        service
+            .transact(PROJECT, |board, _| {
+                let card = board
+                    .card_mut(card_id)
+                    .ok_or(BoardError::NotFound("card"))?;
+                card.claim = claim;
+                Ok(())
+            })
+            .expect("sets claim");
+    }
+
     #[test]
     fn root_success_waits_for_children_then_promotes_with_safe_summary() {
-        let service = service();
+        let service = self::service();
         let run_id = "schedule-one";
         let (root_id, _) = root(&service, run_id);
         let child_id = child(
@@ -793,7 +1026,7 @@ mod tests {
             ),
             (RunEnd::Cancelled, "cancelled"),
         ] {
-            let service = service();
+            let service = self::service();
             let run_id = "event-one";
             let (root_id, _) = root(&service, run_id);
             let child_id = child(
@@ -834,9 +1067,10 @@ mod tests {
 
     #[test]
     fn person_done_completes_only_successful_auto_children() {
-        let service = service();
+        let service = self::service();
         let run_id = "schedule-two";
         let (root_id, _) = root(&service, run_id);
+        record_run(&service, &root_id, run_id, RunOutcome::Succeeded);
         let good = child(
             &service,
             &root_id,
@@ -844,39 +1078,7 @@ mod tests {
             "Good child",
             CardStatus::InReview,
         );
-        let cancelled = child(
-            &service,
-            &root_id,
-            run_id,
-            "Cancelled child",
-            CardStatus::Cancelled,
-        );
-        let failed = child(
-            &service,
-            &root_id,
-            run_id,
-            "Failed child",
-            CardStatus::Blocked,
-        );
-        // Record a failed run outcome on the blocked child.
-        service
-            .transact(PROJECT, |board, now| {
-                let card = board
-                    .card_mut(&failed)
-                    .ok_or(BoardError::NotFound("failed"))?;
-                super::super::ops::push_activity(
-                    card,
-                    &BoardActor::Host,
-                    now,
-                    super::super::model::CardChange::RunFinished {
-                        run_id: "child-run".into(),
-                        outcome: RunOutcome::Failed,
-                    },
-                    false,
-                );
-                Ok(())
-            })
-            .expect("records failure");
+        record_run(&service, &good, "child-good", RunOutcome::Succeeded);
         let unrelated_child = service
             .create_card(
                 PROJECT,
@@ -919,17 +1121,12 @@ mod tests {
         assert_eq!(trace.actor, BoardActor::Host);
         assert!(matches!(
             &trace.change,
-            super::super::model::CardChange::Moved {
+            CardChange::Moved {
                 from: CardStatus::InReview,
                 to: CardStatus::Done,
                 reason: Some(reason),
             } if reason.contains("automation parent")
         ));
-        assert_eq!(
-            board.card(&cancelled).unwrap().status,
-            CardStatus::Cancelled
-        );
-        assert_eq!(board.card(&failed).unwrap().status, CardStatus::Blocked);
         assert_eq!(
             board.card(&unrelated_child).unwrap().status,
             CardStatus::InReview
@@ -938,11 +1135,185 @@ mod tests {
     }
 
     #[test]
+    fn root_done_rejects_premature_or_unsuccessful_children() {
+        // Root initial run not finished yet.
+        let service = self::service();
+        let run_id = "schedule-no-root-run";
+        let (root_id, _) = root(&service, run_id);
+        let good = child(
+            &service,
+            &root_id,
+            run_id,
+            "Good child",
+            CardStatus::InReview,
+        );
+        record_run(&service, &good, "child-good", RunOutcome::Succeeded);
+        assert!(
+            service
+                .move_card(
+                    PROJECT,
+                    &BoardActor::Person,
+                    &root_id,
+                    CardStatus::Done,
+                    None,
+                    None,
+                    true,
+                    &[],
+                )
+                .is_err()
+        );
+        assert_ne!(
+            service.get(PROJECT).unwrap().card(&root_id).unwrap().status,
+            CardStatus::Done
+        );
+
+        // Root run succeeded, but child status is not a successful result.
+        let service = self::service();
+        let run_id = "schedule-status-only";
+        let (root_id, _) = root(&service, run_id);
+        record_run(&service, &root_id, run_id, RunOutcome::Succeeded);
+        let status_only = child(
+            &service,
+            &root_id,
+            run_id,
+            "Status only",
+            CardStatus::InReview,
+        );
+        assert!(
+            service
+                .move_card(
+                    PROJECT,
+                    &BoardActor::Person,
+                    &root_id,
+                    CardStatus::Done,
+                    None,
+                    None,
+                    true,
+                    &[],
+                )
+                .is_err()
+        );
+        assert_eq!(
+            service
+                .get(PROJECT)
+                .unwrap()
+                .card(&status_only)
+                .unwrap()
+                .status,
+            CardStatus::InReview
+        );
+
+        // Failed or cancelled child results block root completion.
+        for outcome in [RunOutcome::Failed, RunOutcome::Cancelled] {
+            let service = self::service();
+            let run_id = "event-bad-child";
+            let (root_id, _) = root(&service, run_id);
+            record_run(&service, &root_id, run_id, RunOutcome::Succeeded);
+            let bad = child(
+                &service,
+                &root_id,
+                run_id,
+                "Bad child",
+                CardStatus::InReview,
+            );
+            record_run(&service, &bad, "child-bad", outcome);
+            assert!(
+                service
+                    .move_card(
+                        PROJECT,
+                        &BoardActor::Person,
+                        &root_id,
+                        CardStatus::Done,
+                        None,
+                        None,
+                        true,
+                        &[],
+                    )
+                    .is_err(),
+                "{outcome:?}"
+            );
+        }
+
+        // Pending and queued starts, claims and blockers also block it.
+        let service = self::service();
+        let run_id = "schedule-pending";
+        let (root_id, _) = root(&service, run_id);
+        record_run(&service, &root_id, run_id, RunOutcome::Succeeded);
+        let good = child(
+            &service,
+            &root_id,
+            run_id,
+            "Good child",
+            CardStatus::InReview,
+        );
+        record_run(&service, &good, "child-good", RunOutcome::Succeeded);
+        let blocker = service
+            .create_card(
+                PROJECT,
+                &BoardActor::Person,
+                draft("Open blocker", None),
+                Some(CardStatus::Todo),
+                None,
+            )
+            .expect("blocker")
+            .0
+            .id;
+        service
+            .transact(PROJECT, |board, now| {
+                let card = board.card_mut(&good).unwrap();
+                card.claim = Some(CardClaim {
+                    actor: BoardActor::Person,
+                    run_id: None,
+                    claimed_at: now.text.clone(),
+                    expires_at: now.plus_seconds(1800),
+                });
+                card.blocked_by.push(blocker.clone());
+                board
+                    .pending_starts
+                    .push(super::super::model::PendingStart {
+                        id: "pending-good".into(),
+                        card_id: good.clone(),
+                        teammate_id: "t-1".into(),
+                        cause: BoardRunCause::Unblocked,
+                        requested_by: BoardActor::Person,
+                        created_at: now.text.clone(),
+                    });
+                board.queued_starts.push(QueuedStartRecord {
+                    id: "queued-good".into(),
+                    card_id: good.clone(),
+                    teammate_id: "t-1".into(),
+                    cause: BoardRunCause::Unblocked,
+                    chain_depth: 0,
+                    requested_by: BoardActor::Person,
+                    created_at: now.text.clone(),
+                });
+                Ok(())
+            })
+            .unwrap();
+        assert!(
+            service
+                .move_card(
+                    PROJECT,
+                    &BoardActor::Person,
+                    &root_id,
+                    CardStatus::Done,
+                    None,
+                    None,
+                    true,
+                    &[],
+                )
+                .is_err()
+        );
+    }
+
+    #[test]
     fn agent_move_to_done_does_not_auto_close_children() {
-        let service = service();
+        let service = self::service();
         let run_id = "schedule-agent";
         let (root_id, _) = root(&service, run_id);
+        record_run(&service, &root_id, run_id, RunOutcome::Succeeded);
         let child_id = child(&service, &root_id, run_id, "Child", CardStatus::InReview);
+        record_run(&service, &child_id, "child-run", RunOutcome::Succeeded);
         service
             .move_card(
                 PROJECT,
@@ -968,29 +1339,48 @@ mod tests {
     }
 
     #[test]
-    fn unsafe_child_is_deferred_and_reported() {
-        let service = service();
+    fn claimed_child_blocks_parent_done_until_released() {
+        let service = self::service();
         let run_id = "schedule-unsafe";
         let (root_id, _) = root(&service, run_id);
+        record_run(&service, &root_id, run_id, RunOutcome::Succeeded);
         let ready = child(&service, &root_id, run_id, "Ready", CardStatus::InReview);
+        record_run(&service, &ready, "child-ready", RunOutcome::Succeeded);
         let claimed = child(&service, &root_id, run_id, "Claimed", CardStatus::InReview);
-        service
-            .transact(PROJECT, |board, now| {
-                let card = board
-                    .card_mut(&claimed)
-                    .ok_or(BoardError::NotFound("claimed"))?;
-                card.claim = Some(CardClaim {
-                    actor: BoardActor::ChatAgent {
-                        session_id: "chat".into(),
-                        harness: "codex".into(),
-                    },
-                    run_id: None,
-                    claimed_at: now.text.clone(),
-                    expires_at: now.plus_seconds(1800),
-                });
-                Ok(())
-            })
-            .expect("claims");
+        record_run(&service, &claimed, "child-claimed", RunOutcome::Succeeded);
+        set_claim(
+            &service,
+            &claimed,
+            Some(CardClaim {
+                actor: BoardActor::ChatAgent {
+                    session_id: "chat".into(),
+                    harness: "codex".into(),
+                },
+                run_id: None,
+                claimed_at: "2026-01-01T00:00:00.000Z".into(),
+                expires_at: "2099-01-01T00:00:00.000Z".into(),
+            }),
+        );
+        assert!(
+            service
+                .move_card(
+                    PROJECT,
+                    &BoardActor::Person,
+                    &root_id,
+                    CardStatus::Done,
+                    None,
+                    None,
+                    true,
+                    &[],
+                )
+                .is_err()
+        );
+        let board = service.get(PROJECT).unwrap();
+        assert_ne!(board.card(&root_id).unwrap().status, CardStatus::Done);
+        assert_eq!(board.card(&ready).unwrap().status, CardStatus::InReview);
+        assert_eq!(board.card(&claimed).unwrap().status, CardStatus::InReview);
+
+        set_claim(&service, &claimed, None);
         service
             .move_card(
                 PROJECT,
@@ -1002,36 +1392,19 @@ mod tests {
                 true,
                 &[],
             )
-            .expect("closes root");
-        let board = service.get(PROJECT).expect("reads");
+            .expect("closes root after release");
+        let board = service.get(PROJECT).unwrap();
         assert_eq!(board.card(&root_id).unwrap().status, CardStatus::Done);
-        assert_eq!(
-            board.card(&ready).unwrap().status,
-            CardStatus::Done,
-            "safe sibling still completes"
-        );
-        assert_eq!(
-            board.card(&claimed).unwrap().status,
-            CardStatus::InReview,
-            "claimed child is not force-closed"
-        );
-        let report = board
-            .card(&root_id)
-            .unwrap()
-            .comments
-            .iter()
-            .map(|comment| comment.body.as_str())
-            .collect::<Vec<_>>()
-            .join("\n");
-        assert!(report.contains("deferred"), "{report}");
-        assert!(report.contains("#3"), "{report}");
+        assert_eq!(board.card(&ready).unwrap().status, CardStatus::Done);
+        assert_eq!(board.card(&claimed).unwrap().status, CardStatus::Done);
     }
 
     #[test]
     fn child_blockers_are_respected_before_parent_auto_close() {
-        let service = service();
+        let service = self::service();
         let run_id = "event-blocker";
         let (root_id, _) = root(&service, run_id);
+        record_run(&service, &root_id, run_id, RunOutcome::Succeeded);
         let blocker = service
             .create_card(
                 PROJECT,
@@ -1062,6 +1435,39 @@ mod tests {
             .expect("child")
             .0
             .id;
+        record_run(&service, &child_id, "child-blocked", RunOutcome::Succeeded);
+        assert!(
+            service
+                .move_card(
+                    PROJECT,
+                    &BoardActor::Person,
+                    &root_id,
+                    CardStatus::Done,
+                    None,
+                    None,
+                    true,
+                    &[],
+                )
+                .is_err()
+        );
+        let board = service.get(PROJECT).unwrap();
+        assert_eq!(
+            board.card(&child_id).unwrap().status,
+            CardStatus::InReview,
+            "open blocker blocks root completion"
+        );
+        service
+            .move_card(
+                PROJECT,
+                &BoardActor::Person,
+                &blocker,
+                CardStatus::Done,
+                None,
+                None,
+                true,
+                &[],
+            )
+            .expect("closes blocker");
         service
             .move_card(
                 PROJECT,
@@ -1073,27 +1479,479 @@ mod tests {
                 true,
                 &[],
             )
-            .expect("closes root");
-        let board = service.get(PROJECT).expect("reads");
+            .expect("closes root after blocker");
+        let board = service.get(PROJECT).unwrap();
+        assert_eq!(board.card(&root_id).unwrap().status, CardStatus::Done);
+        assert_eq!(board.card(&child_id).unwrap().status, CardStatus::Done);
+    }
+
+    #[test]
+    fn cascaded_child_close_wakes_unblocked_dependents() {
+        let service = self::service();
+        let run_id = "schedule-cascade-wake";
+        let teammates = [TeammateRef {
+            id: "t-1".into(),
+            handle: "reviewer".into(),
+            name: "Reviewer".into(),
+            role: "checks".into(),
+            kind: "simple",
+            on_assign: TeammateStartRule::Always,
+            on_mention: false,
+            enabled: true,
+            not_assignable_reason: None,
+            availability: Availability::Idle,
+        }];
+        let (root_id, _) = root(&service, run_id);
+        record_run(&service, &root_id, run_id, RunOutcome::Succeeded);
+        let child_id = child(&service, &root_id, run_id, "Child", CardStatus::InReview);
+        record_run(&service, &child_id, "child-run", RunOutcome::Succeeded);
+        let dependent = service
+            .create_card(
+                PROJECT,
+                &BoardActor::Person,
+                draft("Dependent", None),
+                Some(CardStatus::Blocked),
+                None,
+            )
+            .expect("dependent")
+            .0
+            .id;
+        service
+            .transact(PROJECT, |board, _| {
+                let card = board.card_mut(&dependent).unwrap();
+                card.blocked_by = vec![child_id.clone()];
+                card.assignee = Some("t-1".into());
+                Ok(())
+            })
+            .unwrap();
+        service
+            .move_card(
+                PROJECT,
+                &BoardActor::Person,
+                &root_id,
+                CardStatus::Done,
+                None,
+                None,
+                true,
+                &teammates,
+            )
+            .expect("cascades closes");
+        let board = service.get(PROJECT).unwrap();
+        assert_eq!(board.card(&child_id).unwrap().status, CardStatus::Done);
+        let dependent = board.card(&dependent).unwrap();
+        assert_eq!(dependent.status, CardStatus::Todo);
+        assert!(
+            dependent
+                .activity
+                .iter()
+                .any(|activity| matches!(activity.change, CardChange::Unblocked))
+        );
+        assert!(
+            board
+                .pending_starts
+                .iter()
+                .any(|pending| pending.card_id == dependent.id && pending.teammate_id == "t-1")
+        );
+    }
+
+    #[test]
+    fn ready_for_summary_requires_real_success_and_no_pending_or_blocker() {
+        let service = self::service();
+        let run_id = "schedule-summary-ready";
+        let (root_id, _) = root(&service, run_id);
+        record_run(&service, &root_id, run_id, RunOutcome::Succeeded);
+        assert!(
+            !ready_for_summary(&service.get(PROJECT).unwrap(), &root_id),
+            "no child yet"
+        );
+        let child_id = child(&service, &root_id, run_id, "Child", CardStatus::InReview);
+        assert!(
+            !ready_for_summary(&service.get(PROJECT).unwrap(), &root_id),
+            "status alone is not a successful result"
+        );
+        record_run(&service, &child_id, "child-run", RunOutcome::Succeeded);
+        assert!(ready_for_summary(&service.get(PROJECT).unwrap(), &root_id));
+
+        service
+            .transact(PROJECT, |board, now| {
+                board
+                    .pending_starts
+                    .push(super::super::model::PendingStart {
+                        id: "pending".into(),
+                        card_id: child_id.clone(),
+                        teammate_id: "t-1".into(),
+                        cause: BoardRunCause::Unblocked,
+                        requested_by: BoardActor::Person,
+                        created_at: now.text.clone(),
+                    });
+                Ok(())
+            })
+            .unwrap();
+        assert!(!ready_for_summary(&service.get(PROJECT).unwrap(), &root_id));
+        service
+            .transact(PROJECT, |board, _| {
+                board.pending_starts.clear();
+                Ok(())
+            })
+            .unwrap();
+        assert!(ready_for_summary(&service.get(PROJECT).unwrap(), &root_id));
+
+        set_claim(
+            &service,
+            &child_id,
+            Some(CardClaim {
+                actor: BoardActor::Person,
+                run_id: None,
+                claimed_at: "2026-01-01T00:00:00.000Z".into(),
+                expires_at: "2099-01-01T00:00:00.000Z".into(),
+            }),
+        );
+        assert!(!ready_for_summary(&service.get(PROJECT).unwrap(), &root_id));
+        set_claim(&service, &child_id, None);
+        assert!(ready_for_summary(&service.get(PROJECT).unwrap(), &root_id));
+
+        let blocker = service
+            .create_card(
+                PROJECT,
+                &BoardActor::Person,
+                draft("Blocker", None),
+                Some(CardStatus::Todo),
+                None,
+            )
+            .expect("blocker")
+            .0
+            .id;
+        service
+            .update_card(
+                PROJECT,
+                &BoardActor::Person,
+                &child_id,
+                None,
+                CardPatch {
+                    blocked_by: Some(vec![blocker.clone()]),
+                    ..CardPatch::default()
+                },
+                false,
+            )
+            .expect("adds blocker");
+        assert!(!ready_for_summary(&service.get(PROJECT).unwrap(), &root_id));
+        service
+            .update_card(
+                PROJECT,
+                &BoardActor::Person,
+                &child_id,
+                None,
+                CardPatch {
+                    blocked_by: Some(Vec::new()),
+                    ..CardPatch::default()
+                },
+                false,
+            )
+            .expect("removes blocker");
+        assert!(ready_for_summary(&service.get(PROJECT).unwrap(), &root_id));
+
+        record_run(&service, &child_id, "child-retry", RunOutcome::Failed);
+        assert!(!ready_for_summary(&service.get(PROJECT).unwrap(), &root_id));
+    }
+
+    #[test]
+    fn false_in_review_prevented_and_retry_reconciles() {
+        let service = self::service();
+        let run_id = "schedule-retry-reconcile";
+        let (root_id, _) = root(&service, run_id);
+        let child_id = child(&service, &root_id, run_id, "Child", CardStatus::InReview);
+        service
+            .finish_run(
+                PROJECT,
+                &root_id,
+                run_id,
+                None,
+                &RunEnd::Succeeded { result: None },
+            )
+            .expect("root finishes");
+        let board = service.get(PROJECT).unwrap();
+        assert_eq!(
+            board.card(&root_id).unwrap().status,
+            CardStatus::Blocked,
+            "InReview child without a successful run is not ready"
+        );
+        record_run(&service, &child_id, "child-run", RunOutcome::Succeeded);
+        service
+            .finish_run(
+                PROJECT,
+                &root_id,
+                run_id,
+                None,
+                &RunEnd::Succeeded { result: None },
+            )
+            .expect("retry reconciles");
+        assert_eq!(
+            service.get(PROJECT).unwrap().card(&root_id).unwrap().status,
+            CardStatus::InReview
+        );
+
+        service
+            .transact(PROJECT, |board, now| {
+                board
+                    .pending_starts
+                    .push(super::super::model::PendingStart {
+                        id: "pending".into(),
+                        card_id: child_id.clone(),
+                        teammate_id: "t-1".into(),
+                        cause: BoardRunCause::Unblocked,
+                        requested_by: BoardActor::Person,
+                        created_at: now.text.clone(),
+                    });
+                Ok(())
+            })
+            .unwrap();
+        service
+            .finish_run(
+                PROJECT,
+                &root_id,
+                run_id,
+                None,
+                &RunEnd::Succeeded { result: None },
+            )
+            .expect("retry blocks pending child");
+        assert_eq!(
+            service.get(PROJECT).unwrap().card(&root_id).unwrap().status,
+            CardStatus::Blocked
+        );
+        service
+            .transact(PROJECT, |board, _| {
+                board.pending_starts.clear();
+                Ok(())
+            })
+            .unwrap();
+        service
+            .finish_run(
+                PROJECT,
+                &root_id,
+                run_id,
+                None,
+                &RunEnd::Succeeded { result: None },
+            )
+            .expect("retry promotes");
+        assert_eq!(
+            service.get(PROJECT).unwrap().card(&root_id).unwrap().status,
+            CardStatus::InReview
+        );
+
+        // An active root claim prevents a false promotion.
+        set_claim(
+            &service,
+            &root_id,
+            Some(CardClaim {
+                actor: BoardActor::Host,
+                run_id: Some("manual-root-run".into()),
+                claimed_at: "2026-01-01T00:00:00.000Z".into(),
+                expires_at: "2099-01-01T00:00:00.000Z".into(),
+            }),
+        );
+        service
+            .move_card(
+                PROJECT,
+                &BoardActor::Person,
+                &root_id,
+                CardStatus::Blocked,
+                None,
+                None,
+                true,
+                &[],
+            )
+            .expect("blocks root for test");
+        service
+            .finish_run(
+                PROJECT,
+                &root_id,
+                run_id,
+                None,
+                &RunEnd::Succeeded { result: None },
+            )
+            .expect("retry sees active root run");
+        assert_eq!(
+            service.get(PROJECT).unwrap().card(&root_id).unwrap().status,
+            CardStatus::Blocked
+        );
+    }
+
+    #[test]
+    fn delete_rejects_running_or_awaiting_automation_root_and_children() {
+        let service = self::service();
+        let run_id = "schedule-delete";
+        let root = service
+            .ensure_automation_root(PROJECT, run_id, "Root", "mate-a", false)
+            .expect("root");
+        let current = service
+            .get(PROJECT)
+            .unwrap()
+            .card(&root.id)
+            .unwrap()
+            .clone();
+        assert!(
+            service
+                .delete_card(PROJECT, &root.id, current.revision)
+                .is_err()
+        );
+        let child_id = child(&service, &root.id, run_id, "Child", CardStatus::InProgress);
+        service
+            .finish_run(
+                PROJECT,
+                &root.id,
+                run_id,
+                None,
+                &RunEnd::Succeeded { result: None },
+            )
+            .expect("root run ends");
+        let current = service
+            .get(PROJECT)
+            .unwrap()
+            .card(&root.id)
+            .unwrap()
+            .clone();
+        assert_eq!(current.status, CardStatus::Blocked);
+        assert!(
+            service
+                .delete_card(PROJECT, &root.id, current.revision)
+                .is_err(),
+            "root awaiting child cannot be deleted"
+        );
+        let current_child = service
+            .get(PROJECT)
+            .unwrap()
+            .card(&child_id)
+            .unwrap()
+            .clone();
+        assert!(
+            service
+                .delete_card(PROJECT, &child_id, current_child.revision)
+                .is_err(),
+            "running/awaiting auto child cannot be deleted"
+        );
+        let child_run = "child-run";
+        claim_child(&service, &child_id, child_run);
+        service
+            .finish_run(
+                PROJECT,
+                &child_id,
+                child_run,
+                None,
+                &RunEnd::Succeeded { result: None },
+            )
+            .expect("child ends");
+        service
+            .begin_review(
+                PROJECT,
+                &root.id,
+                "board-review-schedule-delete",
+                &["child-run".into()],
+            )
+            .expect("starts review");
+        service
+            .finish_run(
+                PROJECT,
+                &root.id,
+                "board-review-schedule-delete",
+                None,
+                &RunEnd::Succeeded { result: None },
+            )
+            .expect("review succeeds");
+        service
+            .move_card(
+                PROJECT,
+                &BoardActor::Person,
+                &root.id,
+                CardStatus::Done,
+                None,
+                None,
+                true,
+                &[],
+            )
+            .expect("closes root after successful child and review");
+        let current = service
+            .get(PROJECT)
+            .unwrap()
+            .card(&root.id)
+            .unwrap()
+            .clone();
+        service
+            .delete_card(PROJECT, &root.id, current.revision)
+            .expect("closed automation root can be deleted");
+    }
+
+    #[test]
+    fn extra_root_run_does_not_false_promote() {
+        let service = self::service();
+        let run_id = "event-extra-root";
+        let (root_id, _) = root(&service, run_id);
+        record_run(&service, &root_id, run_id, RunOutcome::Succeeded);
+        let child_id = child(&service, &root_id, run_id, "Child", CardStatus::InProgress);
+        service
+            .finish_run(
+                PROJECT,
+                &root_id,
+                "manual-root-run",
+                None,
+                &RunEnd::Succeeded { result: None },
+            )
+            .expect("extra run ends");
+        let board = service.get(PROJECT).unwrap();
+        assert_ne!(
+            board.card(&root_id).unwrap().status,
+            CardStatus::InReview,
+            "extra root run cannot promote unfinished children"
+        );
         assert_eq!(
             board.card(&child_id).unwrap().status,
-            CardStatus::InReview,
-            "open blocker defers auto-close"
+            CardStatus::InProgress
         );
-        let report = board
-            .card(&root_id)
-            .unwrap()
-            .comments
-            .last()
-            .expect("report")
-            .body
-            .clone();
-        assert!(report.contains("open blockers"), "{report}");
+    }
+
+    #[test]
+    fn failed_root_retry_success_reconciles_but_summary_keeps_initial_rule() {
+        let service = self::service();
+        let run_id = "event-retry-root";
+        let root = service
+            .ensure_automation_root(PROJECT, run_id, "Root", "mate-a", false)
+            .expect("root");
+        service
+            .finish_run(
+                PROJECT,
+                &root.id,
+                run_id,
+                None,
+                &RunEnd::Failed {
+                    reason: "first attempt".into(),
+                },
+            )
+            .expect("first root attempt ends");
+        assert_eq!(
+            service.get(PROJECT).unwrap().card(&root.id).unwrap().status,
+            CardStatus::Blocked
+        );
+        let child_id = child(&service, &root.id, run_id, "Child", CardStatus::InReview);
+        record_run(&service, &child_id, "child-run", RunOutcome::Succeeded);
+        service
+            .finish_run(
+                PROJECT,
+                &root.id,
+                "manual-retry-run",
+                None,
+                &RunEnd::Succeeded { result: None },
+            )
+            .expect("retry root run ends");
+        let board = service.get(PROJECT).unwrap();
+        assert_eq!(board.card(&root.id).unwrap().status, CardStatus::Blocked);
+        assert!(
+            !ready_for_summary(&board, &root.id),
+            "the initial run itself did not succeed"
+        );
     }
 
     #[test]
     fn undo_reconciles_parent_automation_state() {
-        let service = service();
+        let service = self::service();
         let run_id = "schedule-undo";
         let (root_id, _) = root(&service, run_id);
         let child_id = child(&service, &root_id, run_id, "Child", CardStatus::InProgress);
@@ -1153,7 +2011,7 @@ mod tests {
 
     #[test]
     fn ordinary_cards_never_receive_automation_rules() {
-        let service = service();
+        let service = self::service();
         let (ordinary_root, _) = service
             .create_card(
                 PROJECT,
@@ -1188,7 +2046,7 @@ mod tests {
 
     #[test]
     fn root_finish_without_children_promotes_in_review() {
-        let service = service();
+        let service = self::service();
         let run_id = "schedule-empty";
         let (root_id, _) = root(&service, run_id);
         service
@@ -1205,8 +2063,109 @@ mod tests {
     }
 
     #[test]
+    fn review_is_required_after_children_succeed_and_unlocks_owner_close() {
+        let service = self::service();
+        let run_id = "schedule-review-needed";
+        let root = service
+            .ensure_automation_root(PROJECT, run_id, "Root", "mate-a", false)
+            .expect("root");
+        let child_id = child(
+            &service,
+            &root.id,
+            run_id,
+            "Child work",
+            CardStatus::InProgress,
+        );
+        service
+            .finish_run(
+                PROJECT,
+                &root.id,
+                run_id,
+                None,
+                &RunEnd::Succeeded { result: None },
+            )
+            .expect("root ends");
+        claim_child(&service, &child_id, "child-review-run");
+        service
+            .finish_run(
+                PROJECT,
+                &child_id,
+                "child-review-run",
+                None,
+                &RunEnd::Succeeded {
+                    result: Some("evidence".into()),
+                },
+            )
+            .expect("child ends");
+        let board = service.get(PROJECT).unwrap();
+        assert_eq!(board.card(&root.id).unwrap().status, CardStatus::Blocked);
+        assert!(ready_for_summary(&board, &root.id));
+        assert!(
+            service
+                .move_card(
+                    PROJECT,
+                    &BoardActor::Person,
+                    &root.id,
+                    CardStatus::Done,
+                    None,
+                    None,
+                    true,
+                    &[],
+                )
+                .is_err(),
+            "owner cannot close before the director review"
+        );
+        let ids: Vec<String> = crate::board_automation::review_sources(&board, run_id)
+            .into_iter()
+            .map(|(_, id)| id)
+            .collect();
+        service
+            .begin_review(
+                PROJECT,
+                &root.id,
+                &crate::board_automation::review_id(run_id),
+                &ids,
+            )
+            .expect("review starts");
+        service
+            .finish_run(
+                PROJECT,
+                &root.id,
+                &crate::board_automation::review_id(run_id),
+                None,
+                &RunEnd::Succeeded {
+                    result: Some("accepted".into()),
+                },
+            )
+            .expect("review ends");
+        let board = service.get(PROJECT).unwrap();
+        assert_eq!(board.card(&root.id).unwrap().status, CardStatus::InReview);
+        service
+            .move_card(
+                PROJECT,
+                &BoardActor::Person,
+                &root.id,
+                CardStatus::Done,
+                None,
+                None,
+                true,
+                &[],
+            )
+            .expect("owner closes reviewed root");
+        assert_eq!(
+            service
+                .get(PROJECT)
+                .unwrap()
+                .card(&child_id)
+                .unwrap()
+                .status,
+            CardStatus::Done
+        );
+    }
+
+    #[test]
     fn cancelled_or_failed_root_becomes_blocked_with_a_visible_reason() {
-        let service = service();
+        let service = self::service();
         for (run_id, end, expected) in [
             ("schedule-cancel", RunEnd::Cancelled, "was cancelled"),
             (
@@ -1240,7 +2199,7 @@ mod tests {
     #[test]
     fn ensure_automation_root_creates_one_tracked_root_and_is_idempotent() {
         use super::super::model::{BoardActor, CardLink};
-        let service = service();
+        let service = self::service();
         let run_id = "schedule-root-create";
         let card = service
             .ensure_automation_root(PROJECT, run_id, "Weekly growth review", "mate-a", false)
@@ -1278,7 +2237,7 @@ mod tests {
             disabled.ensure_automation_root(PROJECT, "schedule-off", "Review", "mate-a", false),
             Err(BoardError::Disabled)
         ));
-        let service = service();
+        let service = self::service();
         let board = service.get(PROJECT).unwrap();
         let mut settings = board.settings.clone();
         settings.agent_mode = BoardAgentMode::Proposal;
@@ -1312,6 +2271,15 @@ mod tests {
             Err(BoardError::Forbidden(_))
         ));
         let root_id = "automation-schedule-pi";
+        service
+            .finish_run(
+                PROJECT,
+                root_id,
+                "schedule-pi",
+                None,
+                &RunEnd::Succeeded { result: None },
+            )
+            .expect("root run finishes");
         service
             .move_card(
                 PROJECT,

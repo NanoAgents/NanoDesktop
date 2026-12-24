@@ -1,7 +1,8 @@
 use super::agent::{AgentContext, BoardToolOperation, BoardToolResult};
 use super::model::{
-    Board, BoardActor, BoardAgentMode, BoardError, BoardSettings, CardChange, CardDraft, CardPatch,
-    CardStartMode, CardStatus, CommentMention, MAX_AGENT_WRITES_PER_TURN,
+    Board, BoardActor, BoardAgentMode, BoardError, BoardSettings, CardActivity, CardChange,
+    CardClaim, CardDraft, CardPatch, CardStartMode, CardStatus, CommentMention,
+    MAX_AGENT_WRITES_PER_TURN, RunOutcome,
 };
 use super::ops::{
     AssignOutcome, Availability, BoardRunRequest, BoardRunStarter, BoardService, SessionRef,
@@ -94,27 +95,53 @@ fn context<'a>(
         causing_depth: 0,
         teammates,
         director_card: None,
+        max_children: 0,
     }
 }
 
 fn director_context<'a>(
-    session: &str,
+    run_id: &str,
+    teammate_id: &str,
     permissions: BoardPermissions,
     teammates: &'a [TeammateRef],
     director_card: &'a str,
 ) -> AgentContext<'a> {
     AgentContext {
         workspace_id: PROJECT,
-        actor: chat(session),
+        actor: BoardActor::RunMember {
+            run_id: run_id.to_owned(),
+            member_id: "member".to_owned(),
+            profile_id: "profile".to_owned(),
+            teammate_id: Some(teammate_id.to_owned()),
+        },
         permissions,
-        session: Some(SessionRef {
-            session_id: session.to_owned(),
-            harness: "codex".to_owned(),
-        }),
+        session: None,
         turn_key: "turn-director",
         causing_depth: 0,
         teammates,
         director_card: Some(director_card),
+        max_children: 8,
+    }
+}
+
+fn automation_root(
+    service: &BoardService,
+    run_id: &str,
+    title: &str,
+    teammate_id: &str,
+) -> (String, u64) {
+    let card = service
+        .ensure_automation_root(PROJECT, run_id, title, teammate_id, false)
+        .expect("creates automation root");
+    (card.id, card.number)
+}
+
+fn run_actor(run_id: &str, teammate_id: &str) -> BoardActor {
+    BoardActor::RunMember {
+        run_id: run_id.to_owned(),
+        member_id: "member".to_owned(),
+        profile_id: "profile".to_owned(),
+        teammate_id: Some(teammate_id.to_owned()),
     }
 }
 
@@ -876,14 +903,16 @@ fn tool_operation_fixture_rejects_unknown_keys() {
 #[test]
 fn scheduled_director_is_limited_to_root_and_direct_children() {
     let service = enabled_service();
-    let teammates = [teammate("t-1", "reviewer", TeammateStartRule::Never)];
-    let (root, _) = service
-        .create_card(PROJECT, &person(), draft("Growth cycle"), None, None)
-        .unwrap();
+    let teammates = [
+        teammate("t-self", "director", TeammateStartRule::Never),
+        teammate("t-1", "reviewer", TeammateStartRule::Never),
+    ];
+    let run_id = "schedule-growth";
+    let (root_id, root_number) = automation_root(&service, run_id, "Growth cycle", "t-self");
     let (other, _) = service
         .create_card(PROJECT, &person(), draft("Unrelated task"), None, None)
         .unwrap();
-    let ctx = director_context("chat-director", ALL, &teammates, &root.id);
+    let ctx = director_context(run_id, "t-self", ALL, &teammates, &root_id);
 
     let created = service.apply_agent_operation(
         &ctx,
@@ -901,7 +930,7 @@ fn scheduled_director_is_limited_to_root_and_direct_children() {
     let child_number = created["card"]["number"].as_u64().unwrap();
     let board = service.get(PROJECT).unwrap();
     let child = board.card_by_number(child_number).unwrap().clone();
-    assert_eq!(child.parent_id.as_deref(), Some(root.id.as_str()));
+    assert_eq!(child.parent_id.as_deref(), Some(root_id.as_str()));
 
     let updated = service.apply_agent_operation(
         &ctx,
@@ -926,16 +955,25 @@ fn scheduled_director_is_limited_to_root_and_direct_children() {
         &ctx,
         BoardToolOperation::Move {
             card: child.number,
+            to: CardStatus::InProgress,
+            reason: None,
+        },
+    );
+    assert_eq!(json_of(&moved)["card"]["status"], "inProgress");
+    let unfinished_review = service.apply_agent_operation(
+        &ctx,
+        BoardToolOperation::Move {
+            card: child.number,
             to: CardStatus::InReview,
             reason: None,
         },
     );
-    assert_eq!(json_of(&moved)["card"]["status"], "inReview");
+    assert_eq!(json_of(&unfinished_review)["code"], "FORBIDDEN");
 
     let root_update = service.apply_agent_operation(
         &ctx,
         BoardToolOperation::Update {
-            card: root.number,
+            card: root_number,
             title: Some("Growth cycle reviewed".into()),
             description: None,
             priority: None,
@@ -946,7 +984,7 @@ fn scheduled_director_is_limited_to_root_and_direct_children() {
     let root_comment = service.apply_agent_operation(
         &ctx,
         BoardToolOperation::Comment {
-            card: root.number,
+            card: root_number,
             body: "Cycle summary".into(),
         },
     );
@@ -955,7 +993,7 @@ fn scheduled_director_is_limited_to_root_and_direct_children() {
     let root_move = service.apply_agent_operation(
         &ctx,
         BoardToolOperation::Move {
-            card: root.number,
+            card: root_number,
             to: CardStatus::InReview,
             reason: None,
         },
@@ -964,7 +1002,7 @@ fn scheduled_director_is_limited_to_root_and_direct_children() {
     let root_assign = service.apply_agent_operation(
         &ctx,
         BoardToolOperation::Assign {
-            card: root.number,
+            card: root_number,
             handle: "reviewer".into(),
         },
     );
@@ -1014,6 +1052,33 @@ fn scheduled_director_is_limited_to_root_and_direct_children() {
         assert_eq!(json_of(&denied)["code"], "FORBIDDEN");
     }
 
+    let mut person_child_draft = draft("Person-made child");
+    person_child_draft.parent_id = Some(root_id.clone());
+    let (person_child, _) = service
+        .create_card(PROJECT, &person(), person_child_draft, None, None)
+        .unwrap();
+    for operation in [
+        BoardToolOperation::Update {
+            card: person_child.number,
+            title: Some("Changed".into()),
+            description: None,
+            priority: None,
+            labels: None,
+        },
+        BoardToolOperation::Assign {
+            card: person_child.number,
+            handle: "reviewer".into(),
+        },
+        BoardToolOperation::Move {
+            card: person_child.number,
+            to: CardStatus::InProgress,
+            reason: None,
+        },
+    ] {
+        let denied = service.apply_agent_operation(&ctx, operation);
+        assert_eq!(json_of(&denied)["code"], "FORBIDDEN");
+    }
+
     let mut nested = draft("Nested task");
     nested.parent_id = Some(child.id.clone());
     let (grandchild, _) = service
@@ -1033,6 +1098,10 @@ fn scheduled_director_is_limited_to_root_and_direct_children() {
 
     let board = service.get(PROJECT).unwrap();
     assert_eq!(board.card(&other.id).unwrap().title, "Unrelated task");
+    assert_eq!(
+        board.card(&person_child.id).unwrap().title,
+        "Person-made child"
+    );
     assert!(board.card(&child.id).unwrap().claim.is_none());
     assert_eq!(board.card(&grandchild.id).unwrap().title, "Nested task");
 }
@@ -1049,10 +1118,9 @@ fn scheduled_director_handoff_deduplicates_and_does_not_wake_self() {
         teammate("t-1", "reviewer", TeammateStartRule::Ask),
         disabled,
     ];
-    let (root, _) = service
-        .create_card(PROJECT, &person(), draft("Cycle root"), None, None)
-        .unwrap();
-    let ctx = director_context("chat-director", ALL, &teammates, &root.id);
+    let run_id = "schedule-director";
+    let (root_id, _) = automation_root(&service, run_id, "Cycle root", "t-self");
+    let ctx = director_context(run_id, "t-self", ALL, &teammates, &root_id);
 
     let first = service.apply_agent_operation(
         &ctx,
@@ -1066,10 +1134,11 @@ fn scheduled_director_handoff_deduplicates_and_does_not_wake_self() {
     let first = json_of(&first);
     assert_eq!(first["ok"], true);
     assert_eq!(first["op"], "handoff");
+    assert_eq!(first["state"], "pendingStart");
     let number = first["card"]["number"].as_u64().unwrap();
     let board = service.get(PROJECT).unwrap();
     let child = board.card_by_number(number).unwrap().clone();
-    assert_eq!(child.parent_id.as_deref(), Some(root.id.as_str()));
+    assert_eq!(child.parent_id.as_deref(), Some(root_id.as_str()));
     assert_eq!(child.assignee.as_deref(), Some("t-1"));
     assert_eq!(board.pending_starts.len(), 1);
     let cards_before = board.cards.len();
@@ -1086,6 +1155,7 @@ fn scheduled_director_handoff_deduplicates_and_does_not_wake_self() {
     let retry = json_of(&retry);
     assert_eq!(retry["ok"], true);
     assert_eq!(retry["card"]["number"], number);
+    assert_eq!(retry["state"], "pendingStart");
     let board = service.get(PROJECT).unwrap();
     assert_eq!(board.cards.len(), cards_before);
     assert_eq!(
@@ -1093,6 +1163,39 @@ fn scheduled_director_handoff_deduplicates_and_does_not_wake_self() {
         1,
         "a retry does not queue another start"
     );
+
+    let coded = service.apply_agent_operation(
+        &ctx,
+        BoardToolOperation::Handoff {
+            handle: "reviewer".into(),
+            title: "[GROW-1] Draft launch copy".into(),
+            description: None,
+            priority: None,
+        },
+    );
+    let coded = json_of(&coded);
+    assert_eq!(coded["ok"], true);
+    let coded_number = coded["card"]["number"].as_u64().unwrap();
+    let coded_retry = service.apply_agent_operation(
+        &ctx,
+        BoardToolOperation::Handoff {
+            handle: "reviewer".into(),
+            title: "[ grow-1 ]  Completely reworded title".into(),
+            description: None,
+            priority: None,
+        },
+    );
+    let coded_retry = json_of(&coded_retry);
+    assert_eq!(coded_retry["ok"], true);
+    assert_eq!(coded_retry["card"]["number"], coded_number);
+    let board = service.get(PROJECT).unwrap();
+    assert_eq!(
+        board.cards.len(),
+        cards_before + 1,
+        "the explicit task code is the idempotency key"
+    );
+    assert_eq!(board.pending_starts.len(), 2);
+    let cards_before_self = board.cards.len();
 
     let disabled_handoff = service.apply_agent_operation(
         &ctx,
@@ -1104,28 +1207,10 @@ fn scheduled_director_handoff_deduplicates_and_does_not_wake_self() {
         },
     );
     assert_eq!(json_of(&disabled_handoff)["code"], "NOT_ASSIGNABLE");
-    assert_eq!(service.get(PROJECT).unwrap().cards.len(), cards_before);
+    assert_eq!(service.get(PROJECT).unwrap().cards.len(), cards_before_self);
 
-    let self_ctx = AgentContext {
-        workspace_id: PROJECT,
-        actor: BoardActor::RunMember {
-            run_id: "run-director".into(),
-            member_id: "member".into(),
-            profile_id: "profile".into(),
-            teammate_id: Some("t-self".into()),
-        },
-        permissions: ALL,
-        session: Some(SessionRef {
-            session_id: "chat-director".to_owned(),
-            harness: "codex".to_owned(),
-        }),
-        turn_key: "turn-director-self",
-        causing_depth: 0,
-        teammates: &teammates,
-        director_card: Some(root.id.as_str()),
-    };
     let self_handoff = service.apply_agent_operation(
-        &self_ctx,
+        &ctx,
         BoardToolOperation::Handoff {
             handle: "director".into(),
             title: "Self follow-up".into(),
@@ -1134,12 +1219,14 @@ fn scheduled_director_handoff_deduplicates_and_does_not_wake_self() {
         },
     );
     let self_handoff = json_of(&self_handoff);
-    assert_eq!(self_handoff["ok"], true);
-    let number = self_handoff["card"]["number"].as_u64().unwrap();
+    assert_eq!(self_handoff["ok"], false);
+    assert_eq!(self_handoff["code"], "FORBIDDEN");
     let board = service.get(PROJECT).unwrap();
-    let self_child = board.card_by_number(number).unwrap().clone();
-    assert_eq!(self_child.parent_id.as_deref(), Some(root.id.as_str()));
-    assert_eq!(self_child.assignee.as_deref(), Some("t-self"));
+    assert_eq!(
+        board.cards.len(),
+        cards_before_self,
+        "self handoff is rejected before creating a card"
+    );
     assert!(starter.requests.lock().unwrap().is_empty());
     assert!(
         !board
@@ -1150,11 +1237,272 @@ fn scheduled_director_handoff_deduplicates_and_does_not_wake_self() {
 }
 
 #[test]
-fn scheduled_director_requires_auto_mode_and_limits_children() {
+fn scheduled_director_handoff_starts_atomically_recovers_and_protects_live_child() {
     let service = enabled_service();
-    let teammates = [teammate("t-1", "reviewer", TeammateStartRule::Never)];
-    let (root, _) = service
-        .create_card(PROJECT, &person(), draft("Cycle"), None, None)
+    let failing = Arc::new(FakeStarter {
+        fail: true,
+        requests: Mutex::new(Vec::new()),
+    });
+    service.set_run_starter(failing.clone());
+    let teammates = [
+        teammate("t-self", "director", TeammateStartRule::Never),
+        teammate("t-1", "doer", TeammateStartRule::Always),
+        teammate("t-2", "other", TeammateStartRule::Always),
+    ];
+    let run_id = "schedule-always";
+    let (root_id, _) = automation_root(&service, run_id, "Always cycle", "t-self");
+    let ctx = director_context(run_id, "t-self", ALL, &teammates, &root_id);
+
+    let first = service.apply_agent_operation(
+        &ctx,
+        BoardToolOperation::Handoff {
+            handle: "doer".into(),
+            title: "[TASK-1] Publish post".into(),
+            description: Some("First brief".into()),
+            priority: None,
+        },
+    );
+    let first = json_of(&first);
+    assert_eq!(first["ok"], true);
+    let number = first["card"]["number"].as_u64().unwrap();
+    let board = service.get(PROJECT).unwrap();
+    let child = board.card_by_number(number).unwrap().clone();
+    assert_eq!(child.parent_id.as_deref(), Some(root_id.as_str()));
+    assert_eq!(child.assignee.as_deref(), Some("t-1"));
+    assert_eq!(child.status, CardStatus::Todo);
+    assert!(child.claim.is_none());
+    assert!(board.pending_starts.is_empty());
+    assert!(
+        child
+            .comments
+            .last()
+            .unwrap()
+            .body
+            .contains("Could not start")
+    );
+    assert_eq!(failing.requests.lock().unwrap().len(), 1);
+    let cards_before = board.cards.len();
+
+    let retry_failed = service.apply_agent_operation(
+        &ctx,
+        BoardToolOperation::Handoff {
+            handle: "doer".into(),
+            title: "[task-1] Reworded title".into(),
+            description: None,
+            priority: None,
+        },
+    );
+    let retry_failed = json_of(&retry_failed);
+    assert_eq!(retry_failed["ok"], true);
+    assert_eq!(retry_failed["card"]["number"], number);
+    assert_eq!(service.get(PROJECT).unwrap().cards.len(), cards_before);
+    assert_eq!(failing.requests.lock().unwrap().len(), 2);
+
+    let good = Arc::new(FakeStarter::default());
+    service.set_run_starter(good.clone());
+    let retry = service.apply_agent_operation(
+        &ctx,
+        BoardToolOperation::Handoff {
+            handle: "doer".into(),
+            title: "[TASK-1] Publish post final".into(),
+            description: None,
+            priority: None,
+        },
+    );
+    let retry = json_of(&retry);
+    assert_eq!(retry["ok"], true);
+    assert_eq!(retry["card"]["number"], number);
+    let board = service.get(PROJECT).unwrap();
+    let running = board.card_by_number(number).unwrap().clone();
+    assert_eq!(running.assignee.as_deref(), Some("t-1"));
+    assert_eq!(running.status, CardStatus::InProgress);
+    let claim_run = running
+        .claim
+        .as_ref()
+        .and_then(|claim| claim.run_id.clone())
+        .expect("run holds the claim");
+    assert_eq!(good.requests.lock().unwrap().len(), 1);
+    assert_eq!(board.cards.len(), cards_before);
+    assert!(board.pending_starts.is_empty());
+    assert!(board.queued_starts.is_empty());
+
+    let live_retry = service.apply_agent_operation(
+        &ctx,
+        BoardToolOperation::Handoff {
+            handle: "doer".into(),
+            title: "[TASK-1] Publish post final".into(),
+            description: None,
+            priority: None,
+        },
+    );
+    assert_eq!(json_of(&live_retry)["ok"], true);
+    assert_eq!(
+        good.requests.lock().unwrap().len(),
+        1,
+        "a live child is not started twice"
+    );
+    let reassign_live = service.apply_agent_operation(
+        &ctx,
+        BoardToolOperation::Handoff {
+            handle: "other".into(),
+            title: "[TASK-1] Publish post final".into(),
+            description: None,
+            priority: None,
+        },
+    );
+    assert_eq!(json_of(&reassign_live)["code"], "ALREADY_CLAIMED");
+    let board = service.get(PROJECT).unwrap();
+    let unchanged = board.card_by_number(number).unwrap();
+    assert_eq!(unchanged.assignee.as_deref(), Some("t-1"));
+    assert_eq!(
+        unchanged
+            .claim
+            .as_ref()
+            .and_then(|claim| claim.run_id.as_deref()),
+        Some(claim_run.as_str())
+    );
+    assert_eq!(good.requests.lock().unwrap().len(), 1);
+}
+
+#[test]
+fn scheduled_director_rechecks_readiness_and_review_state() {
+    let service = enabled_service();
+    let teammates = [
+        teammate("t-self", "director", TeammateStartRule::Never),
+        teammate("t-1", "reviewer", TeammateStartRule::Never),
+    ];
+    let run_id = "schedule-ready";
+    let (root_id, root_number) = automation_root(&service, run_id, "Ready cycle", "t-self");
+    let ctx = director_context(run_id, "t-self", ALL, &teammates, &root_id);
+
+    let create = |title: &str| BoardToolOperation::Create {
+        title: title.into(),
+        description: None,
+        priority: None,
+        labels: None,
+        status: None,
+        confirm_new: Some(true),
+    };
+    let created = json_of(&service.apply_agent_operation(&ctx, create("Owned child")));
+    assert_eq!(created["ok"], true);
+    let child_number = created["card"]["number"].as_u64().unwrap();
+    let board = service.get(PROJECT).unwrap();
+    let child_id = board.card_by_number(child_number).unwrap().id.clone();
+
+    service
+        .transact(PROJECT, |board, now| {
+            let card = board
+                .card_mut(&child_id)
+                .ok_or(BoardError::NotFound("child"))?;
+            card.activity.push(CardActivity {
+                id: uuid::Uuid::new_v4().to_string(),
+                actor: BoardActor::Host,
+                at: now.text.clone(),
+                change: CardChange::RunFinished {
+                    run_id: "worker-failed".into(),
+                    outcome: RunOutcome::Failed,
+                },
+                undoable: false,
+            });
+            Ok(())
+        })
+        .unwrap();
+    let failed_review = service.apply_agent_operation(
+        &ctx,
+        BoardToolOperation::Move {
+            card: child_number,
+            to: CardStatus::InReview,
+            reason: None,
+        },
+    );
+    assert_eq!(json_of(&failed_review)["code"], "FORBIDDEN");
+
+    service
+        .transact(PROJECT, |board, now| {
+            let card = board
+                .card_mut(&child_id)
+                .ok_or(BoardError::NotFound("child"))?;
+            card.activity.push(CardActivity {
+                id: uuid::Uuid::new_v4().to_string(),
+                actor: BoardActor::Host,
+                at: now.text.clone(),
+                change: CardChange::RunFinished {
+                    run_id: "worker-ok".into(),
+                    outcome: RunOutcome::Succeeded,
+                },
+                undoable: false,
+            });
+            Ok(())
+        })
+        .unwrap();
+    let finished_review = service.apply_agent_operation(
+        &ctx,
+        BoardToolOperation::Move {
+            card: child_number,
+            to: CardStatus::InReview,
+            reason: None,
+        },
+    );
+    assert_eq!(json_of(&finished_review)["ok"], true);
+
+    service
+        .transact(PROJECT, |board, _| {
+            let root = board
+                .card_mut(&root_id)
+                .ok_or(BoardError::NotFound("root"))?;
+            root.claim = None;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        json_of(&service.apply_agent_operation(&ctx, create("No claim"))),
+        json!({
+            "ok": false,
+            "code": "FORBIDDEN",
+            "message": "This scheduled director is no longer valid for its root card. Do not retry; ask the person.",
+        })
+    );
+    service
+        .transact(PROJECT, |board, now| {
+            let root = board
+                .card_mut(&root_id)
+                .ok_or(BoardError::NotFound("root"))?;
+            root.claim = Some(CardClaim {
+                actor: BoardActor::Host,
+                run_id: Some(run_id.to_owned()),
+                claimed_at: now.text.clone(),
+                expires_at: now.plus_seconds(1800),
+            });
+            root.assignee = Some("t-1".into());
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        json_of(&service.apply_agent_operation(&ctx, create("Wrong assignee")))["code"],
+        "FORBIDDEN"
+    );
+    service
+        .transact(PROJECT, |board, _| {
+            let root = board
+                .card_mut(&root_id)
+                .ok_or(BoardError::NotFound("root"))?;
+            root.assignee = Some("t-self".into());
+            root.status = CardStatus::Done;
+            Ok(())
+        })
+        .unwrap();
+    assert_eq!(
+        json_of(&service.apply_agent_operation(&ctx, create("Closed root")))["code"],
+        "FORBIDDEN"
+    );
+    service
+        .transact(PROJECT, |board, _| {
+            let root = board
+                .card_mut(&root_id)
+                .ok_or(BoardError::NotFound("root"))?;
+            root.status = CardStatus::InProgress;
+            Ok(())
+        })
         .unwrap();
     let board = service.get(PROJECT).unwrap();
     let proposal = BoardSettings {
@@ -1164,7 +1512,52 @@ fn scheduled_director_requires_auto_mode_and_limits_children() {
     service
         .update_settings(PROJECT, board.revision, proposal)
         .unwrap();
-    let ctx = director_context("chat-director", ALL, &teammates, &root.id);
+    assert_eq!(
+        json_of(&service.apply_agent_operation(&ctx, create("Proposal mode")))["code"],
+        "FORBIDDEN"
+    );
+    let board = service.get(PROJECT).unwrap();
+    let auto = BoardSettings {
+        agent_mode: BoardAgentMode::Auto,
+        ..board.settings.clone()
+    };
+    service
+        .update_settings(PROJECT, board.revision, auto)
+        .unwrap();
+    assert_eq!(
+        json_of(&service.apply_agent_operation(&ctx, create("Owned child")))["card"]["number"],
+        child_number
+    );
+    assert_eq!(
+        json_of(&service.apply_agent_operation(
+            &ctx,
+            BoardToolOperation::Comment {
+                card: root_number,
+                body: "Still the director".into(),
+            },
+        ))["ok"],
+        true
+    );
+}
+
+#[test]
+fn scheduled_director_requires_auto_mode_and_limits_children() {
+    let service = enabled_service();
+    let teammates = [
+        teammate("t-self", "director", TeammateStartRule::Never),
+        teammate("t-1", "reviewer", TeammateStartRule::Never),
+    ];
+    let run_id = "schedule-limits";
+    let (root_id, root_number) = automation_root(&service, run_id, "Cycle", "t-self");
+    let board = service.get(PROJECT).unwrap();
+    let proposal = BoardSettings {
+        agent_mode: BoardAgentMode::Proposal,
+        ..board.settings.clone()
+    };
+    service
+        .update_settings(PROJECT, board.revision, proposal)
+        .unwrap();
+    let ctx = director_context(run_id, "t-self", ALL, &teammates, &root_id);
     let create = service.apply_agent_operation(
         &ctx,
         BoardToolOperation::Create {
@@ -1180,7 +1573,7 @@ fn scheduled_director_requires_auto_mode_and_limits_children() {
     let comment = service.apply_agent_operation(
         &ctx,
         BoardToolOperation::Comment {
-            card: root.number,
+            card: root_number,
             body: "Should not comment".into(),
         },
     );
@@ -1196,14 +1589,15 @@ fn scheduled_director_requires_auto_mode_and_limits_children() {
         .update_settings(PROJECT, board.revision, settings)
         .unwrap();
 
+    let actor = run_actor(run_id, "t-self");
     for index in 0..MAX_AGENT_WRITES_PER_TURN {
         let mut child = draft(&format!("Existing child {index}"));
-        child.parent_id = Some(root.id.clone());
+        child.parent_id = Some(root_id.clone());
         service
-            .create_card(PROJECT, &person(), child, None, None)
+            .create_card(PROJECT, &actor, child, None, None)
             .unwrap();
     }
-    let ctx = director_context("chat-director", ALL, &teammates, &root.id);
+    let ctx = director_context(run_id, "t-self", ALL, &teammates, &root_id);
     let limited = service.apply_agent_operation(
         &ctx,
         BoardToolOperation::Create {

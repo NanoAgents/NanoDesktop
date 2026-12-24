@@ -82,7 +82,7 @@ pub(crate) fn setup_for_with_director(
 fn director_instruction_block(root: &Card) -> String {
     let title = serde_json::to_string(&root.title).unwrap_or_else(|_| "\"\"".to_owned());
     format!(
-        "You are the scheduled director for this project board (tool `board`). Your root card is #{} {title}. Call `board` with `context` or `list` first. Read the root and its direct child cards; create only distinct child deliverables with `create` or `handoff`, and assign each to the enabled teammate who can do it. Do not assign work to yourself. Your board changes are limited to the root and its direct children; never claim, release or link cards, and never close cards (a person reviews and closes them). Put your final answer for the person in your reply: this run result is recorded on the root card.",
+        "You are the scheduled director for this project board (tool `board`). Your root card is #{} {title}. Call `board` with `context` or `list` first. Read the root and its direct child cards; create only distinct child deliverables with `create` or `handoff`, and assign each only to an authorized worker in `roster`. Do not assign work to yourself. Your board changes are limited to the root and its direct children; never claim, release or link cards, and never close cards (a person reviews and closes them). Put your final answer for the person in your reply: this run result is recorded on the root card.",
         root.number
     )
 }
@@ -134,7 +134,19 @@ fn scheduled_director(
         .ok()
         .flatten()?;
     let root_id = format!("automation-{run_id}");
-    crate::board::cycle::is_root_run(board, &root_id, run_id).then_some((root_id, root))
+    let card = board.card(&root_id)?;
+    if card.status.is_closed()
+        || card.assignee.as_deref() != Some(root.teammate_id.as_str())
+        || card
+            .claim
+            .as_ref()
+            .and_then(|claim| claim.run_id.as_deref())
+            != Some(run_id)
+        || !crate::board::cycle::is_root_run(board, &root_id, run_id)
+    {
+        return None;
+    }
+    Some((root_id, root))
 }
 
 /// Actor, permissions, chain depth and optional automation root of a session:
@@ -144,7 +156,7 @@ pub(crate) fn agent_identity(
     binding: &BoardBinding,
     board: &Board,
     workspace: Option<&WorkspaceOrchestration>,
-) -> (BoardActor, BoardPermissions, u8, Option<String>) {
+) -> (BoardActor, BoardPermissions, u8, Option<String>, u8) {
     let Some(run_id) = binding.run_id.as_deref() else {
         return (
             BoardActor::ChatAgent {
@@ -154,8 +166,23 @@ pub(crate) fn agent_identity(
             board.settings.chat_agent_permissions,
             0,
             None,
+            8,
         );
     };
+    if run_id.starts_with(crate::board_automation::REVIEW_PREFIX) {
+        return (
+            BoardActor::RunMember {
+                run_id: run_id.to_owned(),
+                member_id: binding.member_id.clone().unwrap_or_default(),
+                profile_id: binding.profile_id.clone().unwrap_or_default(),
+                teammate_id: None,
+            },
+            BoardPermissions::READ_COMMENT,
+            0,
+            None,
+            8,
+        );
+    }
     let run = workspace.and_then(|workspace| workspace.runs.iter().find(|run| run.id() == run_id));
     let mut teammate = match run.and_then(|run| run.trigger()) {
         Some(RunTrigger::Board { teammate_id, .. }) => workspace.and_then(|workspace| {
@@ -167,6 +194,7 @@ pub(crate) fn agent_identity(
         _ => None,
     };
     let mut director_card = None;
+    let mut max_children = 8;
     if let Some((root_id, root)) = scheduled_director(board, binding, workspace)
         && let Some(found) = workspace.and_then(|workspace| {
             workspace
@@ -177,6 +205,7 @@ pub(crate) fn agent_identity(
     {
         teammate = Some(found);
         director_card = Some(root_id);
+        max_children = root.max_children;
     }
     let permissions = teammate.map_or(BoardPermissions::READ_COMMENT, |teammate| teammate.board);
     let depth = run.map_or(0, piui_orchestration::Run::chain_depth);
@@ -190,6 +219,7 @@ pub(crate) fn agent_identity(
         permissions,
         depth,
         director_card,
+        max_children,
     )
 }
 
@@ -217,6 +247,9 @@ impl<R: Runtime> BoardSessionHooks for BoardSessions<R> {
             .as_ref()
             .and_then(|snapshot| snapshot.workspace(&binding.workspace_id));
         if let Some(run_id) = binding.run_id.as_deref() {
+            if run_id.starts_with(crate::board_automation::REVIEW_PREFIX) {
+                return BoardSessionSetup::default();
+            }
             let run = workspace
                 .and_then(|workspace| workspace.runs.iter().find(|run| run.id() == run_id));
             if !local_board_run(run) {
@@ -276,18 +309,33 @@ impl<R: Runtime> BoardSessionHooks for BoardSessions<R> {
             Err(_) => return error_value(BoardError::Io),
         };
         let workspace = snapshot.workspace(&binding.workspace_id);
-        if let Some(id) = binding.run_id.as_deref()
-            && !local_board_run(workspace.and_then(|ws| ws.runs.iter().find(|r| r.id() == id)))
-        {
-            return error_value(BoardError::Disabled);
+        if let Some(id) = binding.run_id.as_deref() {
+            if id.starts_with(crate::board_automation::REVIEW_PREFIX) {
+                return error_value(BoardError::Forbidden(
+                    "The final review run has no board tools.",
+                ));
+            }
+            if !local_board_run(workspace.and_then(|ws| ws.runs.iter().find(|r| r.id() == id))) {
+                return error_value(BoardError::Disabled);
+            }
         }
-        let (actor, permissions, causing_depth, director_card) =
+        let (actor, permissions, causing_depth, director_card, max_children) =
             agent_identity(binding, &board, workspace);
-        let teammates = crate::teammates_api::teammate_refs_for(
+        let mut teammates = crate::teammates_api::teammate_refs_for(
             orchestration.inner(),
             service.inner(),
             &binding.workspace_id,
         );
+        if director_card.is_some()
+            && let Some(workspace) = workspace
+            && let Some(run) = workspace
+                .runs
+                .iter()
+                .find(|run| Some(run.id()) == binding.run_id.as_deref())
+            && let Ok(Some(spec)) = crate::orchestration_api::automation_board_root(workspace, run)
+        {
+            teammates.retain(|teammate| spec.workers.contains(&teammate.id));
+        }
         let context = AgentContext {
             workspace_id: &binding.workspace_id,
             actor,
@@ -300,6 +348,7 @@ impl<R: Runtime> BoardSessionHooks for BoardSessions<R> {
             causing_depth,
             teammates: &teammates,
             director_card: director_card.as_deref(),
+            max_children,
         };
         let result = service.apply_agent_operation(&context, operation);
         serde_json::to_value(result).unwrap_or_else(|_| error_value(BoardError::Io))

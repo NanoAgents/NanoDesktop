@@ -58,27 +58,42 @@ UI metadata cache under ADR-023.
 
 ## Board-linked automations (additive)
 
-A schedule may set `boardTarget: { teammateId, teammateRevision }`. For timed
-and event rules alike, the target must be an enabled assignable teammate of the
-same launch command and `overlapPolicy` must be `skip`. The target revision is
+A schedule may set `boardTarget: { teammateId, teammateRevision, workers,
+maxChildren }`. For timed and event rules alike, the target must be an enabled
+assignable agent teammate (Pi/Codex/Claude Code, not an `llm`/callable/
+conditional/router director) of the same launch command with board
+`read/create/assign`, `overlapPolicy` must be `skip`, and the optional `workers`
+allowlist names assignable non-self teammates (board write rights not required).
+`maxChildren` defaults to 8 and is capped at 64. Target and worker revisions are
 rechecked on save, enable and each claim; a stale target records a failed
 occurrence (`launch-command-changed`), disables the rule and starts nothing.
-`inputs` are still mandatory and never synthesized. A started occurrence copies
-`boardTarget` into its occurrence record; ordinary schedules omit the field and
-behave as before.
+`inputs` are still mandatory and never synthesized. A started occurrence records
+a host receipt in `board_cycles`; ordinary schedules omit the field and behave as
+before. Only one cycle per schedule may be open: a later claim waits until the
+root card is closed/cancelled, and closing releases the schedule.
 
 The first ready step of such a run creates/reuses one tracked root card on the
 enabled project board in automatic mode, assigned to the target and linked to
 the run. Its orchestrator receives the target's scoped board capabilities and
-can delegate direct child cards; child runs use the ordinary board trigger and
-return results to their cards. Child teammates need the board wake rule "Starts when assigned" (`always`) for unattended delegation; `ask` places a start request in the Inbox for the owner. The root is completed for person review only
-after its children finish, or blocked on failure/cancellation. A Pi lead also
-requires the board's explicit `piBoardTool` opt-in; unsupported leads or targets
-fail the ready step before native execution. A board-linked rule never creates
-a run when the board is unavailable, and a person can still manually move a
-successful root to done to auto-close safe child cards. Board state lives in
-the project board store, not the orchestration journal; root creation is
-idempotent by the deterministic `automation-<runId>` card id.
+only the allowlisted `roster`, and can delegate direct child cards up to
+`maxChildren`; child runs use the ordinary board trigger and return results to
+their cards. Child teammates need the board wake rule "Starts when assigned"
+(`always`) for unattended delegation; `ask` places a start request in the Inbox
+for the owner. A Pi lead also requires the board's explicit `piBoardTool` opt-in;
+unsupported leads or targets fail the ready step before native execution.
+
+After the initial run and every child really succeeded, the host starts one
+deterministic read-only review run `board-review-<rootRunId>` without tools,
+network or board access. It receives the original request and bounded worker
+results and must return validated JSON `{accepted: boolean, summary: string}`.
+Only `accepted: true` moves the root to `inReview`; rejection, malformed output
+or failure leaves it blocked with a visible reason. No automatic new round is
+started. A board-linked rule never creates a run when the board is unavailable,
+and a person can close/cancel the root (closing the cycle and releasing the
+schedule) or move a successful root to done to auto-close safe child cards.
+Board state lives in the project board store, cycle receipts in the
+orchestration journal; root creation is idempotent by the deterministic
+`automation-<runId>` card id.
 
 ## Timing semantics
 

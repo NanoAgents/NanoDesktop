@@ -9,16 +9,16 @@
 // The host tool handler (phase 2) is the caller of this API.
 #![allow(dead_code)]
 
-use super::model::ReleaseReason;
+use super::cycle::is_root_run;
 use super::model::{
-    Board, BoardActor, BoardAgentMode, BoardError, BoardOperation, Card, CardDraft, CardPatch,
-    CardPriority, CardStatus, MAX_AGENT_WRITES_PER_TURN,
+    Board, BoardActor, BoardAgentMode, BoardError, BoardOperation, Card, CardChange, CardDraft,
+    CardPatch, CardPriority, CardStatus, MAX_AGENT_WRITES_PER_TURN, ReleaseReason, RunOutcome,
 };
 use super::ops::{
-    Availability, BoardService, CARD_NOT_FOUND, SessionRef, StartPlan, TEAMMATE_NOT_ASSIGNABLE,
-    TeammateRef, apply_patch_in, assign_in, cause_depth, claim_in, comment_in, create_in,
-    link_session_in, propose_in, release_in, require_enabled, session_cards_of, set_status_in,
-    validate_title,
+    Availability, BoardService, CARD_NOT_FOUND, Now, SessionRef, StartPlan,
+    TEAMMATE_NOT_ASSIGNABLE, TeammateRef, apply_patch_in, assign_in, cause_depth, claim_in,
+    claim_live, comment_in, create_in, link_session_in, propose_in, release_in, require_enabled,
+    session_cards_of, set_status_in, validate_title,
 };
 use super::similarity::{self, DUPLICATE_THRESHOLD, MAX_SIMILAR};
 use piui_orchestration::BoardPermissions;
@@ -149,6 +149,7 @@ pub(crate) struct AgentContext<'a> {
     /// When set, this is a scheduled director whose mutations are limited to
     /// this root card and its direct children.
     pub director_card: Option<&'a str>,
+    pub max_children: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -295,6 +296,15 @@ const DIRECTOR_LINK_FORBIDDEN: BoardError =
     BoardError::Forbidden("This scheduled director cannot claim, release or link cards.");
 const DIRECTOR_CLOSED_FORBIDDEN: BoardError =
     BoardError::Forbidden("Only the person can close a card. Leave it in review instead.");
+const DIRECTOR_AUTHORITY_FORBIDDEN: BoardError = BoardError::Forbidden(
+    "This scheduled director is no longer valid for its root card. Do not retry; ask the person.",
+);
+const DIRECTOR_SELF_FORBIDDEN: BoardError = BoardError::Forbidden(
+    "This scheduled director cannot assign work to itself. Hand it to another teammate.",
+);
+const DIRECTOR_REVIEW_FORBIDDEN: BoardError = BoardError::Forbidden(
+    "This scheduled director cannot move an unfinished or failed task to review.",
+);
 const DUPLICATE_HINT: &str = "Similar open cards exist. Update or comment on one of them, or call create again with confirmNew: true only for a distinct deliverable.";
 
 fn need(allowed: bool) -> Result<(), BoardError> {
@@ -407,13 +417,99 @@ fn normalized_title(title: &str) -> String {
         .to_lowercase()
 }
 
+/// Stable per-cycle idempotency key of a director child. An explicit task
+/// code prefix `[code]` at the start of the title is normalized
+/// (case-insensitive, whitespace collapsed) and used alone, so rewording the
+/// rest of the title still finds the same child. Without a prefix the
+/// normalized title is the documented fallback key.
+fn cycle_task_key(title: &str) -> String {
+    let trimmed = title.trim();
+    if let Some(rest) = trimmed.strip_prefix('[')
+        && let Some((code, _)) = rest.split_once(']')
+    {
+        let code = normalized_title(code);
+        if !code.is_empty() {
+            return format!("code:{code}");
+        }
+    }
+    format!("title:{}", normalized_title(trimmed))
+}
+
+fn director_actor(actor: &BoardActor) -> Option<(&str, &str)> {
+    match actor {
+        BoardActor::RunMember {
+            run_id,
+            teammate_id: Some(teammate_id),
+            ..
+        } => Some((run_id.as_str(), teammate_id.as_str())),
+        _ => None,
+    }
+}
+
+fn created_by_run(card: &Card, run_id: &str) -> bool {
+    matches!(
+        &card.created_by,
+        BoardActor::RunMember { run_id: created_run, .. } if created_run == run_id
+    )
+}
+
+fn latest_run_succeeded(card: &Card) -> bool {
+    card.activity
+        .iter()
+        .rev()
+        .find_map(|activity| match &activity.change {
+            CardChange::RunFinished { outcome, .. } => Some(*outcome),
+            _ => None,
+        })
+        .is_some_and(|outcome| outcome == RunOutcome::Succeeded)
+}
+
+/// Rechecks the director's live authority inside every mutation transaction:
+/// the board is still in auto mode, the root is open, is a valid automation
+/// root for this run, is claimed by the run and is assigned to this director.
+fn require_director_ready(
+    board: &Board,
+    context: &AgentContext<'_>,
+    root_id: &str,
+) -> Result<(), BoardError> {
+    if board.settings.agent_mode != BoardAgentMode::Auto {
+        return Err(DIRECTOR_AUTO_REQUIRED);
+    }
+    let Some((run_id, teammate_id)) = director_actor(&context.actor) else {
+        return Err(DIRECTOR_AUTHORITY_FORBIDDEN);
+    };
+    let Some(root) = board.card(root_id) else {
+        return Err(BoardError::NotFound(CARD_NOT_FOUND));
+    };
+    let claimed_by_run = root
+        .claim
+        .as_ref()
+        .and_then(|claim| claim.run_id.as_deref())
+        == Some(run_id);
+    if root.status.is_closed()
+        || root.assignee.as_deref() != Some(teammate_id)
+        || !claimed_by_run
+        || !is_root_run(board, root_id, run_id)
+    {
+        return Err(DIRECTOR_AUTHORITY_FORBIDDEN);
+    }
+    Ok(())
+}
+
 /// `allow_root` is false for moving or reassigning the director's root.
+/// Besides being a direct child of the root, a child must have actually been
+/// created by this root run: person-made or other runs' cards stay outside
+/// the director's scope.
 fn require_director_scope(
     board: &Board,
+    context: &AgentContext<'_>,
     root_id: &str,
     card_id: &str,
     allow_root: bool,
 ) -> Result<(), BoardError> {
+    let Some((run_id, _)) = director_actor(&context.actor) else {
+        return Err(DIRECTOR_AUTHORITY_FORBIDDEN);
+    };
     if board.card(root_id).is_none() {
         return Err(BoardError::NotFound(CARD_NOT_FOUND));
     }
@@ -427,11 +523,121 @@ fn require_director_scope(
             Err(DIRECTOR_ROOT_LOCKED)
         };
     }
-    if card.parent_id.as_deref() == Some(root_id) {
+    if card.parent_id.as_deref() == Some(root_id) && created_by_run(card, run_id) {
         Ok(())
     } else {
         Err(DIRECTOR_SCOPE_FORBIDDEN)
     }
+}
+
+fn find_or_create_director_child_in(
+    board: &mut Board,
+    context: &AgentContext<'_>,
+    root_id: &str,
+    draft: CardDraft,
+    status: CardStatus,
+    now: &Now,
+) -> Result<(String, bool), BoardError> {
+    let Some((run_id, _)) = director_actor(&context.actor) else {
+        return Err(DIRECTOR_AUTHORITY_FORBIDDEN);
+    };
+    let title = validate_title(&draft.title)?;
+    let key = cycle_task_key(&title);
+    if let Some(existing) = board
+        .cards
+        .iter()
+        .find(|card| {
+            card.parent_id.as_deref() == Some(root_id)
+                && created_by_run(card, run_id)
+                && cycle_task_key(&card.title) == key
+        })
+        .map(|card| card.id.clone())
+    {
+        return Ok((existing, false));
+    }
+    let children = board
+        .cards
+        .iter()
+        .filter(|card| card.parent_id.as_deref() == Some(root_id))
+        .count();
+    if children >= usize::from(context.max_children).min(MAX_AGENT_WRITES_PER_TURN as usize) {
+        return Err(BoardError::RateLimited);
+    }
+    let card_id = create_in(
+        board,
+        &context.actor,
+        draft,
+        Some(status),
+        context.session.as_ref(),
+        now,
+    )?;
+    Ok((card_id, true))
+}
+
+struct DirectorAssignResult {
+    plan: Option<StartPlan>,
+    pending: bool,
+    pending_added: bool,
+    changed: bool,
+}
+
+/// Assigns a director child and applies its start rule inside the caller's
+/// transaction. A current live child keeps its assignee and is never started
+/// again; retrying the same assignment still re-evaluates a failed or
+/// not-yet-dispatched start (for Ask it only preserves the pending start).
+#[allow(clippy::too_many_arguments)]
+fn director_assign_in(
+    board: &mut Board,
+    context: &AgentContext<'_>,
+    card_id: &str,
+    teammate: &TeammateRef,
+    starter_available: bool,
+    depth: u8,
+    now: &Now,
+) -> Result<DirectorAssignResult, BoardError> {
+    if self_teammate_id(&context.actor) == Some(teammate.id.as_str()) {
+        return Err(DIRECTOR_SELF_FORBIDDEN);
+    }
+    let Some(card) = board.card(card_id) else {
+        return Err(BoardError::NotFound(CARD_NOT_FOUND));
+    };
+    if card
+        .claim
+        .as_ref()
+        .is_some_and(|claim| claim_live(claim, now))
+    {
+        if card.assignee.as_deref() != Some(teammate.id.as_str()) {
+            return Err(BoardError::AlreadyClaimed);
+        }
+        return Ok(DirectorAssignResult {
+            plan: None,
+            pending: false,
+            pending_added: false,
+            changed: false,
+        });
+    }
+    let changed = assign_in(board, card_id, Some(teammate), &context.actor, now, true)?;
+    let pending_before = board.pending_starts.len();
+    let plan = BoardService::plan_assign_wake(
+        board,
+        card_id,
+        teammate,
+        &context.actor,
+        depth,
+        starter_available,
+        now,
+    );
+    let pending_added = board.pending_starts.len() > pending_before;
+    let has_pending = board
+        .pending_starts
+        .iter()
+        .any(|pending| pending.card_id == card_id && pending.teammate_id == teammate.id);
+    Ok(DirectorAssignResult {
+        pending: plan.is_none() && has_pending,
+        plan,
+        pending_added,
+        changed,
+    })
 }
 
 impl BoardService {
@@ -664,7 +870,7 @@ impl BoardService {
                 need(permissions.create)?;
                 if let Some(root_id) = context.director_card {
                     let card_id = card_id_of(&board, card)?;
-                    require_director_scope(&board, root_id, &card_id, true)?;
+                    require_director_scope(&board, context, root_id, &card_id, true)?;
                     self.check_turn_budget(context.turn_key)?;
                     let patch = CardPatch {
                         title,
@@ -679,7 +885,8 @@ impl BoardService {
                     }
                     self.transact(context.workspace_id, |board, now| {
                         require_enabled(board)?;
-                        require_director_scope(board, root_id, &card_id, true)?;
+                        require_director_ready(board, context, root_id)?;
+                        require_director_scope(board, context, root_id, &card_id, true)?;
                         apply_patch_in(board, &card_id, &patch, &context.actor, now, true)
                             .map(|_| ())
                     })?;
@@ -726,16 +933,31 @@ impl BoardService {
                 need(permissions.move_cards)?;
                 if let Some(root_id) = context.director_card {
                     let card_id = card_id_of(&board, card)?;
-                    require_director_scope(&board, root_id, &card_id, false)?;
+                    require_director_scope(&board, context, root_id, &card_id, false)?;
                     if to.is_closed() {
                         return Err(DIRECTOR_CLOSED_FORBIDDEN);
                     }
                     self.check_turn_budget(context.turn_key)?;
                     self.transact(context.workspace_id, |board, now| {
                         require_enabled(board)?;
-                        require_director_scope(board, root_id, &card_id, false)?;
+                        require_director_ready(board, context, root_id)?;
+                        require_director_scope(board, context, root_id, &card_id, false)?;
                         if to.is_closed() {
                             return Err(DIRECTOR_CLOSED_FORBIDDEN);
+                        }
+                        if to == CardStatus::InReview {
+                            let card = board
+                                .card(&card_id)
+                                .ok_or(BoardError::NotFound(CARD_NOT_FOUND))?;
+                            let live_claim = card
+                                .claim
+                                .as_ref()
+                                .is_some_and(|claim| claim_live(claim, now));
+                            if card.status != CardStatus::InReview
+                                && (live_claim || !latest_run_succeeded(card))
+                            {
+                                return Err(DIRECTOR_REVIEW_FORBIDDEN);
+                            }
                         }
                         set_status_in(board, &card_id, to, reason, &context.actor, now, true)
                             .map(|_| ())
@@ -775,11 +997,12 @@ impl BoardService {
                 need(permissions.comment)?;
                 if let Some(root_id) = context.director_card {
                     let card_id = card_id_of(&board, card)?;
-                    require_director_scope(&board, root_id, &card_id, true)?;
+                    require_director_scope(&board, context, root_id, &card_id, true)?;
                     self.check_turn_budget(context.turn_key)?;
                     self.transact(context.workspace_id, |board, now| {
                         require_enabled(board)?;
-                        require_director_scope(board, root_id, &card_id, true)?;
+                        require_director_ready(board, context, root_id)?;
+                        require_director_scope(board, context, root_id, &card_id, true)?;
                         comment_in(
                             board,
                             &card_id,
@@ -882,7 +1105,7 @@ impl BoardService {
                 need(permissions.assign)?;
                 if let Some(root_id) = context.director_card {
                     let card_id = card_id_of(&board, card)?;
-                    require_director_scope(&board, root_id, &card_id, false)?;
+                    require_director_scope(&board, context, root_id, &card_id, false)?;
                     self.check_turn_budget(context.turn_key)?;
                     let teammate = teammate_by_handle(teammates, &handle)?;
                     let (state, _) =
@@ -923,6 +1146,9 @@ impl BoardService {
                 if let Some(root_id) = context.director_card {
                     self.check_turn_budget(context.turn_key)?;
                     let teammate = teammate_by_handle(teammates, &handle)?;
+                    if self_teammate_id(&context.actor) == Some(teammate.id.as_str()) {
+                        return Err(DIRECTOR_SELF_FORBIDDEN);
+                    }
                     let title = validate_title(&title)?;
                     let draft = CardDraft {
                         title,
@@ -932,13 +1158,49 @@ impl BoardService {
                         blocked_by: None,
                         parent_id: Some(root_id.to_owned()),
                     };
-                    let (card_id, created) =
-                        self.director_child(context, root_id, draft, CardStatus::Todo)?;
-                    let (state, assigned) =
-                        self.agent_director_assign(context, root_id, &card_id, teammate)?;
-                    if created || assigned {
+                    let starter_available = self.starter_available();
+                    let depth = cause_depth(&context.actor, context.causing_depth);
+                    let ((card_id, created, assignment), _) =
+                        self.transact(context.workspace_id, |board, now| {
+                            require_enabled(board)?;
+                            require_director_ready(board, context, root_id)?;
+                            let (card_id, created) = find_or_create_director_child_in(
+                                board,
+                                context,
+                                root_id,
+                                draft,
+                                CardStatus::Todo,
+                                now,
+                            )?;
+                            let assignment = director_assign_in(
+                                board,
+                                context,
+                                &card_id,
+                                teammate,
+                                starter_available,
+                                depth,
+                                now,
+                            )?;
+                            Ok((card_id, created, assignment))
+                        })?;
+                    let DirectorAssignResult {
+                        plan,
+                        pending,
+                        pending_added,
+                        changed,
+                    } = assignment;
+                    let planned = plan.is_some();
+                    if let Some(plan) = plan {
+                        self.execute_plans(context.workspace_id, vec![plan], context.teammates);
+                    }
+                    if created || changed || pending_added || planned {
                         self.note_turn_write(context.turn_key);
                     }
+                    let state = if pending {
+                        WriteState::PendingStart
+                    } else {
+                        WriteState::Applied
+                    };
                     return self.agent_write("handoff", context, &card_id, state);
                 }
                 self.check_turn_budget(context.turn_key)?;
@@ -1017,8 +1279,8 @@ impl BoardService {
         self.agent_write("create", context, &card_id, WriteState::Applied)
     }
 
-    /// Finds a direct child of the director's root by normalized title, or
-    /// creates one atomically. Returns the card id and whether it was created.
+    /// Finds a director child by its stable per-cycle key, or creates one
+    /// atomically. Returns the card id and whether it was created.
     fn director_child(
         &self,
         context: &AgentContext<'_>,
@@ -1026,40 +1288,16 @@ impl BoardService {
         draft: CardDraft,
         status: CardStatus,
     ) -> Result<(String, bool), BoardError> {
-        let title_key = normalized_title(&draft.title);
         let ((card_id, created), _) = self.transact(context.workspace_id, |board, now| {
             require_enabled(board)?;
-            if board.card(root_id).is_none() {
-                return Err(BoardError::NotFound(CARD_NOT_FOUND));
-            }
-            if let Some(existing) = board.cards.iter().find(|card| {
-                card.parent_id.as_deref() == Some(root_id)
-                    && normalized_title(&card.title) == title_key
-            }) {
-                return Ok((existing.id.clone(), false));
-            }
-            let children = board
-                .cards
-                .iter()
-                .filter(|card| card.parent_id.as_deref() == Some(root_id))
-                .count();
-            if children >= MAX_AGENT_WRITES_PER_TURN as usize {
-                return Err(BoardError::RateLimited);
-            }
-            let card_id = create_in(
-                board,
-                &context.actor,
-                draft,
-                Some(status),
-                context.session.as_ref(),
-                now,
-            )?;
-            Ok((card_id, true))
+            require_director_ready(board, context, root_id)?;
+            find_or_create_director_child_in(board, context, root_id, draft, status, now)
         })?;
         Ok((card_id, created))
     }
 
-    /// Assigns a director's child without waking the director's own teammate.
+    /// Assigns a director's child and applies its start rule, rechecking the
+    /// director's authority and scope in the same transaction.
     fn agent_director_assign(
         &self,
         context: &AgentContext<'_>,
@@ -1067,29 +1305,31 @@ impl BoardService {
         card_id: &str,
         teammate: &TeammateRef,
     ) -> Result<(WriteState, bool), BoardError> {
+        if self_teammate_id(&context.actor) == Some(teammate.id.as_str()) {
+            return Err(DIRECTOR_SELF_FORBIDDEN);
+        }
         let starter_available = self.starter_available();
         let depth = cause_depth(&context.actor, context.causing_depth);
-        let self_id = self_teammate_id(&context.actor);
-        let ((plan, pending, changed), _) = self.transact(context.workspace_id, |board, now| {
+        let (assignment, _) = self.transact(context.workspace_id, |board, now| {
             require_enabled(board)?;
-            require_director_scope(board, root_id, card_id, false)?;
-            let changed = assign_in(board, card_id, Some(teammate), &context.actor, now, true)?;
-            if !changed || self_id == Some(teammate.id.as_str()) {
-                return Ok((None::<StartPlan>, false, changed));
-            }
-            let before = board.pending_starts.len();
-            let plan = BoardService::plan_assign_wake(
+            require_director_ready(board, context, root_id)?;
+            require_director_scope(board, context, root_id, card_id, false)?;
+            director_assign_in(
                 board,
+                context,
                 card_id,
                 teammate,
-                &context.actor,
-                depth,
                 starter_available,
+                depth,
                 now,
-            );
-            let pending = board.pending_starts.len() > before;
-            Ok((plan, pending, changed))
+            )
         })?;
+        let DirectorAssignResult {
+            plan,
+            pending,
+            changed,
+            ..
+        } = assignment;
         if let Some(plan) = plan {
             self.execute_plans(context.workspace_id, vec![plan], context.teammates);
         }

@@ -17,6 +17,7 @@ mod automation_paths;
 mod autostart;
 mod background;
 mod board;
+mod board_automation;
 mod board_runs;
 mod board_sessions;
 mod catalog_watch;
@@ -984,10 +985,15 @@ pub fn run() -> Result<(), tauri::Error> {
             let board_service = board::BoardService::open(&app_data_dir, safe_mode)
                 .map_err(|_| std::io::Error::other("Could not open the project boards"))?;
             let board_events = app.handle().clone();
+            let board_cleanup = app.handle().clone();
             board_service.set_notifier(std::sync::Arc::new(
                 move |event: &board::model::BoardChangedEventV1| {
                     use tauri::Emitter;
                     let _ = board_events.emit(board::BOARD_CHANGED_EVENT_V1, event);
+                    let cleanup = board_cleanup.clone();
+                    tauri::async_runtime::spawn(async move {
+                        board_runs::close_closed_cycles(&cleanup).await;
+                    });
                 },
             ));
             // Board-driven runs go through the ordinary orchestration run

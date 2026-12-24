@@ -227,7 +227,13 @@ const eventTrigger = tagged('kind', {
   'files-changed': { include: arrayOf(string), exclude: withDefault(arrayOf(string)), debounceSeconds: u32 },
 });
 
-const boardTargetSchema = object({ teammateId: string, teammateRevision: u64 });
+const boardWorkerSchema = object({ teammateId: string, teammateRevision: u64 });
+const boardTargetSchema = object({
+  teammateId: string,
+  teammateRevision: u64,
+  workers: withDefault(arrayOf(boardWorkerSchema)),
+  maxChildren: option(u32),
+});
 
 export const scheduleSchema = object({
   id: string,

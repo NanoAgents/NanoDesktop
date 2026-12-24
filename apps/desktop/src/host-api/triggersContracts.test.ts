@@ -10,6 +10,7 @@ import {
   type OrchestrationRequest,
   type OrchestrationRunV6,
   type RunTrigger,
+  type ScheduleBoardTarget,
   type ScheduleDefinition,
   type ScheduleOccurrence,
 } from './orchestrationClient';
@@ -57,6 +58,29 @@ describe('orchestration host v7.2 contract', () => {
     // Round trip through JSON: no field is renamed or dropped.
     for (const value of [afterBuild, onFiles, skipped, run]) expect(JSON.parse(JSON.stringify(value))).toEqual(value);
     expect(Object.keys(afterBuild.trigger)).toEqual(['type', 'event']);
+  });
+
+  it('keeps the optional board worker allowlist and child limit additive and round-trippable', () => {
+    const target: ScheduleBoardTarget = {
+      teammateId: 'director', teammateRevision: 3,
+      workers: [{ teammateId: 'worker', teammateRevision: 2 }],
+      maxChildren: 4,
+    };
+    const scheduled: ScheduleDefinition = {
+      id: 'linked', name: 'Linked', launchCommandId: 'deploy',
+      trigger: { type: 'once', at: '2026-09-27T10:00:00Z', timeZone: 'UTC' },
+      missedRunPolicy: 'skip', overlapPolicy: 'skip', boardTarget: target,
+    };
+    expect(JSON.parse(JSON.stringify(scheduled))).toEqual(scheduled);
+    expect(() => decode(scheduleSchema, scheduled)).not.toThrow();
+    expect(() => decode(scheduleSchema, {
+      ...scheduled,
+      boardTarget: { teammateId: 'director', teammateRevision: 3 },
+    })).not.toThrow();
+    expect(() => decode(scheduleSchema, {
+      ...scheduled,
+      boardTarget: { ...target, extra: true },
+    })).toThrow();
   });
 
   it('accepts the golden JSON the host round-trips (contracts/fixtures/triggers-v7-2.json)', async () => {

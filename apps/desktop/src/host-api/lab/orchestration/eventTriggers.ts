@@ -145,7 +145,14 @@ export class LabEventTriggers {
     workspace.runs.push(run);
     record({
       ...occurrence, outcome: 'started', runId: id,
-      ...(schedule.value.boardTarget ? { boardTarget: { ...schedule.value.boardTarget } } : {}),
+      ...(schedule.value.boardTarget ? {
+        boardTarget: {
+          ...schedule.value.boardTarget,
+          ...(schedule.value.boardTarget.workers
+            ? { workers: schedule.value.boardTarget.workers.map((worker) => ({ ...worker })) }
+            : {}),
+        },
+      } : {}),
     });
     this.known.set(`${workspaceId}\u0000${id}`, run.status);
     this.start(workspaceId, run);

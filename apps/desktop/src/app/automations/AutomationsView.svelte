@@ -37,13 +37,12 @@
   const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const boardTeammates = $derived(teamStore.list(workspaceId));
   const boardTeammateStatus = $derived(teamStore.team(workspaceId).status);
+  const boardTeammatesLoading = $derived(teamStore.loading[workspaceId] === true);
 
-  // The existing teammates list is the only source for the opt-in board target;
-  // reopening the dialog reloads it so the saved revision is live.
+  // The existing teammates list is the only source for the opt-in board target.
   $effect(() => {
     const id = workspaceId;
-    const reload = dialogOpen;
-    untrack(() => void teamStore.ensure(id, reload));
+    untrack(() => void teamStore.ensure(id));
   });
 
   function when(iso: string | null | undefined, schedule: ScheduleSnapshot): string {
@@ -65,6 +64,9 @@
   }
 
   function edit(schedule: ScheduleSnapshot | undefined): void {
+    // Reload before the dialog reads revisions so an edit never compares the
+    // saved target with a list that is still loading.
+    untrack(() => void teamStore.ensure(workspaceId, true));
     editing = schedule;
     dialogOpen = true;
   }
@@ -191,6 +193,7 @@
   launchCommands={automations.launchCommands}
   teammates={boardTeammates}
   teammateStatus={boardTeammateStatus}
+  teammatesLoading={boardTeammatesLoading}
   allowBoardTarget={!remoteMode}
   busy={automations.busy.startsWith('save') || automations.busy.startsWith('enable')}
   error={automations.actionError}

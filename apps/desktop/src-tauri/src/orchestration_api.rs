@@ -430,6 +430,33 @@ impl OrchestrationApiState {
             .map_err(Into::into)
     }
 
+    /// Close local board receipts once the owner has closed the corresponding
+    /// root card. Closing releases the schedule for a later occurrence, never a
+    /// currently live child run.
+    pub(crate) fn close_board_cycles(
+        &self,
+        workspace_id: &str,
+        run_ids: &[String],
+    ) -> Result<(), OrchestrationApiError> {
+        if run_ids.is_empty() {
+            return Ok(());
+        }
+        self.store
+            .transact(|workspaces| {
+                let workspace = workspaces
+                    .iter_mut()
+                    .find(|workspace| workspace.workspace_id == workspace_id)
+                    .ok_or(StoreError::NotFound)?;
+                for id in run_ids {
+                    if let Some(cycle) = workspace.board_cycles.get_mut(id) {
+                        cycle.closed = true;
+                    }
+                }
+                Ok(())
+            })
+            .map_err(Into::into)
+    }
+
     pub(crate) fn next_schedule_due(&self) -> Result<Option<DateTime<Utc>>, OrchestrationApiError> {
         let store = self.snapshot()?;
         Ok(store
@@ -533,12 +560,7 @@ impl OrchestrationApiState {
                     .latest_at_or_before(now)
                     .unwrap_or(next_due);
                 let missed = next_due < host_started_at || nominal_at > next_due;
-                let active_overlap = current.value.overlap_policy == OverlapPolicy::Skip
-                    && current.occurrences.iter().any(|occurrence| {
-                        occurrence.run_id.as_ref().is_some_and(|run_id| {
-                            run_is_active(&workspaces[workspace_index].runs, run_id)
-                        })
-                    });
+                let active_overlap = schedule_busy(&workspaces[workspace_index], &current);
                 let occurrence_key =
                     occurrence_id(&current.value.id, current.trigger_revision, nominal_at);
                 let mut occurrence = ScheduleOccurrence {
@@ -582,6 +604,11 @@ impl OrchestrationApiState {
                             occurrence.outcome = ScheduleOccurrenceOutcome::Started;
                             occurrence.run_id = Some(created.id().to_owned());
                             occurrence.board_target = current.value.board_target.clone();
+                            crate::board_automation::record(
+                                &mut workspaces[workspace_index],
+                                &current,
+                                &created,
+                            );
                             run = Some(created);
                         }
                         Err(error) => {
@@ -3035,6 +3062,20 @@ fn create_run_for(
     Ok(run)
 }
 
+fn schedule_busy(workspace: &WorkspaceOrchestration, schedule: &StoredSchedule) -> bool {
+    workspace
+        .board_cycles
+        .values()
+        .any(|cycle| cycle.schedule_id == schedule.value.id && !cycle.closed)
+        || (schedule.value.overlap_policy == OverlapPolicy::Skip
+            && schedule.occurrences.iter().any(|occurrence| {
+                occurrence
+                    .run_id
+                    .as_deref()
+                    .is_some_and(|id| run_is_active(&workspace.runs, id))
+            }))
+}
+
 fn run_is_active(runs: &[Run], run_id: &str) -> bool {
     runs.iter()
         .find(|run| run.id() == run_id)
@@ -3118,13 +3159,7 @@ fn claim_event_in(
             .find(|command| command.value.id == current.value.launch_command_id)
             .map(|command| command.revision);
     let board_target_stale = !board_target_valid(workspace, &current.value);
-    let active_overlap = current.value.overlap_policy == OverlapPolicy::Skip
-        && current.occurrences.iter().any(|occurrence| {
-            occurrence
-                .run_id
-                .as_deref()
-                .is_some_and(|run_id| run_is_active(&workspace.runs, run_id))
-        });
+    let active_overlap = schedule_busy(workspace, &current);
     let cooling = current
         .occurrences
         .iter()
@@ -3177,6 +3212,11 @@ fn claim_event_in(
                 occurrence.outcome = ScheduleOccurrenceOutcome::Started;
                 occurrence.run_id = Some(created.id().to_owned());
                 occurrence.board_target = current.value.board_target.clone();
+                crate::board_automation::record(
+                    &mut workspaces[workspace_index],
+                    &current,
+                    &created,
+                );
                 run = Some(created);
             }
             Err(error) => {
@@ -3212,6 +3252,8 @@ fn claim_event_in(
 pub(crate) struct AutomationBoardRoot {
     pub schedule_name: String,
     pub teammate_id: String,
+    pub workers: Vec<String>,
+    pub max_children: u8,
 }
 
 /// Resolve the board link of a timed/event run from its started occurrence.
@@ -3234,25 +3276,20 @@ pub(crate) fn automation_board_root(
         }) => (schedule_id.as_str(), occurrence_id.as_str()),
         _ => return Ok(None),
     };
-    let Some(stored) = workspace
+    let Some(cycle) = workspace.board_cycles.get(run.id()) else {
+        return Ok(None);
+    };
+    let stored = workspace
         .schedules
         .iter()
-        .find(|schedule| schedule.value.id == schedule_id)
-    else {
-        return Ok(None);
-    };
-    let Some(occurrence) = stored.occurrences.iter().find(|occurrence| {
-        occurrence.id == occurrence_id && occurrence.run_id.as_deref() == Some(run.id())
-    }) else {
-        return Ok(None);
-    };
-    let Some(target) = occurrence.board_target.as_ref() else {
-        return Ok(None);
-    };
-    if occurrence.outcome != ScheduleOccurrenceOutcome::Started {
-        return Ok(None);
-    }
-    if stored.value.board_target.as_ref() != Some(target) {
+        .find(|s| s.value.id == schedule_id)
+        .ok_or("board-target-revoked")?;
+    let target = &cycle.target;
+    if cycle.closed
+        || cycle.schedule_id != *schedule_id
+        || run.id() != occurrence_id
+        || !cycle.matches(workspace, stored, run)
+    {
         return Err("board-target-revoked");
     }
     if !board_target_valid(workspace, &stored.value) {
@@ -3264,8 +3301,17 @@ pub(crate) fn automation_board_root(
         return Err("board-target-invalid");
     };
     Ok(Some(AutomationBoardRoot {
-        schedule_name: stored.value.name.clone(),
+        schedule_name: trigger_label(&stored.value.name)
+            .chars()
+            .take(200)
+            .collect(),
         teammate_id: teammate.id.clone(),
+        workers: target
+            .workers
+            .iter()
+            .map(|worker| worker.teammate_id.clone())
+            .collect(),
+        max_children: target.max_children.unwrap_or(8),
     }))
 }
 
@@ -3275,7 +3321,10 @@ fn board_target_valid(workspace: &WorkspaceOrchestration, schedule: &ScheduleDef
     let Some(target) = &schedule.board_target else {
         return true;
     };
-    if schedule.overlap_policy != OverlapPolicy::Skip {
+    if schedule.overlap_policy != OverlapPolicy::Skip
+        || !target.valid()
+        || !crate::board_automation::valid_roster(workspace, target)
+    {
         return false;
     }
     let Some(teammate) = workspace

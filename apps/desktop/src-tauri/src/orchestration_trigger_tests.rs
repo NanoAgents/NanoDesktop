@@ -180,7 +180,7 @@ fn teammate_draft(handle: &str, command: &str) -> crate::teammates_api::Teammate
         "role": "Works scheduled board items.",
         "body": {"type": "pipeline", "launchCommandId": command},
         "cardInput": {"type": "auto"},
-        "board": {"read": true, "comment": true, "create": false, "move": false, "claim": false, "assign": false},
+        "board": {"read": true, "comment": true, "create": true, "move": false, "claim": false, "assign": true},
         "maxConcurrentRuns": 1,
         "wake": {"onAssign": "never", "onMention": false},
         "enabled": true
@@ -966,6 +966,7 @@ fn board_linked_automations_validate_and_recheck_targets_and_copy_link_on_start(
     let target = BoardTarget {
         teammate_id: teammate.id.clone(),
         teammate_revision: teammate.revision,
+        ..BoardTarget::default()
     };
     let inputs = || -> BTreeMap<String, serde_json::Value> {
         BTreeMap::from([("message".into(), json!("Scheduled board work"))])
@@ -1230,6 +1231,7 @@ fn automation_board_root_resolves_the_started_run_and_revokes_stale_targets() {
     let target = BoardTarget {
         teammate_id: teammate.id.clone(),
         teammate_revision: teammate.revision,
+        ..BoardTarget::default()
     };
     let anchor = at("2026-09-27T10:00:00Z");
     let mut timed = definition(
@@ -1330,6 +1332,7 @@ fn board_run_engine_observes_a_finished_automation_root_and_finishes_its_card() 
     timed.board_target = Some(BoardTarget {
         teammate_id: teammate.id.clone(),
         teammate_revision: teammate.revision,
+        ..BoardTarget::default()
     });
     let saved = save_schedule(
         &fixture.state,
@@ -1451,6 +1454,7 @@ fn scheduled_director_identity_is_scoped_to_the_orchestrator_and_revocable() {
     timed.board_target = Some(BoardTarget {
         teammate_id: teammate.id.clone(),
         teammate_revision: teammate.revision,
+        ..BoardTarget::default()
     });
     let saved = save_schedule(
         &fixture.state,
@@ -1505,14 +1509,15 @@ fn scheduled_director_identity_is_scoped_to_the_orchestrator_and_revocable() {
     };
     let snapshot = fixture.snapshot();
     let workspace = snapshot.workspace(WORKSPACE).expect("workspace");
-    let (actor, permissions, _, director) =
+    let (actor, permissions, _, director, max_children) =
         crate::board_sessions::agent_identity(&binding("node"), &board, Some(workspace));
     assert_eq!(permissions, teammate.board);
     assert_eq!(director.as_deref(), Some(root.id.as_str()));
+    assert_eq!(max_children, 8);
     assert!(
         matches!(actor, BoardActor::RunMember { teammate_id: Some(ref id), .. } if id == &teammate.id)
     );
-    let (_, permissions, _, director) =
+    let (_, permissions, _, director, _max_children) =
         crate::board_sessions::agent_identity(&binding("other-step"), &board, Some(workspace));
     assert_eq!(
         permissions,
@@ -1535,13 +1540,122 @@ fn scheduled_director_identity_is_scoped_to_the_orchestrator_and_revocable() {
     .expect("bumps teammate revision");
     let snapshot = fixture.snapshot();
     let workspace = snapshot.workspace(WORKSPACE).expect("workspace");
-    let (_, permissions, _, director) =
+    let (_, permissions, _, director, _max_children) =
         crate::board_sessions::agent_identity(&binding("node"), &board, Some(workspace));
     assert_eq!(
         permissions,
         piui_orchestration::BoardPermissions::READ_COMMENT
     );
     assert_eq!(director, None);
+}
+
+#[test]
+fn board_review_run_is_created_once_from_worker_results_without_board_tool() {
+    use crate::board_automation::{review_id, submit_review};
+    let fixture = Fixture::new();
+    save_graph(&fixture.state, board_system("board")).expect("saves board system");
+    let mut draft = teammate_draft("worker", "board");
+    draft.board.read = true;
+    draft.board.comment = true;
+    draft.board.create = true;
+    draft.board.assign = true;
+    let teammate = crate::teammates_api::save_teammate(
+        &fixture.state,
+        WORKSPACE,
+        draft,
+        "2026-09-28T10:00:00.000Z",
+    )
+    .expect("saves teammate");
+    let anchor = at("2026-09-27T10:00:00Z");
+    let mut timed = definition(
+        "board-review",
+        "board",
+        ScheduleTrigger::Interval {
+            every: 1,
+            unit: IntervalUnit::Hours,
+            anchor_at: anchor,
+            time_zone: "UTC".into(),
+        },
+    );
+    timed.inputs = BTreeMap::from([("message".into(), json!("Plan the week"))]);
+    timed.board_target = Some(BoardTarget {
+        teammate_id: teammate.id.clone(),
+        teammate_revision: teammate.revision,
+        ..BoardTarget::default()
+    });
+    let saved = save_schedule(
+        &fixture.state,
+        SaveScheduleRequest {
+            workspace_id: WORKSPACE.into(),
+            expected_revision: None,
+            value: timed,
+        },
+    )
+    .expect("saves schedule");
+    let enabled = set_schedule_enabled(
+        &fixture.state,
+        SetScheduleEnabledRequest {
+            workspace_id: WORKSPACE.into(),
+            id: "board-review".into(),
+            expected_revision: saved.revision,
+            enabled: true,
+        },
+    )
+    .expect("enables");
+    let claimed = fixture
+        .state
+        .claim_due_schedule(
+            WORKSPACE,
+            "board-review",
+            enabled.revision,
+            anchor,
+            anchor,
+            None,
+        )
+        .expect("claims");
+    let run = claimed.run.expect("starts root run");
+    fixture.succeed(run.id());
+    let review = submit_review(
+        &fixture.state,
+        WORKSPACE,
+        run.id(),
+        &[(1, "Worker result with numbers".into())],
+    )
+    .expect("creates review run");
+    assert_eq!(review.id(), review_id(run.id()));
+    assert_eq!(review.status(), RunStatus::Running);
+    assert!(
+        review
+            .definition()
+            .pipeline
+            .steps
+            .iter()
+            .all(|step| step.executor_kind() == piui_orchestration::ExecutorKind::Llm)
+    );
+    assert!(
+        review
+            .definition()
+            .profiles
+            .iter()
+            .all(|profile| profile.permission_mode == piui_orchestration::PermissionMode::ReadOnly)
+    );
+    assert!(
+        review
+            .inputs()
+            .get("results")
+            .and_then(|v| v.as_str())
+            .is_some_and(|text| text.contains("Worker result with numbers"))
+    );
+    assert!(matches!(
+        review.trigger(),
+        Some(RunTrigger::Board { card_id, teammate_id, .. })
+            if card_id == &format!("automation-{}", run.id()) && teammate_id == &teammate.id
+    ));
+    let duplicate = submit_review(&fixture.state, WORKSPACE, run.id(), &[(1, "Again".into())]);
+    assert!(
+        duplicate.is_err(),
+        "the review run is created once per root run"
+    );
 }
 
 /// `contracts/fixtures/triggers-v7-2.json` is also decoded by the TypeScript

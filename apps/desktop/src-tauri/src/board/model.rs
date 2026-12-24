@@ -358,6 +358,9 @@ pub struct CardActivity {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Card {
+    /// A director must review the exact successful worker executions before closure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_sources: Option<Vec<String>>,
     pub id: String,
     pub number: u64,
     pub title: String,

@@ -123,7 +123,7 @@ fn chats_get_the_instruction_block_with_their_active_card_as_quoted_data() {
 #[test]
 fn identity_comes_from_the_binding() {
     let board = enabled_service().get(PROJECT).unwrap();
-    let (actor, permissions, depth, director) =
+    let (actor, permissions, depth, director, max_children) =
         agent_identity(&binding(HarnessKind::Codex, None), &board, None);
     assert_eq!(
         actor,
@@ -135,8 +135,9 @@ fn identity_comes_from_the_binding() {
     assert_eq!(permissions, board.settings.chat_agent_permissions);
     assert_eq!(depth, 0);
     assert_eq!(director, None);
+    assert_eq!(max_children, 8);
 
-    let (actor, permissions, _, director) =
+    let (actor, permissions, _, director, max_children) =
         agent_identity(&binding(HarnessKind::Codex, Some("run-1")), &board, None);
     assert!(
         matches!(actor, BoardActor::RunMember { ref run_id, teammate_id: None, .. } if run_id == "run-1")
@@ -147,6 +148,7 @@ fn identity_comes_from_the_binding() {
         "runs not started for a teammate"
     );
     assert_eq!(director, None);
+    assert_eq!(max_children, 8);
 }
 
 #[test]

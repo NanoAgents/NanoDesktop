@@ -206,11 +206,17 @@ cards. Creating from a chat links the card to that chat and makes it active.
 ## Board-linked automations
 
 A timed or event schedule may carry an optional `boardTarget { teammateId,
-teammateRevision }`; overlap must be `skip`, the target must be enabled and
-assignable for the same launch command, and all pipeline inputs remain required.
-Save/enable and every due or event claim revalidate the target revision and
-inputs; stale targets fail the occurrence with `launch-command-changed`, never
-synthesize data, and leave ordinary schedules unchanged.
+teammateRevision, workers, maxChildren }`; overlap must be `skip`, the target
+must be an enabled assignable agent teammate (Pi/Codex/Claude Code, not an
+`llm`/callable/conditional/router director) of the same launch command with
+board `read/create/assign`, and all pipeline inputs remain required. `workers`
+is an explicit allowlist of assignable non-self teammates (no board write rights
+required); `maxChildren` defaults to 8 and is capped at 64. Save/enable and
+every due or event claim revalidate the target and worker revisions and inputs;
+stale targets fail the occurrence with `launch-command-changed`, never
+synthesize data, and leave ordinary schedules unchanged. One open cycle per
+schedule: a later occurrence waits until the root card is closed/cancelled, and
+closing notifies the host to release the schedule.
 
 Before the first ready step of a linked run starts, the host creates exactly one
 root card `automation-<runId>` (`createdBy: Host`, `inProgress`, assigned to the
@@ -221,22 +227,29 @@ orchestrator must support the board tool and, for Pi, the project must opt in to
 fails the ready step closed rather than running without visible intent.
 
 Only the orchestrator member receives the generated director instruction block
-and a scoped context (`director_card`). It may read the board, update/comment on
-its root, and create/assign/move direct children within the existing per-turn
-write and child caps. It cannot claim, release, link, reassign the root, assign
-itself to wake, close a card, or touch unrelated cards. Pi still only receives
-the tool through the explicit project opt-in; other harnesses keep their own
-adapter and static support rules.
+and a scoped context (`director_card`, including only the allowed `roster`). It
+may read the board, update/comment on its root, and create/assign/move direct
+children within the existing per-turn write and `maxChildren` caps. It cannot
+claim, release, link, reassign the root, assign itself or a worker outside the
+allowlist, close a card, or touch unrelated cards. Checks repeat in each
+mutation transaction. Pi still only receives the tool through the explicit
+project opt-in; other harnesses keep their own adapter and static support rules.
 
 Child workers must have `wake.onAssign=always` ("Starts when assigned") if the director is to start them without a person. The existing Inbox start request remains for `ask` and never silently starts.
 
 The run engine observes finished board-linked timed/event runs and records their
 result/failure on the root once. The root waits in `blocked` while child cards
-are unfinished or failed; success promotes it to `inReview` with a deterministic
-summary of child card numbers/statuses (results stay on the child cards).
+are unfinished or failed. Once the initial run and every child execution really
+succeeded, the host freezes the successful worker run ids, links and starts one
+deterministic read-only review run `board-review-<rootRunId>` (no tools, launch
+command, network or board writes) containing the original request and bounded
+child results. Only a validated JSON verdict `accepted: true` with a non-empty
+`summary` moves the root to `inReview`; `false`, malformed output or a failed
+review leaves it blocked with a reason. There is no automatic second round.
 Cancellation or failure blocks the root with a visible reason. A person moving a
 successful root to `done` completes safe `inReview` children in the same board
 transaction; unsafe children are deferred and reported rather than forced.
+Closing or cancelling the root closes the cycle and frees the schedule.
 
 ## Chat ↔ card
 

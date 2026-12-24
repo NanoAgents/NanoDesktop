@@ -184,6 +184,8 @@ export interface CardEditableFieldsV1 {
 }
 
 export interface CardV1 extends CardEditableFieldsV1 {
+  /** Host-only record of the reviewed worker execution ids; empty before synthesis. */
+  readonly reviewSources?: readonly string[];
   id: string;
   /** Per-board human number shown as `#42`; never reused. */
   number: number;

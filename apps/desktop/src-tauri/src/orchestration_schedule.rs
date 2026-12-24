@@ -250,9 +250,35 @@ pub enum OverlapPolicy {
 /// the automation was saved for.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BoardWorker {
+    pub teammate_id: String,
+    pub teammate_revision: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BoardTarget {
     pub teammate_id: String,
     pub teammate_revision: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workers: Vec<BoardWorker>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_children: Option<u8>,
+}
+
+impl BoardTarget {
+    pub(crate) fn valid(&self) -> bool {
+        !self.teammate_id.trim().is_empty()
+            && (1..=8).contains(&self.max_children.unwrap_or(8))
+            && self.workers.len() <= 8
+            && self.workers.iter().enumerate().all(|(i, worker)| {
+                !worker.teammate_id.trim().is_empty()
+                    && worker.teammate_id != self.teammate_id
+                    && !self.workers[..i]
+                        .iter()
+                        .any(|other| other.teammate_id == worker.teammate_id)
+            })
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -290,9 +316,10 @@ impl ScheduleDefinition {
             && timing
             && self.trigger.interval_duration().is_some()
             && self.trigger.calendar_valid()
-            && self.board_target.as_ref().is_none_or(|target| {
-                !target.teammate_id.trim().is_empty() && self.overlap_policy == OverlapPolicy::Skip
-            })
+            && self
+                .board_target
+                .as_ref()
+                .is_none_or(|target| target.valid() && self.overlap_policy == OverlapPolicy::Skip)
     }
 
     /// Input values change what agents are asked to do, so they are part of
@@ -749,6 +776,7 @@ mod tests {
             Some(BoardTarget {
                 teammate_id: "mate".into(),
                 teammate_revision: 3,
+                ..BoardTarget::default()
             })
         );
         assert_eq!(
@@ -876,6 +904,7 @@ mod tests {
             Some(BoardTarget {
                 teammate_id: "mate".into(),
                 teammate_revision: 2,
+                ..BoardTarget::default()
             })
         );
         assert_eq!(serde_json::to_value(&decoded).expect("serializes"), linked);

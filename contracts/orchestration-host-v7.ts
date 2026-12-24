@@ -103,9 +103,32 @@ export type ScheduleOccurrenceOutcome =
  * host tracks, and the exact teammate revision the automation was saved for.
  * Absent for ordinary automations, so legacy schedules keep their shape.
  */
+export interface ScheduleBoardWorker {
+  readonly teammateId: string;
+  readonly teammateRevision: number;
+}
+
+/** Most workers a board-linked automation may allow the coordinator to assign to. */
+export const MAX_BOARD_WORKERS = 8;
+export const MIN_BOARD_MAX_CHILDREN = 1;
+export const MAX_BOARD_MAX_CHILDREN = 8;
+/** A board target without `maxChildren` allows up to this many child cards per run. */
+export const DEFAULT_BOARD_MAX_CHILDREN = 8;
+
 export interface ScheduleBoardTarget {
   readonly teammateId: string;
   readonly teammateRevision: number;
+  /**
+   * Additive: explicit allowlist of teammates the coordinator may assign child
+   * cards to. Opt-in only: absent or empty means no other teammate may be
+   * assigned, and the coordinator still works on its own root card.
+   */
+  readonly workers?: readonly ScheduleBoardWorker[];
+  /**
+   * Additive: most child cards a run may create (1..8). Absent means
+   * `DEFAULT_BOARD_MAX_CHILDREN` (8).
+   */
+  readonly maxChildren?: number;
 }
 
 export interface ScheduleDefinition {

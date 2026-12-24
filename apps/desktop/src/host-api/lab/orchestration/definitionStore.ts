@@ -1,9 +1,10 @@
 import { labIso } from '../labClock';
 import {
-  MAX_DEBOUNCE_SECONDS, MAX_TRIGGER_PATTERNS, MIN_DEBOUNCE_SECONDS,
+  MAX_BOARD_MAX_CHILDREN, MAX_BOARD_WORKERS, MAX_DEBOUNCE_SECONDS, MAX_TRIGGER_PATTERNS, MIN_BOARD_MAX_CHILDREN,
+  MIN_DEBOUNCE_SECONDS,
   type AgentProfile, type DefinitionSummary, type DeleteDefinitionRequest, type EventTrigger, type LaunchCommandReference,
   type PipelineDefinition, type SaveDefinitionRequest, type SaveGraphRequest, type SaveScheduleRequest,
-  type ScheduleDefinition, type ScheduleSnapshot, type ScheduleTrigger, type SetScheduleEnabledRequest,
+  type ScheduleBoardTarget, type ScheduleDefinition, type ScheduleSnapshot, type ScheduleTrigger, type SetScheduleEnabledRequest,
   type StoredDefinition, type TeamDefinition,
 } from '../labContracts';
 import { patternListIssue } from '../../triggerPatterns';
@@ -299,6 +300,20 @@ function normalizeTrigger(trigger: ScheduleTrigger): ScheduleTrigger {
  * chrono serializes instants without fractional seconds when they are whole;
  * input values are a `BTreeMap` (sorted keys, omitted when empty).
  */
+function normalizeBoardTarget(target: ScheduleBoardTarget): ScheduleBoardTarget {
+  const workers = (target.workers ?? []).map((worker) => ({
+    teammateId: worker.teammateId,
+    teammateRevision: worker.teammateRevision,
+  }));
+  const maxChildren = target.maxChildren as number | null | undefined;
+  return {
+    teammateId: target.teammateId,
+    teammateRevision: target.teammateRevision,
+    ...(workers.length ? { workers } : {}),
+    ...(maxChildren !== undefined && maxChildren !== null ? { maxChildren } : {}),
+  };
+}
+
 function normalizeSchedule(value: ScheduleDefinition): ScheduleDefinition {
   const trigger = normalizeTrigger(value.trigger);
   const { inputs, boardTarget, ...rest } = value;
@@ -307,7 +322,7 @@ function normalizeSchedule(value: ScheduleDefinition): ScheduleDefinition {
     ...rest,
     trigger,
     ...(entries.length ? { inputs: Object.fromEntries(entries) } : {}),
-    ...(boardTarget ? { boardTarget: { teammateId: boardTarget.teammateId, teammateRevision: boardTarget.teammateRevision } } : {}),
+    ...(boardTarget ? { boardTarget: normalizeBoardTarget(boardTarget) } : {}),
   };
 }
 
@@ -339,8 +354,17 @@ function scheduleValid(value: ScheduleDefinition): boolean {
         || (value.trigger.type === 'interval' && value.trigger.every > 0)
         || (value.trigger.type === 'calendar' && calendarValid(value.trigger)));
   const boardTarget = value.boardTarget;
+  const workers = boardTarget?.workers ?? [];
+  const maxChildren = boardTarget?.maxChildren as number | null | undefined;
+  const workersValid = workers.length <= MAX_BOARD_WORKERS
+    && new Set(workers.map((worker) => worker.teammateId)).size === workers.length
+    && workers.every((worker) => !blank(worker.teammateId)
+      && worker.teammateId !== boardTarget?.teammateId
+      && Number.isSafeInteger(worker.teammateRevision) && worker.teammateRevision >= 0);
+  const maxChildrenValid = maxChildren === undefined || maxChildren === null
+    || (Number.isInteger(maxChildren) && maxChildren >= MIN_BOARD_MAX_CHILDREN && maxChildren <= MAX_BOARD_MAX_CHILDREN);
   const targetValid = boardTarget === undefined || boardTarget === null
-    || (!blank(boardTarget.teammateId) && value.overlapPolicy === 'skip');
+    || (!blank(boardTarget.teammateId) && value.overlapPolicy === 'skip' && workersValid && maxChildrenValid);
   return !blank(value.id) && !blank(value.name) && !blank(value.launchCommandId) && timing && targetValid;
 }
 
