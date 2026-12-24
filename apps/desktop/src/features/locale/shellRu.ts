@@ -21,7 +21,7 @@ export const shellRu: Readonly<Record<string, string>> = {
   "ChatGPT did not grant permission to use your plan.": "ChatGPT не предоставил разрешение на использование подписки.",
   "Your ChatGPT connection expired. Sign in again.": "Подключение ChatGPT истекло. Войдите снова.",
   "The operating system could not access the ChatGPT credential.": "Операционная система не смогла получить доступ к данным входа ChatGPT.",
-  "Sign in for Nano subscription models or connect an API provider in Settings.": "Войдите для доступа к моделям подписки Nano или подключите API-провайдера в настройках.",
+  "Sign in for Nano subscription models or connect an API provider in Settings.": "Войдите для доступа к моделям подписки Нано или подключите API-провайдера в настройках.",
   "Provider name": "Название провайдера",
   "API base URL": "Базовый URL API",
   "Model ID": "ID модели",

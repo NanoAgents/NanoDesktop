@@ -192,7 +192,7 @@ describe('Settings → Nano account', () => {
     expect(signedIn).toContain('Осталось кредитов: 18');
     expect(signedIn).toContain('Управление тарифом');
     expect(signedIn).toContain('Выйти');
-    expect(signedIn).toContain('aria-label="Показывать аватар Nano"');
+    expect(signedIn).toContain('aria-label="Показывать аватар Нано"');
     const safe = html(await started('signed-out'), true);
     expect(safe).toContain('Включён безопасный режим');
     expect(safe).toContain('Забыть сохранённый вход');
