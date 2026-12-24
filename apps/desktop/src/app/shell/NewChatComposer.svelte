@@ -55,6 +55,7 @@
   import { CHOICE_KEY, LAST_CHOICE_KEY, choiceFor, executorOf, readChoices, reconcileSelection, rememberedPipelineUsable, restoredSelection, startingExecutor, withChoice, withExecutorIn, type NewChatChoices, type NewChatSelection, type PipelineCandidate, type RememberedExecutor } from './newChatChoice';
   import { teammates } from '../team/teammatesStore.svelte';
   import type { FusionPairV1 } from '../../host-api/fusionClient';
+  import type { SwarmRecipeV1 } from '../../host-api/swarmClient';
   import type { NanoWebDialogAcceptedV2, NanoWebDialogOfferV1, NanoWebDialogV1 } from '../../../../../contracts/nano-web-dialog-v1';
   import { WEB_DIALOG_SELECTION, firstWebDialogRequest, webDialogApplies, webDialogOffered, type WebDialogSource } from './webDialogStart';
   // Only a signed-in Nano chat shows the Web dialog row, so it stays out of the first paint.
@@ -98,15 +99,21 @@
   let draft = $state.raw<TemplateDraft | undefined>();
   let draftLoading = $state(false);
   let draftError = $state('');
-  // Fusion (ADR-043): while on, the pair picker replaces the single-agent choices.
-  let fusionMode = $state(false);
+  // Fusion (ADR-043) or Swarm (ADR-104): their picker replaces the single-agent choices.
+  let chatMode = $state<'chat' | 'fusion' | 'swarm'>('chat');
+  const fusionMode = $derived(chatMode === 'fusion');
+  const swarmMode = $derived(chatMode === 'swarm');
+  const multiMode = $derived(chatMode !== 'chat');
   /** Simple offers no Fusion, but a bar that was in use stays: leaving the pair must not drop the focus with it. */
   let fusionUsed = $state(false);
   $effect(() => {
-    if (fusionMode) fusionUsed = true;
+    if (multiMode) fusionUsed = true;
   });
   let fusionPair = $state.raw<FusionPairV1 | undefined>();
   let fusionReady = $state(false);
+  let swarmRecipe = $state.raw<SwarmRecipeV1 | undefined>();
+  let swarmItems = $state('');
+  let swarmReady = $state(false);
   // A saved personal Web dialog this chat continues (see webDialogStart.ts). It belongs to its own project and a direct Nano chat.
   let webDialog = $state.raw<Omit<NanoWebDialogAcceptedV2, 'acknowledged'> | undefined>();
   let webDialogOpening = $state(false);
@@ -184,7 +191,7 @@
   const canUseDefaultModel = $derived(harness !== 'nano' || nanoAccount.availableModes.length > 0);
   const levels = $derived(model?.thinkingLevels ?? []);
   // Before a session exists only the manifest is known; the host decides at send.
-  const imageState = $derived(imageSupport(fusionMode && fusionPair ? fusionPair.lead.harness : harness, undefined));
+  const imageState = $derived(swarmMode ? { supported: false, reason: 'A swarm takes text only.' } : imageSupport(fusionMode && fusionPair ? fusionPair.lead.harness : harness, undefined));
   const trusted = $derived(Boolean(workspace && (workspace.personal || workspace.trust === 'trusted')));
   const catalogBlocked = $derived(Boolean(workspace) && !trusted);
   // Harness-native `$` mentions from the harness catalog (Codex skills).
@@ -700,7 +707,7 @@
   /** The harness that holds the chat: the pipeline's answering agent, else the direct pick. */
   const chatHarness = $derived<HarnessKind | ''>(usesPipeline ? (barDetail?.reply?.harness ?? harness) : harness);
   // Macros (ADR-060). A skill is written for the agent that reads the message: the Fusion lead, else the chat's agent.
-  const macroHarness = $derived<HarnessKind | ''>(fusionMode && fusionPair ? fusionPair.lead.harness : chatHarness);
+  const macroHarness = $derived<HarnessKind | ''>(swarmMode ? (swarmRecipe?.lead?.harness ?? '') : fusionMode && fusionPair ? fusionPair.lead.harness : chatHarness);
   const macroTokens = $derived(findMacroTokens(text, macros.list));
   const skillSyntax = $derived<SkillSyntax>({ skills: macroHarness === harness ? skillMentions : [], dollar: macroHarness ? composerSupport(macroHarness).skillMentions : false, ...(macroHarness === 'pi' ? { prefix: 'skill:' } : {}) });
   /** The message as it is sent. The expansion rules load only for a message that has a macro. */
@@ -744,7 +751,7 @@
     if (request?.harness !== 'nano' || request.workspaceId !== workspaceId) return;
     if (remoteMode || store.safeMode || !nanoAccount.availableModes.length || !available.some(item => item.kind === 'nano')) return;
     untrack(() => {
-      fusionMode = false;
+      chatMode = 'chat';
       chooseExecutor({ kind: 'direct', harness: 'nano' });
       store.newChatRequest = { workspaceId: request.workspaceId, seq: request.seq };
     });
@@ -757,7 +764,7 @@
   // Another project, agent, pipeline or Fusion pair means this chat no longer continues the dialog: its context is never sent elsewhere.
   $effect(() => {
     const current = webDialog;
-    if (current && !webDialogApplies(current, { workspaceId, harness, indirect: usesPipeline || fusionMode })) untrack(() => (webDialog = undefined));
+    if (current && !webDialogApplies(current, { workspaceId, harness, indirect: usesPipeline || multiMode })) untrack(() => (webDialog = undefined));
   });
 
   $effect(() => {
@@ -793,7 +800,7 @@
       if (workspaceId === dialog.workspaceId) workspaceId = previous;
       return false;
     }
-    fusionMode = false;
+    chatMode = 'chat';
     templateChoice = undefined;
     pipelineId = '';
     harness = WEB_DIALOG_SELECTION.harness;
@@ -959,7 +966,7 @@
     return offered;
   });
   // No entry, not even "More…", until at least one pipeline can really be chosen: a lone link to an empty tab is noise.
-  const offersPipelines = $derived(pipelinesAllowed && !interfaceMode.hides('pipelines') && !usesPipeline && !fusionMode && !webDialog && Boolean(workspaceId) && rowPipelines.length > 0);
+  const offersPipelines = $derived(pipelinesAllowed && !interfaceMode.hides('pipelines') && !usesPipeline && !multiMode && !webDialog && Boolean(workspaceId) && rowPipelines.length > 0);
 
   /** The menu gives the focus back to its button as it closes; what an entry opens takes the focus after that. */
   const afterMenu = (act: () => void): void => void setTimeout(act, 50);
@@ -968,7 +975,7 @@
   const addItems = $derived.by((): MenuEntry[] => {
     if (!offersPipelines && !offersWeb) return [];
     return [
-      { label: $t('Attach images or files'), icon: Paperclip, disabled: !workspaceId || !imageState.supported || (usesPipeline && !fusionMode), onSelect: pick },
+      { label: $t('Attach images or files'), icon: Paperclip, disabled: !workspaceId || !imageState.supported || (usesPipeline && !multiMode), onSelect: pick },
       ...(imageState.supported ? [] : [{ type: 'label' as const, label: $t(imageState.reason ?? 'This harness does not accept images in Nano Desktop.') }]),
       ...(offersPipelines ? [
         { type: 'separator' as const },
@@ -1020,7 +1027,7 @@
   const awaitingAccountDefault = $derived(!remoteMode && !nanoAccount.loaded && !nanoAccount.error
     && (!projectChoice?.harness || projectChoice.automaticHarness === true));
   // Images alone are a message: the host takes no empty text, so they go with a short line that says what to look at.
-  const imageOnly = $derived(!text.trim() && attachments.images.length > 0 && !(usesPipeline && !fusionMode));
+  const imageOnly = $derived(!text.trim() && attachments.images.length > 0 && !(usesPipeline && !multiMode) && !swarmMode);
   const imageOnlyText = $derived($t(attachments.images.length === 1 ? 'See the attached image.' : 'See the attached images.'));
   const canSend = $derived(
     (Boolean(text.trim()) || imageOnly) &&
@@ -1032,6 +1039,8 @@
       !webDialogOpening &&
       (webDialog
         ? Boolean(harness) && (modelKey ? explicitModelReady || catalogBlocked : canUseDefaultModel)
+        : swarmMode
+        ? swarmReady && !attachments.images.length
         : fusionMode
         ? fusionReady
         : executorPending
@@ -1240,6 +1249,23 @@
     }
   }
 
+  async function sendSwarm(): Promise<void> {
+    const recipe = swarmRecipe;
+    if (!recipe) return;
+    const request = { workspaceId, recipe, items: swarmItems, title: chatTitle(text) };
+    const goal = expanded(text, macros.list, skillSyntax);
+    const acknowledgeDraft = captureDraftAcknowledgement();
+    busy = true;
+    try {
+      const { startSwarm } = await import('../swarm/startSwarm');
+      await startSwarm(store, { ...request, goal: await goal });
+      acknowledgeDraft();
+    } catch (error) {
+      toasts.error($t('Could not start the chat'), $t(errorMessage(error)));
+    } finally {
+      busy = false;
+    }
+  }
   async function send(): Promise<void> {
     if (!canSend) return;
     if (workspace && !workspace.personal && workspace.trust !== 'trusted') {
@@ -1248,6 +1274,10 @@
     }
     if (webDialog) {
       await sendWebDialog();
+      return;
+    }
+    if (swarmMode) {
+      await sendSwarm();
       return;
     }
     if (fusionMode) {
@@ -1459,8 +1489,8 @@
     {workspaceId}
     {permissionMode}
     permissions={permissionItems}
-    worktree={!usesPipeline && !fusionMode && !remoteMode}
-    permissionsApply={!fusionMode}
+    worktree={!usesPipeline && !multiMode && !remoteMode}
+    permissionsApply={!multiMode}
     disabled={store.safeMode}
     onWorkspace={(value) => (workspaceId = value)}
     onPermission={(value) => {
@@ -1471,16 +1501,20 @@
 {/snippet}
 
 <div data-nano-composer="root" class="new-composer" class:phone-composer={remotePhone?.current}>
-{#if !remoteMode && (!interfaceMode.hides('fusion') || fusionMode || fusionUsed)}
+{#if !remoteMode && (!interfaceMode.hides('fusion') || multiMode || fusionUsed)}
   {#await loadFusionModeBar() then { default: FusionModeBar }}
     <FusionModeBar
       {workspaceId}
       {trusted}
       harnesses={fusionHarnesses}
       disabled={busy || store.safeMode}
-      bind:active={fusionMode}
+      bind:mode={chatMode}
       bind:pair={fusionPair}
       bind:ready={fusionReady}
+      preferred={harness}
+      bind:recipe={swarmRecipe}
+      bind:items={swarmItems}
+      bind:swarmReady
     />
   {/await}
 {/if}
@@ -1525,7 +1559,7 @@
       <view.default notices={attachments.notices} onDismiss={() => attachments.dismissNotices()} />
     {/await}
   {/if}
-  {#if usesPipeline && !fusionMode}
+  {#if usesPipeline && !multiMode}
     {#if templateChoice && draftLoading}
       <p class="composer__template"><Spinner size={12} /> {$t('Preparing the template…')}</p>
     {:else}
@@ -1616,11 +1650,11 @@
               <AttachButton menu={props} images={imageState} busy={attachments.busy || webDialogOpening || webOffersLoading} disabled={busy} />
             {/snippet}
           </Menu>
-        {:else}
-          <AttachButton images={imageState} busy={attachments.busy || webDialogOpening} disabled={busy || store.safeMode || !workspaceId || (usesPipeline && !fusionMode)} onPick={pick} />
+        {:else if !swarmMode}
+          <AttachButton images={imageState} busy={attachments.busy || webDialogOpening} disabled={busy || store.safeMode || !workspaceId || (usesPipeline && !multiMode)} onPick={pick} />
         {/if}
       {/if}
-      {#if !fusionMode}
+      {#if !multiMode}
       {#if lazyPipelines.code}
         {@const ExecutorPicker = lazyPipelines.code.ExecutorPicker}
         <ExecutorPicker
@@ -1661,7 +1695,7 @@
         data-nano-composer="send"
         onclick={submit}
         disabled={dictating ? busy : !canSend}
-        aria-label={dictating ? $t('Stop dictation and send') : $t('Start chat')}
+        aria-label={dictating ? $t('Stop dictation and send') : swarmMode ? $t('Start swarm') : $t('Start chat')}
       >
         {#if busy}<Spinner size={14} />{:else}<ArrowUp size={16} />{/if}
       </button>
@@ -1705,14 +1739,14 @@
     {$t(modelsError)}
     <button type="button" class="link" onclick={retryCatalog}>{$t('Retry')}</button>
   </p>
-{:else if !usesPipeline && !fusionMode && modelsResolved && !modelsLoading && !modelsProvisional && models.length === 0}
+{:else if !usesPipeline && !multiMode && modelsResolved && !modelsLoading && !modelsProvisional && models.length === 0}
   <p class="notice" role="status">
     {$t("This agent listed no models. Sign in or add a provider in the agent's own app, then try again.")}
     <button type="button" class="link" onclick={retryCatalog}>{$t('Retry')}</button>
   </p>
-{:else if !usesPipeline && !fusionMode && modelKey && modelsResolved && !model}
+{:else if !usesPipeline && !multiMode && modelKey && modelsResolved && !model}
   <p class="notice notice--error">{$t('Choose a model')}</p>
-{:else if resourceNotes.length && !modelsLoading && !fusionMode}
+{:else if resourceNotes.length && !modelsLoading && !multiMode}
   <p class="notice" role="status">
     {#each resourceNotes as note, index}{#if index > 0}{' '}{/if}{$t(note.key, note.args ?? [])}{/each}
     <button type="button" class="link" onclick={retryCatalog}>{$t('Retry')}</button>

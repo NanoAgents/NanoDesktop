@@ -171,6 +171,7 @@ fn session_config(
         agent_dir: None,
         kernel_python: None,
         coordination: false,
+        swarm: false,
         plugin_mcp_servers: Vec::new(),
         host_tools: setup.host_tools.clone(),
         nano: Some(launch),

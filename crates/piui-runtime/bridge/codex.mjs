@@ -255,6 +255,8 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
   // wins over the (older) history snapshot it raced with.
   let startupHold = true;
   const deferredNativeMessages = [];
+  let onThreadSettings;
+  let limitResetsAt;
   let startingTurn = false;
   let interruptStartingTurn = false;
   // Settles when a turn/start in flight is answered (or Codex exits): an
@@ -401,13 +403,14 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
     if (value === "interrupted" || value === "declined") return "interrupted";
     return "complete";
   };
+  const USAGE_LIMIT_MESSAGE = "A Codex usage limit prevents this turn.";
   const safeCodexErrorMessage = (error) => {
     const info = error?.codexErrorInfo;
     const tag = typeof info === "string" ? info : info && typeof info === "object" ? Object.keys(info)[0] : undefined;
     const detail = tag && typeof info?.[tag] === "object" ? info[tag] : undefined;
     const httpStatus = Number.isInteger(detail?.httpStatusCode) ? detail.httpStatusCode : undefined;
     if (tag === "unauthorized" || httpStatus === 401 || httpStatus === 403) return "Codex authentication is unavailable.";
-    if (["usageLimitExceeded", "sessionBudgetExceeded", "rateLimitExceeded"].includes(tag) || httpStatus === 429) return "A Codex usage limit prevents this turn.";
+    if (["usageLimitExceeded", "sessionBudgetExceeded", "rateLimitExceeded"].includes(tag) || httpStatus === 429) return USAGE_LIMIT_MESSAGE;
     if (tag === "flexUnavailable") return "The selected Codex service tier is unavailable.";
     if (tag === "tooManyDenials") return "Codex stopped this turn after too many denied actions.";
     if (tag === "contextWindowExceeded") return "This Codex thread exceeds the model context window.";
@@ -1511,9 +1514,22 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
     "execCommandApproval",
     "applyPatchApproval",
   ]);
+  const reportTurnError = (error) => {
+    const message = safeCodexErrorMessage(error);
+    if (message === USAGE_LIMIT_MESSAGE && limitResetsAt > Date.now() && limitResetsAt < 8.64e15) {
+      const block = {
+        id: `limit-${++blockSerial}`, kind: "custom", label: "Usage limit", title: "Codex usage limit", status: "failed",
+        text: `${message} It resets at ${new Date(limitResetsAt).toISOString()}.`,
+      };
+      blocks.set(block.id, block);
+      emit({ type: "block", block });
+    }
+    emit({ type: "error", message });
+  };
   const handleNotification = (message) => {
     const method = message.method;
     const params = message.params || {};
+    if (method === "thread/settings/updated") onThreadSettings?.(params);
     if ((!nativeId || startupHold) && method !== "thread/started" && (typeof params.threadId === "string" || typeof params.conversationId === "string")) {
       deferredNativeMessages.push(message);
       return;
@@ -1573,7 +1589,16 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
       accountEpoch += 1;
       issuedWindow = undefined;
     }
-    if (["account/rateLimits/updated", "account/gatewayOAuth/changed", "account/updated"].includes(method)) return;
+    if (method === "account/rateLimits/updated") {
+      // Only when a used-up window renews is kept, for the turn it stops.
+      const limits = isRecord(params.rateLimits) ? params.rateLimits : {};
+      const renewals = [limits.primary, limits.secondary]
+        .filter((window) => isRecord(window) && window.usedPercent >= 100 && Number.isSafeInteger(window.resetsAt) && window.resetsAt > 0)
+        .map((window) => window.resetsAt * 1000);
+      limitResetsAt = renewals.length ? Math.max(...renewals) : undefined;
+      return;
+    }
+    if (["account/gatewayOAuth/changed", "account/updated"].includes(method)) return;
     // Codex's own read receipts (0.163 sends one with every visible turn result
     // of a durable thread). PiUI keeps its own unread state; never shown.
     if (method === "thread/readState/changed") return;
@@ -1665,7 +1690,7 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
           // 0.163 can interrupt a turn with an error (`tooManyDenials`).
           if ((finalStatus === "failed" || (finalStatus === "interrupted" && params.turn?.error)) && !reportedTurnErrors.has(completedTurnId)) {
             reportedTurnErrors.add(completedTurnId);
-            emit({ type: "error", message: safeCodexErrorMessage(params.turn?.error) });
+            reportTurnError(params.turn?.error);
           }
           emit({
             type: "turnCompleted",
@@ -1794,7 +1819,7 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
       if (params.willRetry) return;
       // `turn/completed` follows and settles the status; the runtime is alive.
       if (typeof params.turnId === "string") reportedTurnErrors.add(params.turnId);
-      emit({ type: "error", message: safeCodexErrorMessage(params.error) });
+      reportTurnError(params.error);
       return;
     }
     if (method === "thread/tokenUsage/updated") {
@@ -2176,7 +2201,7 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
   };
 
   const initialize = await callDuringStartup("initialize", {
-    clientInfo: { name: "piui", title: "PiUI", version: "0.3.46" },
+    clientInfo: { name: "piui", title: "PiUI", version: "0.3.47" },
     capabilities: { experimentalApi: true, requestAttestation: false },
   });
   if (!isRecord(initialize) || typeof initialize.codexHome !== "string" || !path.isAbsolute(initialize.codexHome)) {
@@ -2844,7 +2869,8 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
   // servers (ADR-076): their processes run outside the sandbox, so a lead that
   // has none must not get them through its sidekick. Every configured server
   // is switched off for this thread; an unreadable configuration refuses.
-  if (config.backgroundTasks === false && (config.permissionMode === "read-only" || config.permissionMode === "workspace-write")) {
+  // A swarm runs without them too: they would start once per agent.
+  if (config.swarm === true || config.backgroundTasks === false && (config.permissionMode === "read-only" || config.permissionMode === "workspace-write")) {
     const refuse = () => cleanupStartupFailure(fail("unsupported-resource-policy", "Codex cannot prove that MCP servers are off for this sidekick."));
     const read = await readConfig().catch(() => undefined);
     if (!read?.config || typeof read.config !== "object") throw refuse();
@@ -2872,7 +2898,33 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
     },
     ...permissionParams,
   };
-  const { cwd: _startCwd, ...startThreadParams } = threadParams;
+  const { cwd: _startCwd, sandbox: _startSandbox, permissions: _startPermissions, ...sharedThreadParams } = threadParams;
+  // Codex records a repository as trusted in the person's config.toml when a
+  // thread that names its folder starts with write access. A shared app-server
+  // runs in no project, so its threads must name one: they start read-only and
+  // the granted access is raised on the open thread, which records nothing.
+  const startThreadParams = config.swarm === true
+    ? { ...sharedThreadParams, cwd: config.cwd, permissions: ":read-only", approvalPolicy: "never" }
+    : { ...sharedThreadParams, ...permissionParams };
+  const raisePermissions = async (thread) => {
+    let timer;
+    const applied = new Promise((resolve, reject) => {
+      onThreadSettings = (params) => { if (params.threadId === thread.thread.id && isRecord(params.threadSettings)) resolve(params.threadSettings); };
+      timer = setTimeout(() => reject(fail("unsupported-permission-mode", "Codex did not apply the requested permission mode.")), 15_000);
+    });
+    applied.catch(() => {});
+    try {
+      await callDuringStartup("thread/settings/update", {
+        threadId: thread.thread.id, approvalPolicy: "never",
+        ...(folderOnlySandbox ? { sandboxPolicy: sidekickWorkspacePolicy } : { permissions: permissionParams.permissions }),
+      });
+      const settings = await applied.catch((error) => { throw cleanupStartupFailure(error); });
+      return { ...thread, sandbox: settings.sandboxPolicy, activePermissionProfile: settings.activePermissionProfile, approvalPolicy: settings.approvalPolicy };
+    } finally {
+      clearTimeout(timer);
+      onThreadSettings = undefined;
+    }
+  };
   let opened;
   let forkedNativeThread = false;
   if (fork) {
@@ -2934,6 +2986,8 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
       });
   } else {
     opened = await callDuringStartup("thread/start", { ...startThreadParams, ephemeral: false, ...(dynamicTools.length ? { dynamicTools } : {}) });
+    if (config.swarm === true && isRecord(opened?.thread) && typeof opened.thread.id === "string"
+      && (config.permissionMode === "workspace-write" || config.permissionMode === "full-access")) opened = await raisePermissions(opened);
   }
   // The thread, its id and its effective cwd are required fields of the
   // thread/start and thread/resume responses of every known version.

@@ -29,10 +29,369 @@ async function runScenario(adapter, events, text) {
   await waitFor(() => events.slice(start).some((event) => event.type === "status" && event.status === "idle"));
 }
 
+const boardExtensionPath = (args) => {
+  for (let index = 0; index < args.length - 1; index += 1) {
+    if (args[index] === "-e" && args[index + 1].endsWith("pi-board.ts")) return args[index + 1];
+  }
+  return undefined;
+};
+
 test("Pi rejects per-session resource filtering before starting the native process", async () => {
   for (const kind of ["skill", "mcp"]) {
     await assert.rejects(createPiAdapter(config({ runtimeProgram: "must-not-launch", resourceRules: [{ kind, id: "canary", enabled: false }] }), () => {}), { bridgeCode: "unsupported-resource-policy" });
   }
+});
+
+test("Pi board host tool loads a session-scoped extension only for explicit hostTools board", async () => {
+  const plainRecording = await recordingConfig();
+  const plainEvents = [];
+  try {
+    const plain = await createPiAdapter(plainRecording.config({ sessionDir: plainRecording.directory }), (event) => plainEvents.push(event));
+    try {
+      const { args } = await plainRecording.launch();
+      assert.equal(boardExtensionPath(args), undefined);
+      assert.ok(!plainEvents.some((event) => event.type === "notice"));
+    } finally { await plain.dispose(); }
+  } finally { await rm(plainRecording.directory, { recursive: true, force: true }); }
+
+  const recording = await recordingConfig();
+  try {
+    const adapter = await createPiAdapter(
+      recording.config({ hostTools: ["board"], sessionDir: recording.directory }),
+      () => {},
+      undefined,
+      async () => ({ ok: true }),
+    );
+    try {
+      const { args } = await recording.launch();
+      const extensionPath = boardExtensionPath(args);
+      assert.ok(extensionPath, JSON.stringify(args));
+      assert.ok(!args.includes("--tools"), "an ordinary chat keeps Pi's own tool selection");
+      assert.ok(!args.includes("--no-tools"));
+      assert.ok(!args.includes("--no-extensions"));
+      const source = await readFile(extensionPath, "utf8");
+      const extension = await import(`data:text/javascript;base64,${Buffer.from(source).toString("base64")}`);
+      let definition;
+      extension.default({ registerTool(tool) { definition = tool; } });
+      assert.equal(definition.name, "board");
+      assert.equal(definition.label, "Project board");
+      assert.match(definition.description, /Manage this project's PiUI board/);
+      assert.deepEqual(definition.parameters.required, ["op"]);
+      assert.equal(definition.parameters.additionalProperties, false);
+      assert.ok(definition.parameters.properties.op.enum.includes("handoff"));
+
+      const inputCalls = [];
+      const updates = [];
+      const order = [];
+      const signal = new AbortController().signal;
+      const ui = (value) => ({ ui: { input: async (title, placeholder, options) => {
+        order.push("input");
+        inputCalls.push({ title, placeholder, signal: options?.signal });
+        return value;
+      } } });
+      const onUpdate = (partial) => { order.push("update"); updates.push(partial); };
+      const result = { ok: true, card: { number: 7 } };
+      const ok = await definition.execute("call-1", { op: "get", card: 7 }, signal, onUpdate, ui(JSON.stringify(result)));
+      assert.deepEqual(ok, { content: [{ type: "text", text: JSON.stringify(result) }], details: {} });
+      assert.deepEqual(updates, [{ content: [], details: { piuiBoardArgs: { op: "get", card: 7 } } }]);
+      assert.deepEqual(order, ["update", "input"], "validated arguments are reported before the UI input request");
+      assert.equal(inputCalls[0].title, "piui-board.v1:call-1");
+      assert.equal(inputCalls[0].placeholder, "");
+      assert.equal(inputCalls[0].signal, signal);
+      const refusal = { ok: false, code: "FORBIDDEN", message: "Not allowed." };
+      const denied = await definition.execute("call-2", { op: "get", card: 7 }, undefined, undefined, ui(JSON.stringify(refusal)));
+      assert.equal(denied.isError, true);
+      assert.equal(denied.content[0].text, JSON.stringify(refusal));
+      await assert.rejects(definition.execute("call-3", { op: "get", card: 7 }, undefined, undefined, ui(undefined)), /cancelled/u);
+      await assert.rejects(definition.execute("call-4", { op: "get", card: 7 }, undefined, undefined, ui("not json")), /invalid result/u);
+    } finally { await adapter.dispose(); }
+  } finally { await rm(recording.directory, { recursive: true, force: true }); }
+});
+
+test("Pi board tool preserves read-only and tool policy, and is never loaded with --no-tools", async () => {
+  const readOnlyRecording = await recordingConfig();
+  try {
+    const adapter = await createPiAdapter(
+      readOnlyRecording.config({ permissionMode: "read-only", hostTools: ["board"], sessionDir: readOnlyRecording.directory }),
+      () => {},
+      undefined,
+      async () => ({ ok: true }),
+    );
+    try {
+      const { args } = await readOnlyRecording.launch();
+      assert.equal(args[args.indexOf("--tools") + 1], "read,grep,find,ls,board");
+      assert.ok(args.includes("--no-extensions"));
+      assert.ok(boardExtensionPath(args));
+    } finally { await adapter.dispose(); }
+  } finally { await rm(readOnlyRecording.directory, { recursive: true, force: true }); }
+
+  for (const [allowedTools, expected] of [[["read"], "read,board"], [["board"], "board"]]) {
+    const recording = await recordingConfig();
+    try {
+      const adapter = await createPiAdapter(
+        recording.config({ allowedTools, hostTools: ["board"], sessionDir: recording.directory }),
+        () => {},
+        undefined,
+        async () => ({ ok: true }),
+      );
+      try {
+        const { args } = await recording.launch();
+        assert.equal(args[args.indexOf("--tools") + 1], expected, JSON.stringify(allowedTools));
+        assert.ok(boardExtensionPath(args));
+      } finally { await adapter.dispose(); }
+    } finally { await rm(recording.directory, { recursive: true, force: true }); }
+  }
+  await assert.rejects(
+    createPiAdapter(config({ runtimeProgram: "must-not-launch", allowedTools: ["board"] }), () => {}),
+    { bridgeCode: "unsupported-policy" },
+  );
+
+  const missingCallback = await recordingConfig();
+  const missingEvents = [];
+  try {
+    const adapter = await createPiAdapter(
+      missingCallback.config({ hostTools: ["board"], sessionDir: missingCallback.directory }),
+      (event) => missingEvents.push(event),
+    );
+    try {
+      const { args } = await missingCallback.launch();
+      assert.equal(boardExtensionPath(args), undefined);
+      assert.deepEqual(missingEvents.filter((event) => event.type === "notice"), [{ type: "notice", code: "unsupported-board-tool" }]);
+    } finally { await adapter.dispose(); }
+  } finally { await rm(missingCallback.directory, { recursive: true, force: true }); }
+
+  const noTools = await recordingConfig();
+  const noToolsEvents = [];
+  try {
+    const adapter = await createPiAdapter(
+      noTools.config({ permissionMode: "read-only", allowedTools: [], hostTools: ["board"], sessionDir: noTools.directory }),
+      (event) => noToolsEvents.push(event),
+      undefined,
+      async () => ({ ok: true }),
+    );
+    try {
+      const { args } = await noTools.launch();
+      assert.ok(args.includes("--no-tools"));
+      assert.ok(args.includes("--no-extensions"));
+      assert.equal(boardExtensionPath(args), undefined);
+      assert.deepEqual(noToolsEvents.filter((event) => event.type === "notice"), [{ type: "notice", code: "unsupported-board-tool" }]);
+    } finally { await adapter.dispose(); }
+  } finally { await rm(noTools.directory, { recursive: true, force: true }); }
+});
+
+test("Pi board tool routes native calls through boardRequest and returns its result", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "piui-pi-board-"));
+  const calls = [];
+  const events = [];
+  const adapter = await createPiAdapter(
+    config({ hostTools: ["board"], sessionDir: directory }),
+    (event) => events.push(event),
+    undefined,
+    async (operation, metadata) => {
+      calls.push({ operation, metadata });
+      return { ok: true, card: { number: 7, title: "Do it" } };
+    },
+  );
+  try {
+    await runScenario(adapter, events, "board");
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].operation, { op: "get", card: 7 });
+    assert.equal(calls[0].metadata.toolCallId, "call-board");
+    assert.ok(calls[0].metadata.signal instanceof AbortSignal);
+    const tool = (await adapter.snapshot()).blocks.find((block) => block.kind === "tool" && block.toolName === "board");
+    assert.equal(tool.status, "complete");
+    assert.equal(tool.title, "board: op: get, card: 7");
+    assert.equal(tool.text, JSON.stringify({ ok: true, card: { number: 7, title: "Do it" } }));
+  } finally { await adapter.dispose(); await rm(directory, { recursive: true, force: true }); }
+});
+
+test("Pi board tool accepts Pi-coerced card strings and rejects spoofed UI frame payloads", async () => {
+  for (const scenario of ["board-card-string", "board-card-string-raw"]) {
+    const directory = await mkdtemp(join(tmpdir(), "piui-pi-board-coerce-"));
+    const calls = [];
+    const events = [];
+    const adapter = await createPiAdapter(
+      config({ hostTools: ["board"], sessionDir: directory }),
+      (event) => events.push(event),
+      undefined,
+      async (operation, metadata) => {
+        calls.push({ operation, metadata });
+        return { ok: true, card: { number: 7 } };
+      },
+    );
+    try {
+      await runScenario(adapter, events, scenario);
+      assert.equal(calls.length, 1, scenario);
+      assert.deepEqual(calls[0].operation, { op: "get", card: 7 }, scenario);
+      const tool = (await adapter.snapshot()).blocks.find((block) => block.kind === "tool" && block.toolName === "board");
+      assert.equal(tool.status, "complete");
+      assert.equal(tool.text, JSON.stringify({ ok: true, card: { number: 7 } }));
+      assert.doesNotMatch(JSON.stringify(tool), /piuiBoardArgs/);
+    } finally { await adapter.dispose(); await rm(directory, { recursive: true, force: true }); }
+  }
+
+  for (const scenario of ["board-spoofed-operation", "board-spoofed-operation-raw"]) {
+    const directory = await mkdtemp(join(tmpdir(), "piui-pi-board-spoof-"));
+    const calls = [];
+    const events = [];
+    const adapter = await createPiAdapter(
+      config({ hostTools: ["board"], sessionDir: directory }),
+      (event) => events.push(event),
+      undefined,
+      async (operation) => {
+        calls.push(operation);
+        return { ok: true };
+      },
+    );
+    try {
+      // The frame's placeholder tries to inject a different operation; the
+      // bridge refuses the frame without forwarding either operation.
+      await runScenario(adapter, events, scenario);
+      assert.deepEqual(calls, [], scenario);
+      const tool = (await adapter.snapshot()).blocks.find((block) => block.kind === "tool" && block.toolName === "board");
+      assert.equal(tool.status, "failed");
+      assert.equal(tool.text, "The board request was cancelled.");
+    } finally { await adapter.dispose(); await rm(directory, { recursive: true, force: true }); }
+  }
+});
+
+test("Pi board tool rejects invalid or spoofed operations without reaching the host", async () => {
+  for (const scenario of ["board-operation-invalid", "board-operation-invalid-raw"]) {
+    const directory = await mkdtemp(join(tmpdir(), "piui-pi-board-invalid-op-"));
+    const events = [];
+    let calls = 0;
+    const adapter = await createPiAdapter(
+      config({ hostTools: ["board"], sessionDir: directory }),
+      (event) => events.push(event),
+      undefined,
+      async () => { calls += 1; return { ok: true }; },
+    );
+    try {
+      await runScenario(adapter, events, scenario);
+      assert.equal(calls, 0, scenario);
+      const tool = (await adapter.snapshot()).blocks.find((block) => block.kind === "tool" && block.toolName === "board");
+      assert.equal(tool.status, "failed");
+      assert.equal(tool.text, JSON.stringify({
+        ok: false,
+        code: "invalid-board-operation",
+        message: "The board operation is invalid. Check `op` and its fields.",
+      }));
+    } finally { await adapter.dispose(); await rm(directory, { recursive: true, force: true }); }
+  }
+});
+
+test("Pi board tool returns host and bridge failures as failed JSON tool results", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "piui-pi-board-error-"));
+  try {
+    const events = [];
+    const refusal = { ok: false, code: "FORBIDDEN", message: "Not allowed." };
+    const adapter = await createPiAdapter(
+      config({ hostTools: ["board"], sessionDir: directory }),
+      (event) => events.push(event),
+      undefined,
+      async () => refusal,
+    );
+    try {
+      await runScenario(adapter, events, "board-denied");
+      const tool = (await adapter.snapshot()).blocks.find((block) => block.kind === "tool" && block.toolName === "board");
+      assert.equal(tool.status, "failed");
+      assert.equal(tool.text, JSON.stringify(refusal));
+    } finally { await adapter.dispose(); }
+
+    const rejectionEvents = [];
+    const rejecting = await createPiAdapter(
+      config({ hostTools: ["board"], sessionDir: directory }),
+      (event) => rejectionEvents.push(event),
+      undefined,
+      async () => { throw Object.assign(new Error("raw private details"), { bridgeCode: "board-cancelled", safeMessage: "The board request was cancelled." }); },
+    );
+    try {
+      await runScenario(rejecting, rejectionEvents, "board");
+      const tool = (await rejecting.snapshot()).blocks.find((block) => block.kind === "tool" && block.toolName === "board");
+      assert.equal(tool.status, "failed");
+      assert.equal(tool.text, JSON.stringify({ ok: false, code: "board-cancelled", message: "The board request was cancelled." }));
+      assert.doesNotMatch(JSON.stringify(rejectionEvents), /raw private details/);
+    } finally { await rejecting.dispose(); }
+
+    const malformedEvents = [];
+    const malformed = await createPiAdapter(
+      config({ hostTools: ["board"], sessionDir: directory }),
+      (event) => malformedEvents.push(event),
+      undefined,
+      async () => ({ card: 7 }),
+    );
+    try {
+      await runScenario(malformed, malformedEvents, "board-invalid");
+      const tool = (await malformed.snapshot()).blocks.find((block) => block.kind === "tool" && block.toolName === "board");
+      assert.equal(tool.status, "failed");
+      assert.equal(tool.text, JSON.stringify({ ok: false, code: "board-failed", message: "The board returned an invalid result." }));
+    } finally { await malformed.dispose(); }
+  } finally { await rm(directory, { recursive: true, force: true }); }
+});
+
+test("Pi board tool cancels cleanly on interrupt and dispose", async () => {
+  for (const mode of ["interrupt", "dispose"]) {
+    const directory = await mkdtemp(join(tmpdir(), "piui-pi-board-cancel-"));
+    const events = [];
+    let received;
+    let aborted = false;
+    const adapter = await createPiAdapter(
+      config({ hostTools: ["board"], sessionDir: directory }),
+      (event) => events.push(event),
+      undefined,
+      (operation, metadata) => {
+        received = { operation, metadata };
+        return new Promise((_resolve, reject) => {
+          metadata.signal.addEventListener("abort", () => {
+            aborted = true;
+            reject(Object.assign(new Error("cancelled"), { bridgeCode: "board-cancelled", safeMessage: "The board request was cancelled." }));
+          }, { once: true });
+        });
+      },
+    );
+    try {
+      const start = events.length;
+      await adapter.prompt({ text: "board-cancel", mode: "prompt" });
+      await waitFor(() => received);
+      if (mode === "interrupt") {
+        await adapter.interrupt();
+        await waitFor(() => events.slice(start).some((event) => event.type === "status" && event.status === "idle"));
+      } else {
+        await adapter.dispose();
+      }
+      await waitFor(() => aborted);
+    } finally { await adapter.dispose(); await rm(directory, { recursive: true, force: true }); }
+  }
+});
+
+test("Pi reserves the board UI prefix only when the board is enabled", async () => {
+  const events = [];
+  const adapter = await createPiAdapter(config(), (event) => events.push(event));
+  try {
+    await runScenario(adapter, events, "board-forged");
+    const approval = events.find((event) => event.type === "approval")?.approval;
+    assert.ok(approval, "the prefix is treated as an ordinary extension input when board is off");
+    assert.equal(approval.title, "piui-board.v1:forged-board-call");
+    assert.equal((await adapter.snapshot()).title, "Fixture", "the bridge did not consume the frame as a board call");
+  } finally { await adapter.dispose(); }
+});
+
+test("Pi board tool refuses spoofed board input without an active tool call", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "piui-pi-board-forged-"));
+  const events = [];
+  let calls = 0;
+  const adapter = await createPiAdapter(
+    config({ hostTools: ["board"], sessionDir: directory }),
+    (event) => events.push(event),
+    undefined,
+    async () => { calls += 1; return { ok: true }; },
+  );
+  try {
+    await runScenario(adapter, events, "board-forged");
+    await waitFor(async () => (await adapter.snapshot()).title === "ui:cancelled");
+    assert.equal(calls, 0);
+    assert.ok(!events.some((event) => event.type === "approval" || event.type === "extensionUi"));
+  } finally { await adapter.dispose(); await rm(directory, { recursive: true, force: true }); }
 });
 
 test("Pi registers session MCP servers through a host-written extension", async () => {

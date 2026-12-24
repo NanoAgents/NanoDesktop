@@ -2,7 +2,7 @@
   import Settings2 from '@lucide/svelte/icons/settings-2';
   import { t } from '../../features/locale/language';
   import { Button, Checkbox, Popover, Segmented, toasts } from '../../lib/ui';
-  import { DEFAULT_BOARD_SETTINGS, type BoardAgentModeV1, type BoardSettingsV1 } from '../../host-api/boardClient';
+  import { DEFAULT_BOARD_SETTINGS, piBoardToolEnabled, type BoardAgentModeV1, type BoardSettingsV1 } from '../../host-api/boardClient';
   import { errorMessage } from '../workspaceStore.svelte';
   import type { BoardStore } from './boardStore.svelte';
   import { PERMISSION_COPY } from './boardModel';
@@ -24,7 +24,9 @@
   async function save(): Promise<void> {
     busy = true;
     try {
-      await board.updateSettings($state.snapshot(draft));
+      const current = $state.snapshot(draft);
+      const settings: BoardSettingsV1 = { ...current, piBoardTool: piBoardToolEnabled(current) };
+      await board.updateSettings(settings);
       toasts.success($t('Board settings saved'));
       open = false;
     } catch (error) {
@@ -78,6 +80,14 @@
         />
       {/each}
     </fieldset>
+    <div class="group">
+      <Checkbox
+        label={$t('Enable board tool for Pi (new sessions)')}
+        description={$t('Chat permissions also apply.')}
+        checked={piBoardToolEnabled(draft)}
+        onCheckedChange={(checked) => (draft.piBoardTool = checked)}
+      />
+    </div>
     <div class="group">
       <label class="group__label" for="board-max-runs">{$t('Runs at the same time')}</label>
       <input

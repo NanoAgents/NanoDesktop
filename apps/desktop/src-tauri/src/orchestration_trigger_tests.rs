@@ -9,8 +9,8 @@ use crate::orchestration_api::{
     StartRunRequest, save_graph, save_schedule, set_schedule_enabled,
 };
 use crate::orchestration_schedule::{
-    IntervalUnit, MissedRunPolicy, OverlapPolicy, ScheduleDefinition, ScheduleOccurrenceOutcome,
-    ScheduleSnapshot, ScheduleTrigger,
+    BoardTarget, IntervalUnit, MissedRunPolicy, OverlapPolicy, ScheduleDefinition,
+    ScheduleOccurrenceOutcome, ScheduleSnapshot, ScheduleTrigger,
 };
 use piui_orchestration::{
     CompletionOutcome, Coordinator, MAX_TRIGGER_CHAIN_DEPTH, NativeExecutionReference, RunTrigger,
@@ -154,7 +154,38 @@ fn definition(id: &str, target: &str, trigger: ScheduleTrigger) -> ScheduleDefin
         missed_run_policy: MissedRunPolicy::Skip,
         overlap_policy: OverlapPolicy::Skip,
         inputs: BTreeMap::new(),
+        board_target: None,
     }
+}
+
+fn board_system(id: &str) -> SaveGraphRequest {
+    serde_json::from_value(json!({
+        "workspaceId": WORKSPACE,
+        "profiles": [{"workspaceId": WORKSPACE, "value": {"id": format!("{id}-agent"), "name": "Agent", "harness": "codex", "model": "model", "permissionMode": "read-only", "instructions": "", "toolPolicy": {"rules": []}, "allowedSpawnProfileIds": []}}],
+        "team": {"workspaceId": WORKSPACE, "value": {"id": format!("{id}-team"), "name": id, "members": [{"id": "node", "profileId": format!("{id}-agent")}], "sendEdges": [], "observeEdges": [], "orchestratorMemberId": "node"}},
+        "pipeline": {"workspaceId": WORKSPACE, "value": {"id": format!("{id}-pipeline"), "name": id,
+            "steps": [{"id": "node", "name": "Task", "assignedMemberId": "node", "instructions": "Work on {{input.message}}", "dependencyStepIds": []}],
+            "inputs": [{"name": "message", "label": "Message", "kind": "long-text", "required": true}]}},
+        "command": {"workspaceId": WORKSPACE, "value": {"id": id, "name": id, "teamId": format!("{id}-team"), "pipelineId": format!("{id}-pipeline")}}
+    }))
+    .expect("valid board system")
+}
+
+fn teammate_draft(handle: &str, command: &str) -> crate::teammates_api::TeammateDraftV1 {
+    serde_json::from_value(json!({
+        "handle": handle,
+        "name": "Board worker",
+        "color": "#7c3aed",
+        "avatar": "BW",
+        "role": "Works scheduled board items.",
+        "body": {"type": "pipeline", "launchCommandId": command},
+        "cardInput": {"type": "auto"},
+        "board": {"read": true, "comment": true, "create": true, "move": false, "claim": false, "assign": true},
+        "maxConcurrentRuns": 1,
+        "wake": {"onAssign": "never", "onMention": false},
+        "enabled": true
+    }))
+    .expect("valid teammate draft")
 }
 
 fn run_finished(source: &str, outcomes: &[FinishedOutcome]) -> ScheduleTrigger {
@@ -917,6 +948,723 @@ fn firing_identity_is_stable_per_cause() {
     assert_eq!(
         files.cause_key(),
         format!("files:{}", wall.timestamp_millis())
+    );
+}
+
+#[test]
+fn board_linked_automations_validate_and_recheck_targets_and_copy_link_on_start() {
+    let fixture = Fixture::new();
+    save_graph(&fixture.state, board_system("board")).expect("saves board system");
+    let saved_at = "2026-09-28T10:00:00.000Z";
+    let teammate = crate::teammates_api::save_teammate(
+        &fixture.state,
+        WORKSPACE,
+        teammate_draft("worker", "board"),
+        saved_at,
+    )
+    .expect("saves teammate");
+    let target = BoardTarget {
+        teammate_id: teammate.id.clone(),
+        teammate_revision: teammate.revision,
+        ..BoardTarget::default()
+    };
+    let inputs = || -> BTreeMap<String, serde_json::Value> {
+        BTreeMap::from([("message".into(), json!("Scheduled board work"))])
+    };
+    let save = |value: ScheduleDefinition| {
+        save_schedule(
+            &fixture.state,
+            SaveScheduleRequest {
+                workspace_id: WORKSPACE.into(),
+                expected_revision: None,
+                value,
+            },
+        )
+    };
+    let enable = |id: &str, revision: u64| {
+        set_schedule_enabled(
+            &fixture.state,
+            SetScheduleEnabledRequest {
+                workspace_id: WORKSPACE.into(),
+                id: id.into(),
+                expected_revision: revision,
+                enabled: true,
+            },
+        )
+    };
+
+    let anchor = at("2026-09-27T10:00:00Z");
+    let mut timed = definition(
+        "board-hourly",
+        "board",
+        ScheduleTrigger::Interval {
+            every: 1,
+            unit: IntervalUnit::Hours,
+            anchor_at: anchor,
+            time_zone: "UTC".into(),
+        },
+    );
+    timed.inputs = inputs();
+    timed.board_target = Some(target.clone());
+
+    let mut allow = timed.clone();
+    allow.id = "board-allow".into();
+    allow.overlap_policy = OverlapPolicy::Allow;
+    assert_eq!(save(allow).map(|_| ()).unwrap_err().code, "invalid");
+
+    let mut no_inputs = timed.clone();
+    no_inputs.id = "board-no-inputs".into();
+    no_inputs.inputs = BTreeMap::new();
+    assert_eq!(save(no_inputs).map(|_| ()).unwrap_err().code, "invalid");
+
+    let mut wrong_command = timed.clone();
+    wrong_command.id = "board-wrong-command".into();
+    wrong_command.launch_command_id = "deploy".into();
+    assert_eq!(save(wrong_command).map(|_| ()).unwrap_err().code, "invalid");
+
+    let mut stale_revision = timed.clone();
+    stale_revision.id = "board-stale-revision".into();
+    stale_revision.board_target = Some(BoardTarget {
+        teammate_revision: teammate.revision + 1,
+        ..target.clone()
+    });
+    assert_eq!(
+        save(stale_revision).map(|_| ()).unwrap_err().code,
+        "invalid"
+    );
+
+    let saved = save(timed.clone()).expect("saves timed board automation");
+    let enabled = enable("board-hourly", saved.revision).expect("enables timed");
+    let claim = fixture
+        .state
+        .claim_due_schedule(
+            WORKSPACE,
+            "board-hourly",
+            enabled.revision,
+            anchor,
+            anchor,
+            None,
+        )
+        .expect("claims timed");
+    let run = claim.run.clone().expect("starts timed run");
+    let occurrence = claim.schedule.last_occurrence.clone().expect("occurrence");
+    assert_eq!(occurrence.outcome, ScheduleOccurrenceOutcome::Started);
+    assert_eq!(occurrence.board_target, Some(target.clone()));
+    assert_eq!(occurrence.run_id.as_deref(), Some(run.id()));
+    assert_eq!(
+        occurrence.id.as_str(),
+        run.id(),
+        "run id stays the occurrence id"
+    );
+    assert_eq!(
+        run.inputs().get("message"),
+        Some(&json!("Scheduled board work")),
+        "the schedule's supplied input is used, never synthesized"
+    );
+    assert_eq!(
+        run.trigger(),
+        Some(&RunTrigger::Schedule {
+            schedule_id: "board-hourly".into(),
+            schedule_name: "Automation board-hourly".into(),
+            occurrence_id: occurrence.id.clone(),
+        })
+    );
+
+    let mut event = definition(
+        "board-event",
+        "board",
+        run_finished("build", &[FinishedOutcome::Succeeded]),
+    );
+    event.inputs = inputs();
+    event.board_target = Some(target.clone());
+    let saved_event = save(event).expect("saves event board automation");
+    let enabled_event = enable("board-event", saved_event.revision).expect("enables event");
+    let event_time = at("2026-09-27T10:01:00Z");
+    let firing = EventFiring {
+        workspace_id: WORKSPACE.into(),
+        schedule_id: "board-event".into(),
+        trigger_revision: enabled_event.trigger_revision,
+        cause: EventCause::RunFinished {
+            source_run_id: "build-happy".into(),
+        },
+        observed_at: event_time,
+        chain_depth: 1,
+    };
+    let (event_schedule, event_run) = fixture
+        .claim_run(&firing, event_time)
+        .expect("claims event");
+    let event_run = event_run.expect("starts event run");
+    let event_occurrence = event_schedule
+        .last_occurrence
+        .clone()
+        .expect("event occurrence");
+    assert_eq!(event_occurrence.outcome, ScheduleOccurrenceOutcome::Started);
+    assert_eq!(event_occurrence.board_target, Some(target.clone()));
+    assert_eq!(event_occurrence.run_id.as_deref(), Some(event_run.id()));
+    assert_eq!(event_run.id(), event_occurrence.id.as_str());
+    assert!(
+        matches!(
+            event_run.trigger(),
+            Some(RunTrigger::Event {
+                schedule_id,
+                occurrence_id,
+                event: RunTriggerEvent::RunFinished,
+                chain_depth: 1,
+                ..
+            }) if schedule_id.as_str() == "board-event"
+                && occurrence_id.as_str() == event_run.id()
+        ),
+        "the normal event trigger shape is unchanged"
+    );
+
+    let mut disabled = definition(
+        "board-enable-stale",
+        "board",
+        files_changed(&["src/**"], &[], 10),
+    );
+    disabled.inputs = inputs();
+    disabled.board_target = Some(target.clone());
+    let disabled_saved = save(disabled).expect("saves disabled board automation");
+
+    let mut draft = teammate_draft("worker", "board");
+    draft.id = Some(teammate.id.clone());
+    draft.expected_revision = Some(teammate.revision);
+    draft.name = "Renamed worker".into();
+    let updated = crate::teammates_api::save_teammate(
+        &fixture.state,
+        WORKSPACE,
+        draft,
+        "2026-09-28T10:05:00.000Z",
+    )
+    .expect("updates teammate revision");
+    assert_eq!(updated.revision, teammate.revision + 1);
+
+    assert_eq!(
+        enable("board-enable-stale", disabled_saved.revision)
+            .map(|_| ())
+            .unwrap_err()
+            .code,
+        "invalid",
+        "enabling rechecks the stored target revision"
+    );
+    let mut stale_save = timed.clone();
+    stale_save.id = "board-stale-save".into();
+    assert_eq!(
+        save(stale_save).map(|_| ()).unwrap_err().code,
+        "invalid",
+        "saving rechecks the target revision"
+    );
+
+    let due = claim.schedule.next_due_at.expect("next due");
+    let stale_timed = fixture
+        .state
+        .claim_due_schedule(
+            WORKSPACE,
+            "board-hourly",
+            claim.schedule.revision,
+            due,
+            anchor,
+            None,
+        )
+        .expect("records stale timed claim");
+    assert!(stale_timed.run.is_none());
+    let occurrence = stale_timed
+        .schedule
+        .last_occurrence
+        .clone()
+        .expect("occurrence");
+    assert_eq!(occurrence.outcome, ScheduleOccurrenceOutcome::Failed);
+    assert_eq!(
+        occurrence.failure_code.as_deref(),
+        Some("launch-command-changed")
+    );
+    assert_eq!(occurrence.board_target, None);
+    assert!(!stale_timed.schedule.enabled);
+
+    let stale_firing = EventFiring {
+        workspace_id: WORKSPACE.into(),
+        schedule_id: "board-event".into(),
+        trigger_revision: enabled_event.trigger_revision,
+        cause: EventCause::RunFinished {
+            source_run_id: "build-stale".into(),
+        },
+        observed_at: seconds(event_time, 100),
+        chain_depth: 1,
+    };
+    let (stale_event, stale_event_run) = fixture
+        .claim_run(&stale_firing, seconds(event_time, 100))
+        .expect("records stale event claim");
+    assert!(stale_event_run.is_none());
+    let occurrence = stale_event.last_occurrence.clone().expect("occurrence");
+    assert_eq!(occurrence.outcome, ScheduleOccurrenceOutcome::Failed);
+    assert_eq!(
+        occurrence.failure_code.as_deref(),
+        Some("launch-command-changed")
+    );
+    assert_eq!(occurrence.board_target, None);
+    assert!(!stale_event.enabled);
+
+    let store = fixture.snapshot();
+    let workspace = store.workspace(WORKSPACE).expect("workspace");
+    for id in ["board-hourly", "board-event"] {
+        let schedule = workspace
+            .schedules
+            .iter()
+            .find(|schedule| schedule.value.id == id)
+            .expect("stored board schedule");
+        assert!(!schedule.enabled);
+        assert_eq!(schedule.enabled_launch_command_revision, None);
+    }
+}
+
+#[test]
+fn automation_board_root_resolves_the_started_run_and_revokes_stale_targets() {
+    let fixture = Fixture::new();
+    save_graph(&fixture.state, board_system("board")).expect("saves board system");
+    let teammate = crate::teammates_api::save_teammate(
+        &fixture.state,
+        WORKSPACE,
+        teammate_draft("worker", "board"),
+        "2026-09-28T10:00:00.000Z",
+    )
+    .expect("saves teammate");
+    let target = BoardTarget {
+        teammate_id: teammate.id.clone(),
+        teammate_revision: teammate.revision,
+        ..BoardTarget::default()
+    };
+    let anchor = at("2026-09-27T10:00:00Z");
+    let mut timed = definition(
+        "board-resolve",
+        "board",
+        ScheduleTrigger::Interval {
+            every: 1,
+            unit: IntervalUnit::Hours,
+            anchor_at: anchor,
+            time_zone: "UTC".into(),
+        },
+    );
+    timed.inputs = BTreeMap::from([("message".into(), json!("Scheduled board work"))]);
+    timed.board_target = Some(target.clone());
+    let saved = save_schedule(
+        &fixture.state,
+        SaveScheduleRequest {
+            workspace_id: WORKSPACE.into(),
+            expected_revision: None,
+            value: timed,
+        },
+    )
+    .expect("saves schedule");
+    let enabled = set_schedule_enabled(
+        &fixture.state,
+        SetScheduleEnabledRequest {
+            workspace_id: WORKSPACE.into(),
+            id: "board-resolve".into(),
+            expected_revision: saved.revision,
+            enabled: true,
+        },
+    )
+    .expect("enables");
+    let claim = fixture
+        .state
+        .claim_due_schedule(
+            WORKSPACE,
+            "board-resolve",
+            enabled.revision,
+            anchor,
+            anchor,
+            None,
+        )
+        .expect("claims");
+    let run = claim.run.expect("starts run");
+    let snapshot = fixture.snapshot();
+    let workspace = snapshot.workspace(WORKSPACE).expect("workspace");
+    let root = crate::orchestration_api::automation_board_root(workspace, &run)
+        .expect("resolves")
+        .expect("board root");
+    assert_eq!(root.schedule_name, "Automation board-resolve");
+    assert_eq!(root.teammate_id, teammate.id);
+
+    let mut draft = teammate_draft("worker", "board");
+    draft.id = Some(teammate.id.clone());
+    draft.expected_revision = Some(teammate.revision);
+    draft.name = "Renamed worker".into();
+    crate::teammates_api::save_teammate(
+        &fixture.state,
+        WORKSPACE,
+        draft,
+        "2026-09-28T10:05:00.000Z",
+    )
+    .expect("bumps teammate revision");
+    let snapshot = fixture.snapshot();
+    let workspace = snapshot.workspace(WORKSPACE).expect("workspace");
+    let stale = crate::orchestration_api::automation_board_root(workspace, &run);
+    assert_eq!(stale, Err("board-target-invalid"));
+}
+
+#[test]
+fn board_run_engine_observes_a_finished_automation_root_and_finishes_its_card() {
+    use crate::board::BoardService;
+    use crate::board::ops::RunEnd;
+    use crate::board::store::MemoryBoardStore;
+    use crate::board_runs::BoardRunCore;
+    let fixture = Fixture::new();
+    save_graph(&fixture.state, board_system("board")).expect("saves board system");
+    let teammate = crate::teammates_api::save_teammate(
+        &fixture.state,
+        WORKSPACE,
+        teammate_draft("worker", "board"),
+        "2026-09-28T10:00:00.000Z",
+    )
+    .expect("saves teammate");
+    let anchor = at("2026-09-27T10:00:00Z");
+    let mut timed = definition(
+        "board-engine",
+        "board",
+        ScheduleTrigger::Interval {
+            every: 1,
+            unit: IntervalUnit::Hours,
+            anchor_at: anchor,
+            time_zone: "UTC".into(),
+        },
+    );
+    timed.inputs = BTreeMap::from([("message".into(), json!("Plan the week"))]);
+    timed.board_target = Some(BoardTarget {
+        teammate_id: teammate.id.clone(),
+        teammate_revision: teammate.revision,
+        ..BoardTarget::default()
+    });
+    let saved = save_schedule(
+        &fixture.state,
+        SaveScheduleRequest {
+            workspace_id: WORKSPACE.into(),
+            expected_revision: None,
+            value: timed,
+        },
+    )
+    .expect("saves schedule");
+    let enabled = set_schedule_enabled(
+        &fixture.state,
+        SetScheduleEnabledRequest {
+            workspace_id: WORKSPACE.into(),
+            id: "board-engine".into(),
+            expected_revision: saved.revision,
+            enabled: true,
+        },
+    )
+    .expect("enables");
+    let claim = fixture
+        .state
+        .claim_due_schedule(
+            WORKSPACE,
+            "board-engine",
+            enabled.revision,
+            anchor,
+            anchor,
+            None,
+        )
+        .expect("claims");
+    let run = claim.run.expect("starts run");
+    let service = BoardService::new(Box::new(MemoryBoardStore::default()), false);
+    service.set_enabled(WORKSPACE, true).expect("enables board");
+    let root = service
+        .ensure_automation_root(
+            WORKSPACE,
+            run.id(),
+            "Automation board-engine",
+            &teammate.id,
+            false,
+        )
+        .expect("creates root");
+    let mut core = BoardRunCore::default();
+    assert!(
+        core.observe(&fixture.snapshot()).is_empty(),
+        "active root is not finished"
+    );
+    fixture.succeed(run.id());
+    let finished = core.observe(&fixture.snapshot());
+    assert_eq!(finished.len(), 1, "{finished:?}");
+    assert_eq!(finished[0].card_id, root.id);
+    assert_eq!(finished[0].run_id, run.id());
+    assert_eq!(finished[0].teammate_id, teammate.id);
+    service
+        .finish_run(
+            WORKSPACE,
+            &finished[0].card_id,
+            &finished[0].run_id,
+            Some("worker"),
+            &RunEnd::Succeeded {
+                result: Some("Delegated the weekly plan".into()),
+            },
+        )
+        .expect("records the root result");
+    let board = service.get(WORKSPACE).expect("reads board");
+    let root = board.card(&root.id).expect("root remains");
+    assert_eq!(root.status, crate::board::model::CardStatus::InReview);
+    assert!(root.claim.is_none());
+    assert!(
+        root.comments
+            .iter()
+            .any(|comment| comment.body.contains("Delegated the weekly plan"))
+    );
+    assert!(
+        root.comments
+            .iter()
+            .any(|comment| comment.body.contains("Automation summary"))
+    );
+    assert!(
+        core.observe(&fixture.snapshot()).is_empty(),
+        "recorded once"
+    );
+}
+
+#[test]
+fn scheduled_director_identity_is_scoped_to_the_orchestrator_and_revocable() {
+    use crate::board::BoardService;
+    use crate::board::model::BoardActor;
+    use crate::board::store::MemoryBoardStore;
+    use crate::workspace_api::BoardBinding;
+    use piui_runtime::workspace_runtime::HarnessKind;
+    let fixture = Fixture::new();
+    save_graph(&fixture.state, board_system("board")).expect("saves board system");
+    let mut draft = teammate_draft("worker", "board");
+    draft.board.read = true;
+    draft.board.comment = true;
+    draft.board.create = true;
+    draft.board.assign = true;
+    let teammate = crate::teammates_api::save_teammate(
+        &fixture.state,
+        WORKSPACE,
+        draft,
+        "2026-09-28T10:00:00.000Z",
+    )
+    .expect("saves teammate");
+    let anchor = at("2026-09-27T10:00:00Z");
+    let mut timed = definition(
+        "board-director",
+        "board",
+        ScheduleTrigger::Interval {
+            every: 1,
+            unit: IntervalUnit::Hours,
+            anchor_at: anchor,
+            time_zone: "UTC".into(),
+        },
+    );
+    timed.inputs = BTreeMap::from([("message".into(), json!("Plan the week"))]);
+    timed.board_target = Some(BoardTarget {
+        teammate_id: teammate.id.clone(),
+        teammate_revision: teammate.revision,
+        ..BoardTarget::default()
+    });
+    let saved = save_schedule(
+        &fixture.state,
+        SaveScheduleRequest {
+            workspace_id: WORKSPACE.into(),
+            expected_revision: None,
+            value: timed,
+        },
+    )
+    .expect("saves schedule");
+    let enabled = set_schedule_enabled(
+        &fixture.state,
+        SetScheduleEnabledRequest {
+            workspace_id: WORKSPACE.into(),
+            id: "board-director".into(),
+            expected_revision: saved.revision,
+            enabled: true,
+        },
+    )
+    .expect("enables");
+    let claim = fixture
+        .state
+        .claim_due_schedule(
+            WORKSPACE,
+            "board-director",
+            enabled.revision,
+            anchor,
+            anchor,
+            None,
+        )
+        .expect("claims");
+    let run = claim.run.expect("starts run");
+    let service = BoardService::new(Box::new(MemoryBoardStore::default()), false);
+    service.set_enabled(WORKSPACE, true).expect("enables board");
+    let root = service
+        .ensure_automation_root(
+            WORKSPACE,
+            run.id(),
+            "Automation board-director",
+            &teammate.id,
+            false,
+        )
+        .expect("creates root");
+    let board = service.get(WORKSPACE).expect("board");
+    let binding = |member: &str| BoardBinding {
+        workspace_id: WORKSPACE.into(),
+        session_id: "session".into(),
+        harness: HarnessKind::Codex,
+        run_id: Some(run.id().into()),
+        member_id: Some(member.into()),
+        profile_id: Some("board-agent".into()),
+    };
+    let snapshot = fixture.snapshot();
+    let workspace = snapshot.workspace(WORKSPACE).expect("workspace");
+    let (actor, permissions, _, director, max_children) =
+        crate::board_sessions::agent_identity(&binding("node"), &board, Some(workspace));
+    assert_eq!(permissions, teammate.board);
+    assert_eq!(director.as_deref(), Some(root.id.as_str()));
+    assert_eq!(max_children, 8);
+    assert!(
+        matches!(actor, BoardActor::RunMember { teammate_id: Some(ref id), .. } if id == &teammate.id)
+    );
+    let (_, permissions, _, director, _max_children) =
+        crate::board_sessions::agent_identity(&binding("other-step"), &board, Some(workspace));
+    assert_eq!(
+        permissions,
+        piui_orchestration::BoardPermissions::READ_COMMENT
+    );
+    assert_eq!(director, None);
+
+    let mut update = teammate_draft("worker", "board");
+    update.id = Some(teammate.id.clone());
+    update.expected_revision = Some(teammate.revision);
+    update.board.create = true;
+    update.board.assign = true;
+    update.name = "Renamed worker".into();
+    crate::teammates_api::save_teammate(
+        &fixture.state,
+        WORKSPACE,
+        update,
+        "2026-09-28T10:05:00.000Z",
+    )
+    .expect("bumps teammate revision");
+    let snapshot = fixture.snapshot();
+    let workspace = snapshot.workspace(WORKSPACE).expect("workspace");
+    let (_, permissions, _, director, _max_children) =
+        crate::board_sessions::agent_identity(&binding("node"), &board, Some(workspace));
+    assert_eq!(
+        permissions,
+        piui_orchestration::BoardPermissions::READ_COMMENT
+    );
+    assert_eq!(director, None);
+}
+
+#[test]
+fn board_review_run_is_created_once_from_worker_results_without_board_tool() {
+    use crate::board_automation::{review_id, submit_review};
+    let fixture = Fixture::new();
+    save_graph(&fixture.state, board_system("board")).expect("saves board system");
+    let mut draft = teammate_draft("worker", "board");
+    draft.board.read = true;
+    draft.board.comment = true;
+    draft.board.create = true;
+    draft.board.assign = true;
+    let teammate = crate::teammates_api::save_teammate(
+        &fixture.state,
+        WORKSPACE,
+        draft,
+        "2026-09-28T10:00:00.000Z",
+    )
+    .expect("saves teammate");
+    let anchor = at("2026-09-27T10:00:00Z");
+    let mut timed = definition(
+        "board-review",
+        "board",
+        ScheduleTrigger::Interval {
+            every: 1,
+            unit: IntervalUnit::Hours,
+            anchor_at: anchor,
+            time_zone: "UTC".into(),
+        },
+    );
+    timed.inputs = BTreeMap::from([("message".into(), json!("Plan the week"))]);
+    timed.board_target = Some(BoardTarget {
+        teammate_id: teammate.id.clone(),
+        teammate_revision: teammate.revision,
+        ..BoardTarget::default()
+    });
+    let saved = save_schedule(
+        &fixture.state,
+        SaveScheduleRequest {
+            workspace_id: WORKSPACE.into(),
+            expected_revision: None,
+            value: timed,
+        },
+    )
+    .expect("saves schedule");
+    let enabled = set_schedule_enabled(
+        &fixture.state,
+        SetScheduleEnabledRequest {
+            workspace_id: WORKSPACE.into(),
+            id: "board-review".into(),
+            expected_revision: saved.revision,
+            enabled: true,
+        },
+    )
+    .expect("enables");
+    let claimed = fixture
+        .state
+        .claim_due_schedule(
+            WORKSPACE,
+            "board-review",
+            enabled.revision,
+            anchor,
+            anchor,
+            None,
+        )
+        .expect("claims");
+    let run = claimed.run.expect("starts root run");
+    fixture.succeed(run.id());
+    let allowed = |text: &str| {
+        let snapshot = fixture.state.snapshot().expect("snapshot");
+        crate::board_automation::review_allowed(
+            snapshot.workspace(WORKSPACE).expect("workspace"),
+            run.id(),
+            &[(1, text.into())],
+        )
+    };
+    assert!(allowed(" ").is_err(), "a review needs every result");
+    allowed("Worker result with numbers").expect("the review may start");
+    let review = submit_review(
+        &fixture.state,
+        WORKSPACE,
+        run.id(),
+        &[(1, "Worker result with numbers".into())],
+    )
+    .expect("creates review run");
+    assert_eq!(review.id(), review_id(run.id()));
+    assert_eq!(review.status(), RunStatus::Running);
+    assert!(
+        review
+            .definition()
+            .pipeline
+            .steps
+            .iter()
+            .all(|step| step.executor_kind() == piui_orchestration::ExecutorKind::Llm)
+    );
+    assert!(
+        review
+            .definition()
+            .profiles
+            .iter()
+            .all(|profile| profile.permission_mode == piui_orchestration::PermissionMode::ReadOnly)
+    );
+    assert!(
+        review
+            .inputs()
+            .get("results")
+            .and_then(|v| v.as_str())
+            .is_some_and(|text| text.contains("Worker result with numbers"))
+    );
+    assert!(matches!(
+        review.trigger(),
+        Some(RunTrigger::Board { card_id, teammate_id, .. })
+            if card_id == &format!("automation-{}", run.id()) && teammate_id == &teammate.id
+    ));
+    let duplicate = submit_review(&fixture.state, WORKSPACE, run.id(), &[(1, "Again".into())]);
+    assert!(
+        duplicate.is_err(),
+        "the review run is created once per root run"
     );
 }
 

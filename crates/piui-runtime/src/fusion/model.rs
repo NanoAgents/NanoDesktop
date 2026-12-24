@@ -397,6 +397,10 @@ pub struct SidekickFacts {
     pub commands: FactCommands,
     pub approvals: FactApprovals,
     pub tokens: FactTokens,
+    /// The provider's usage limit that failed the round, in the harness
+    /// bridge's fixed words, with the time it resets.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

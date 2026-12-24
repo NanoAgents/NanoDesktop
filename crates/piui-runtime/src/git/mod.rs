@@ -8,6 +8,7 @@
 pub mod patch;
 pub mod runner;
 pub mod status;
+pub mod swarm;
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};

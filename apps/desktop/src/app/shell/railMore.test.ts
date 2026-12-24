@@ -18,7 +18,7 @@ describe('railMore', () => {
 
   it('gives every view a name in both languages and an icon', () => {
     const all = entries(store([{ id: 'w' }]));
-    expect(names(store([{ id: 'w' }]))).toEqual(['Agents', 'Teams', 'Step lists', '-', 'Session history']);
+    expect(names(store([{ id: 'w' }]))).toEqual(['Agents', 'Teams', 'Step lists', '-', 'Swarms', '-', 'Session history']);
     for (const entry of all) {
       if (entry.type === 'separator' || entry.type === 'label') continue;
       expect(entry.icon, entry.label).toBeDefined();
@@ -38,7 +38,7 @@ describe('railMore', () => {
   });
 
   it('leaves out history without a project and starts no group with a line', () => {
-    expect(names(store([]))).toEqual(['Agents', 'Teams', 'Step lists']);
+    expect(names(store([]))).toEqual(['Agents', 'Teams', 'Step lists', '-', 'Swarms']);
     interfaceMode.set('simple');
     expect(names(store([]))).toEqual([]);
     expect(names(store([{ id: 'w' }]))[0]).not.toBe('-');

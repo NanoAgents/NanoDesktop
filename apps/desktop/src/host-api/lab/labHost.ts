@@ -23,6 +23,7 @@ import { chatLinkHandlers } from './chatLinkFake';
 import { dictationHandlers } from './dictationFake';
 import { demoExtensions, extensionHandlers } from './extensionsFake';
 import { codexSandboxFromSearch, createLabFusion, fusionHandlers, type LabFusion } from './fusionFake';
+import { createLabSwarm } from './swarmFake';
 import { harnessConnectHandlers } from './harnessConnectFake';
 import { harnessUpdateHandlers } from './harnessUpdateFake';
 import { LabEventBus } from './labBus';
@@ -279,7 +280,7 @@ export function createLabHost(options: LabHostOptions = {}): LabHost {
     ...chatFiles,
     ...chatLinkHandlers(state),
     ...classicHandlers(runtime),
-    ...orchestrationHandlers(runtime, scheduler, bus),
+    ...orchestrationHandlers(runtime, scheduler, bus, team),
     ...scriptTestHandlers(runtime),
     ...piHistoryHandlers(runtime, seed.nativeHistory ?? EMPTY_NATIVE_HISTORY, bus),
     ...extensionHandlers(scenario === 'empty' ? [] : demoExtensions()),
@@ -332,6 +333,7 @@ export function createLabHost(options: LabHostOptions = {}): LabHost {
     ...teammatesHandlers(runtime, bus, team),
     ...boardHandlers(runtime, bus, team, boards),
     ...fusionHandlers(fusion),
+    ...createLabSwarm(runtime, bus).handlers,
     ...sessionLinks.handlers,
     // After the ACP registry: plugin ACP agents join it.
     ...pluginHandlers(runtime, bus),

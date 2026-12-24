@@ -148,7 +148,7 @@
     const route = store.route;
     if (route.name === 'chat') return store.selectedSession?.title || $t('Chat');
     if (route.name === 'pipelines') return $t(({ systems: 'Pipelines', runs: 'Runs', schedules: 'Automations', agents: 'Agents', teams: 'Teams', pipelines: 'Step lists' })[route.section]);
-    return $t(({ home: 'New chat', inbox: 'Inbox', history: 'Session history', board: 'Board', team: 'Team', settings: 'Settings' })[route.name]);
+    return $t(({ home: 'New chat', inbox: 'Inbox', history: 'Session history', board: 'Board', team: 'Team', swarm: 'Swarms', settings: 'Settings' })[route.name]);
   });
   let paletteOpen = $state(false);
   let drawerOpen = $state(false);
@@ -624,6 +624,9 @@
             {#key store.route.workspaceId}
               <TeamView workspaceId={store.route.workspaceId} teammateId={store.route.teammateId} />
             {/key}
+          {:else if store.route.name === 'swarm' && lazyViews.loaded.swarm}
+            {@const SwarmView = lazyViews.loaded.swarm}
+            <SwarmView {store} runId={store.route.runId} />
           {:else}
             <div class="view-loading"><Skeleton lines={5} /></div>
           {/if}

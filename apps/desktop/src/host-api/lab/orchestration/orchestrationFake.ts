@@ -1,12 +1,13 @@
 import type { LabEventBus } from '../labBus';
 import {
+  MAX_BOARD_MAX_CHILDREN, MAX_BOARD_WORKERS,
   ORCHESTRATION_AUTOMATIONS_EVENT_V7, ORCHESTRATION_SCHEDULE_EVENT_V7,
   type AgentProfile, type AutomationsStateV7, type CancelTaskRequest, type DeleteDefinitionRequest, type FlowControlRequest,
   type GetDefinitionRequest, type LaunchCommandReference, type OrchestrationAutomationsChangedEventV7,
   type OrchestrationCatalogV6, type OrchestrationRunV6, type OrchestrationScheduleChangedEventV7,
   type PipelineDefinition, type ReconcileUncertainTaskRequest, type RetryUncertainTaskRequest, type RunMutationRequest,
   type RunRequest, type RunSummary, type RunTrigger, type SaveDefinitionRequest, type SaveGraphRequest,
-  type SaveScheduleRequest, type ScheduleMutationRequest, type ScheduleSnapshot, type SetAutomationsPausedRequest,
+  type SaveScheduleRequest, type ScheduleDefinition, type ScheduleMutationRequest, type ScheduleSnapshot, type SetAutomationsPausedRequest,
   type SetScheduleEnabledRequest, type StartRunRequestV7, type TeamDefinition, type UsageReceipt, type WorkspaceRequest,
 } from '../labContracts';
 import { orchestrationFailure } from '../labErrors';
@@ -23,7 +24,7 @@ import type { LabSessions } from '../sessionRuntime';
 import { definitionIssue } from './definitionRules';
 import {
   compareText, deleteDefinition, deleteSchedule, getDefinition, LAUNCH_COMMANDS, listSchedules, PIPELINES, PROFILES,
-  saveDefinition, saveGraph, saveSchedule, setScheduleEnabled, summaries, TEAMS, type DefinitionKind,
+  saveDefinition, saveGraph, saveSchedule, scheduleRunInputs, setScheduleEnabled, summaries, TEAMS, type DefinitionKind,
 } from './definitionStore';
 import {
   controlFlow, CoordinatorFault, newRun, reconcileUncertain, retryUncertain, runSummary, runToWire, type LabRun,
@@ -31,7 +32,9 @@ import {
 import type { LabRunScheduler } from './runScheduler';
 import { LabEventTriggers } from './eventTriggers';
 import { resolveRunInputs } from '../../runInputs';
-import { isHostExecutedStep } from '../../stepExecutors';
+import type { LabTeam } from '../teammatesFake';
+import { teammateStatus } from '../teammatesFake';
+import { executorKind, isHostExecutedStep } from '../../stepExecutors';
 import { hasPinnedSteps } from '../../pinnedData';
 import { labPluginHost } from '../pluginsFake';
 
@@ -88,6 +91,85 @@ function faultCode(error: unknown, unknownTask: 'not-found' | 'invalid' = 'inval
 function emitSchedule(bus: LabEventBus, workspaceId: string, scheduleId: string, revision: number): void {
   const event: OrchestrationScheduleChangedEventV7 = { protocol: 7, type: 'scheduleChanged', workspaceId, scheduleId, revision };
   bus.emit(ORCHESTRATION_SCHEDULE_EVENT_V7, event);
+}
+
+/**
+ * `board_target_valid` plus `board_automation::valid_roster`: a board target
+ * needs skip overlap, a valid launch command with resolvable inputs, a director
+ * with board read/create/assign authority whose orchestrator is one agent step
+ * on Pi, Codex or Claude Code (not model-only, callable, conditional or gated),
+ * and current enabled assignable workers from any pipeline (unless they are the
+ * director). Absent workers mean an empty allowlist.
+ */
+function boardTargetValid(
+  state: LabState,
+  team: LabTeam | undefined,
+  workspaceId: string,
+  value: ScheduleDefinition,
+): boolean {
+  const target = value.boardTarget;
+  if (target === undefined || target === null) return true;
+  if (value.overlapPolicy !== 'skip' || team === undefined) return false;
+  const workspace = state.orchestration.get(workspaceId);
+  if (workspace === undefined) return false;
+  const command = workspace.launchCommands.find((item) => item.value.id === value.launchCommandId
+    && workspace.teams.some((entry) => entry.value.id === item.value.teamId)
+    && workspace.pipelines.some((entry) => entry.value.id === item.value.pipelineId));
+  if (command === undefined || scheduleRunInputs(workspace, value)?.ok !== true) return false;
+  const teammates = team.teammates.get(workspaceId) ?? [];
+  const lead = teammates.find((item) => item.id === target.teammateId);
+  const directorAuthorized = lead !== undefined
+    && lead.enabled
+    && lead.revision === target.teammateRevision
+    && lead.launchCommandId === value.launchCommandId
+    && lead.board.read && lead.board.create && lead.board.assign
+    && teammateStatus(state, team, workspaceId, lead).notAssignableReason === undefined;
+  if (!directorAuthorized) return false;
+  // `valid_roster`: only a live agent dispatcher (Pi, Codex or Claude Code).
+  const leadCommand = workspace.launchCommands.find((item) => item.value.id === lead.launchCommandId)?.value;
+  const rosterTeam = leadCommand === undefined
+    ? undefined
+    : workspace.teams.find((entry) => entry.value.id === leadCommand.teamId)?.value;
+  const rosterPipeline = leadCommand === undefined
+    ? undefined
+    : workspace.pipelines.find((entry) => entry.value.id === leadCommand.pipelineId)?.value;
+  if (rosterTeam === undefined || rosterPipeline === undefined) return false;
+  const orchestrator = rosterTeam.members.find((member) => member.id === rosterTeam.orchestratorMemberId);
+  const profile = orchestrator === undefined
+    ? undefined
+    : workspace.profiles.find((entry) => entry.value.id === orchestrator.profileId)?.value;
+  if (profile === undefined) return false;
+  const directors = rosterPipeline.steps.filter((step) => step.assignedMemberId === rosterTeam.orchestratorMemberId);
+  const directorStep = directors[0];
+  if (directorStep === undefined || directors.length !== 1) return false;
+  if (executorKind(directorStep) !== 'agent'
+    || directorStep.executionMode === 'callable'
+    || directorStep.router != null || directorStep.condition != null
+    || (directorStep.routeGates?.length ?? 0) > 0) return false;
+  if (profile.harness !== 'pi' && profile.harness !== 'codex' && profile.harness !== 'claude-code') return false;
+  if (profile.harness === 'pi') {
+    const nativeRules = profile.toolPolicy.rules.filter((rule) => rule.enforcement === 'native');
+    if (nativeRules.length > 0 && !nativeRules.some((rule) => rule.decision === 'allow')) return false;
+  }
+  const workers = target.workers ?? [];
+  if (workers.length > MAX_BOARD_WORKERS) return false;
+  const maxChildren = target.maxChildren as number | null | undefined;
+  if (maxChildren !== undefined && maxChildren !== null
+    && (!Number.isInteger(maxChildren) || maxChildren < 1 || maxChildren > MAX_BOARD_MAX_CHILDREN)) return false;
+  const workerAuthorized = (teammateId: string, revision: number): boolean => {
+    const teammate = teammates.find((item) => item.id === teammateId);
+    return teammate !== undefined
+      && teammate.enabled
+      && teammate.revision === revision
+      && teammateStatus(state, team, workspaceId, teammate).notAssignableReason === undefined;
+  };
+  const seen = new Set<string>();
+  for (const worker of workers) {
+    if (worker.teammateId === target.teammateId || seen.has(worker.teammateId)) return false;
+    seen.add(worker.teammateId);
+    if (!workerAuthorized(worker.teammateId, worker.teammateRevision)) return false;
+  }
+  return true;
 }
 
 /** `StartRunTrigger::into_run_trigger` plus its bounds (v7.2): only a chat may be stated. */
@@ -278,7 +360,12 @@ function setAutomationsPaused({ state, bus }: Context, request: SetAutomationsPa
   return { paused: request.paused };
 }
 
-export function orchestrationHandlers(runtime: LabSessions, scheduler: LabRunScheduler, bus: LabEventBus): LabHandlers {
+export function orchestrationHandlers(
+  runtime: LabSessions,
+  scheduler: LabRunScheduler,
+  bus: LabEventBus,
+  team: LabTeam | undefined = undefined,
+): LabHandlers {
   const context: Context = { state: runtime.state, scheduler, bus };
   const { state } = context;
   // "Pipeline finished" automations observe every committed run change.
@@ -291,6 +378,7 @@ export function orchestrationHandlers(runtime: LabSessions, scheduler: LabRunSch
       scheduler.schedule(workspaceId, run);
     },
     (workspaceId, schedule) => emitSchedule(bus, workspaceId, schedule.value.id, schedule.revision),
+    (workspaceId, _workspace, schedule) => boardTargetValid(state, team, workspaceId, schedule.value),
   );
   scheduler.onRunChanged = (workspaceId, run) => triggers.observe(workspaceId, run);
   const profiles = definitionHandlers<AgentProfile>(context, PROFILES, profileSchema);
@@ -322,13 +410,23 @@ export function orchestrationHandlers(runtime: LabSessions, scheduler: LabRunSch
       listSchedules(scope(state, request<WorkspaceRequest>(args, workspaceRequestSchema).workspaceId)),
     orchestration_save_schedule_v7: (args) => {
       const save = request<SaveScheduleRequest>(args, saveScheduleSchema);
-      const saved = saveSchedule(scheduleScope(state, save.workspaceId), save);
+      const workspace = scheduleScope(state, save.workspaceId);
+      if (workspace !== undefined && !boardTargetValid(state, team, save.workspaceId, save.value)) {
+        throw orchestrationFailure('invalid');
+      }
+      const saved = saveSchedule(workspace, save);
       emitSchedule(bus, save.workspaceId, save.value.id, saved.revision);
       return saved;
     },
     orchestration_set_schedule_enabled_v7: (args) => {
       const change = request<SetScheduleEnabledRequest>(args, setScheduleEnabledSchema);
       const workspace = change.enabled ? liveScope(state, change.workspaceId) : scheduleScope(state, change.workspaceId);
+      if (change.enabled && workspace !== undefined) {
+        const current = workspace.schedules.find((item) => item.value.id === change.id);
+        if (current !== undefined && !boardTargetValid(state, team, change.workspaceId, current.value)) {
+          throw orchestrationFailure('invalid');
+        }
+      }
       const saved = setScheduleEnabled(workspace, change);
       emitSchedule(bus, change.workspaceId, change.id, saved.revision);
       return saved;

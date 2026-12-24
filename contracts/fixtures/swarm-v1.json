@@ -1,0 +1,673 @@
+{
+  "commands": [
+    {
+      "type": "recipes"
+    },
+    {
+      "type": "saveRecipe",
+      "name": "Pair",
+      "recipe": {
+        "lead": {
+          "harness": "claude-code",
+          "model": {
+            "id": "lead-model",
+            "name": "Lead model",
+            "thinkingLevels": [
+              "low",
+              "high"
+            ]
+          },
+          "thinkingLevel": "high"
+        },
+        "work": [
+          {
+            "id": "w1",
+            "share": 60,
+            "harness": "codex",
+            "model": {
+              "id": "work-model",
+              "name": "Work model"
+            },
+            "serviceTier": "fast"
+          },
+          {
+            "id": "w2",
+            "share": 40,
+            "harness": "acp:opencode",
+            "model": {
+              "id": "any",
+              "provider": "some-provider",
+              "name": "Any"
+            }
+          },
+          {
+            "id": "w3",
+            "share": 0,
+            "harness": "pi"
+          }
+        ],
+        "strong": [],
+        "check": [
+          {
+            "id": "c1",
+            "share": 100,
+            "harness": "claude-code"
+          }
+        ],
+        "access": "full",
+        "concurrent": 12,
+        "maxTasks": 50,
+        "attempts": 3,
+        "onLimit": "others",
+        "checkCommand": "pnpm test"
+      }
+    },
+    {
+      "type": "saveRecipe",
+      "id": "recipe-1",
+      "name": "Pair",
+      "recipe": {
+        "lead": {
+          "harness": "claude-code",
+          "model": {
+            "id": "lead-model",
+            "name": "Lead model",
+            "thinkingLevels": [
+              "low",
+              "high"
+            ]
+          },
+          "thinkingLevel": "high"
+        },
+        "work": [
+          {
+            "id": "w1",
+            "share": 60,
+            "harness": "codex",
+            "model": {
+              "id": "work-model",
+              "name": "Work model"
+            },
+            "serviceTier": "fast"
+          },
+          {
+            "id": "w2",
+            "share": 40,
+            "harness": "acp:opencode",
+            "model": {
+              "id": "any",
+              "provider": "some-provider",
+              "name": "Any"
+            }
+          },
+          {
+            "id": "w3",
+            "share": 0,
+            "harness": "pi"
+          }
+        ],
+        "strong": [],
+        "check": [
+          {
+            "id": "c1",
+            "share": 100,
+            "harness": "claude-code"
+          }
+        ],
+        "access": "full",
+        "concurrent": 12,
+        "maxTasks": 50,
+        "attempts": 3,
+        "onLimit": "others",
+        "checkCommand": "pnpm test"
+      }
+    },
+    {
+      "type": "deleteRecipe",
+      "id": "recipe-1"
+    },
+    {
+      "type": "check",
+      "workspaceId": "ws",
+      "recipe": {
+        "lead": {
+          "harness": "claude-code",
+          "model": {
+            "id": "lead-model",
+            "name": "Lead model",
+            "thinkingLevels": [
+              "low",
+              "high"
+            ]
+          },
+          "thinkingLevel": "high"
+        },
+        "work": [
+          {
+            "id": "w1",
+            "share": 60,
+            "harness": "codex",
+            "model": {
+              "id": "work-model",
+              "name": "Work model"
+            },
+            "serviceTier": "fast"
+          },
+          {
+            "id": "w2",
+            "share": 40,
+            "harness": "acp:opencode",
+            "model": {
+              "id": "any",
+              "provider": "some-provider",
+              "name": "Any"
+            }
+          },
+          {
+            "id": "w3",
+            "share": 0,
+            "harness": "pi"
+          }
+        ],
+        "strong": [],
+        "check": [
+          {
+            "id": "c1",
+            "share": 100,
+            "harness": "claude-code"
+          }
+        ],
+        "access": "full",
+        "concurrent": 12,
+        "maxTasks": 50,
+        "attempts": 3,
+        "onLimit": "others",
+        "checkCommand": "pnpm test"
+      }
+    },
+    {
+      "type": "start",
+      "workspaceId": "ws",
+      "recipe": {
+        "lead": {
+          "harness": "claude-code",
+          "model": {
+            "id": "lead-model",
+            "name": "Lead model",
+            "thinkingLevels": [
+              "low",
+              "high"
+            ]
+          },
+          "thinkingLevel": "high"
+        },
+        "work": [
+          {
+            "id": "w1",
+            "share": 60,
+            "harness": "codex",
+            "model": {
+              "id": "work-model",
+              "name": "Work model"
+            },
+            "serviceTier": "fast"
+          },
+          {
+            "id": "w2",
+            "share": 40,
+            "harness": "acp:opencode",
+            "model": {
+              "id": "any",
+              "provider": "some-provider",
+              "name": "Any"
+            }
+          },
+          {
+            "id": "w3",
+            "share": 0,
+            "harness": "pi"
+          }
+        ],
+        "strong": [],
+        "check": [
+          {
+            "id": "c1",
+            "share": 100,
+            "harness": "claude-code"
+          }
+        ],
+        "access": "full",
+        "concurrent": 12,
+        "maxTasks": 50,
+        "attempts": 3,
+        "onLimit": "others",
+        "checkCommand": "pnpm test"
+      },
+      "goal": "Port the widgets"
+    },
+    {
+      "type": "start",
+      "workspaceId": "ws",
+      "recipe": {
+        "lead": {
+          "harness": "claude-code",
+          "model": {
+            "id": "lead-model",
+            "name": "Lead model",
+            "thinkingLevels": [
+              "low",
+              "high"
+            ]
+          },
+          "thinkingLevel": "high"
+        },
+        "work": [
+          {
+            "id": "w1",
+            "share": 60,
+            "harness": "codex",
+            "model": {
+              "id": "work-model",
+              "name": "Work model"
+            },
+            "serviceTier": "fast"
+          },
+          {
+            "id": "w2",
+            "share": 40,
+            "harness": "acp:opencode",
+            "model": {
+              "id": "any",
+              "provider": "some-provider",
+              "name": "Any"
+            }
+          },
+          {
+            "id": "w3",
+            "share": 0,
+            "harness": "pi"
+          }
+        ],
+        "strong": [],
+        "check": [
+          {
+            "id": "c1",
+            "share": 100,
+            "harness": "claude-code"
+          }
+        ],
+        "access": "full",
+        "concurrent": 12,
+        "maxTasks": 50,
+        "attempts": 3,
+        "onLimit": "others",
+        "checkCommand": "pnpm test"
+      },
+      "goal": "Port",
+      "items": [
+        "a",
+        "b"
+      ],
+      "title": "Port widgets"
+    },
+    {
+      "type": "runs"
+    },
+    {
+      "type": "runs",
+      "workspaceId": "ws"
+    },
+    {
+      "type": "run",
+      "runId": "run-1"
+    },
+    {
+      "type": "task",
+      "runId": "run-1",
+      "taskId": "t1"
+    },
+    {
+      "type": "pause",
+      "runId": "run-1"
+    },
+    {
+      "type": "resume",
+      "runId": "run-1"
+    },
+    {
+      "type": "stop",
+      "runId": "run-1"
+    },
+    {
+      "type": "retry",
+      "runId": "run-1"
+    },
+    {
+      "type": "retry",
+      "runId": "run-1",
+      "taskIds": [
+        "t1"
+      ]
+    },
+    {
+      "type": "setConcurrent",
+      "runId": "run-1",
+      "concurrent": 8
+    },
+    {
+      "type": "setRows",
+      "runId": "run-1",
+      "level": "work",
+      "rows": [
+        {
+          "id": "w1",
+          "share": 60,
+          "harness": "codex",
+          "model": {
+            "id": "work-model",
+            "name": "Work model"
+          },
+          "serviceTier": "fast"
+        },
+        {
+          "id": "w2",
+          "share": 40,
+          "harness": "acp:opencode",
+          "model": {
+            "id": "any",
+            "provider": "some-provider",
+            "name": "Any"
+          }
+        },
+        {
+          "id": "w3",
+          "share": 0,
+          "harness": "pi"
+        }
+      ]
+    },
+    {
+      "type": "apply",
+      "runId": "run-1"
+    },
+    {
+      "type": "deleteRun",
+      "runId": "run-1"
+    }
+  ],
+  "safeModeCommands": [
+    "recipes",
+    "check",
+    "runs",
+    "run",
+    "task"
+  ],
+  "results": [
+    {
+      "type": "recipes",
+      "recipes": [
+        {
+          "id": "recipe-1",
+          "name": "Pair",
+          "recipe": {
+            "lead": {
+              "harness": "claude-code",
+              "model": {
+                "id": "lead-model",
+                "name": "Lead model",
+                "thinkingLevels": [
+                  "low",
+                  "high"
+                ]
+              },
+              "thinkingLevel": "high"
+            },
+            "work": [
+              {
+                "id": "w1",
+                "share": 60,
+                "harness": "codex",
+                "model": {
+                  "id": "work-model",
+                  "name": "Work model"
+                },
+                "serviceTier": "fast"
+              },
+              {
+                "id": "w2",
+                "share": 40,
+                "harness": "acp:opencode",
+                "model": {
+                  "id": "any",
+                  "provider": "some-provider",
+                  "name": "Any"
+                }
+              },
+              {
+                "id": "w3",
+                "share": 0,
+                "harness": "pi"
+              }
+            ],
+            "strong": [],
+            "check": [
+              {
+                "id": "c1",
+                "share": 100,
+                "harness": "claude-code"
+              }
+            ],
+            "access": "full",
+            "concurrent": 12,
+            "maxTasks": 50,
+            "attempts": 3,
+            "onLimit": "others",
+            "checkCommand": "pnpm test"
+          },
+          "updatedAt": "2026-12-24T10:00:00Z"
+        }
+      ]
+    },
+    {
+      "type": "check",
+      "problems": [
+        {
+          "code": "needs-full-access",
+          "level": "work",
+          "rowId": "w2"
+        },
+        {
+          "code": "command-needs-write"
+        }
+      ]
+    },
+    {
+      "type": "runs",
+      "runs": [
+        {
+          "id": "run-1",
+          "workspaceId": "ws",
+          "title": "Port widgets",
+          "status": "paused",
+          "createdAt": "2026-12-24T10:00:00Z",
+          "updatedAt": "2026-12-24T10:05:00Z",
+          "done": 1,
+          "total": 2
+        }
+      ]
+    },
+    {
+      "type": "run",
+      "run": {
+        "id": "run-1",
+        "workspaceId": "ws",
+        "title": "Port widgets",
+        "status": "paused",
+        "createdAt": "2026-12-24T10:00:00Z",
+        "updatedAt": "2026-12-24T10:05:00Z",
+        "done": 1,
+        "total": 2,
+        "revision": 7,
+        "goal": "Port the widgets",
+        "recipe": {
+          "lead": {
+            "harness": "claude-code",
+            "model": {
+              "id": "lead-model",
+              "name": "Lead model",
+              "thinkingLevels": [
+                "low",
+                "high"
+              ]
+            },
+            "thinkingLevel": "high"
+          },
+          "work": [
+            {
+              "id": "w1",
+              "share": 60,
+              "harness": "codex",
+              "model": {
+                "id": "work-model",
+                "name": "Work model"
+              },
+              "serviceTier": "fast"
+            },
+            {
+              "id": "w2",
+              "share": 40,
+              "harness": "acp:opencode",
+              "model": {
+                "id": "any",
+                "provider": "some-provider",
+                "name": "Any"
+              }
+            },
+            {
+              "id": "w3",
+              "share": 0,
+              "harness": "pi"
+            }
+          ],
+          "strong": [],
+          "check": [
+            {
+              "id": "c1",
+              "share": 100,
+              "harness": "claude-code"
+            }
+          ],
+          "access": "full",
+          "concurrent": 12,
+          "maxTasks": 50,
+          "attempts": 3,
+          "onLimit": "others",
+          "checkCommand": "pnpm test"
+        },
+        "pauseReason": "no-rows",
+        "tasks": [
+          {
+            "id": "t1",
+            "title": "Port a",
+            "status": "done",
+            "attempts": 1,
+            "level": "work",
+            "rowId": "w1",
+            "sessionId": "session-1",
+            "verified": true,
+            "files": 2
+          },
+          {
+            "id": "t2",
+            "title": "Port b",
+            "status": "queued",
+            "attempts": 1,
+            "verified": false,
+            "note": "The check failed."
+          }
+        ],
+        "rows": [
+          {
+            "level": "work",
+            "rowId": "w1",
+            "started": 2,
+            "running": 0,
+            "done": 1,
+            "failed": 1,
+            "limitedUntil": 1798113600000
+          },
+          {
+            "level": "work",
+            "rowId": "w2",
+            "started": 0,
+            "running": 0,
+            "done": 0,
+            "failed": 0,
+            "blocked": "sign-in"
+          }
+        ],
+        "running": 0,
+        "leadSessionId": "session-9",
+        "answer": "Half is done.",
+        "error": "LEAD_FAILED",
+        "changes": {
+          "branch": "swarm/run-1",
+          "files": 2,
+          "applied": false
+        }
+      }
+    },
+    {
+      "type": "task",
+      "detail": {
+        "task": {
+          "id": "t1",
+          "title": "Port a",
+          "status": "done",
+          "attempts": 1,
+          "level": "work",
+          "rowId": "w1",
+          "sessionId": "session-1",
+          "verified": true,
+          "files": 2
+        },
+        "brief": "Port a to TypeScript",
+        "attempts": [
+          {
+            "id": "a1",
+            "level": "work",
+            "rowId": "w1",
+            "harness": "codex",
+            "modelName": "Work model",
+            "sessionId": "session-1",
+            "outcome": "answer",
+            "startedAt": "2026-12-24T10:00:00Z",
+            "endedAt": "2026-12-24T10:01:00Z",
+            "text": "Ported."
+          }
+        ]
+      }
+    },
+    {
+      "type": "ok"
+    }
+  ],
+  "changed": {
+    "protocol": 1,
+    "runId": "run-1",
+    "workspaceId": "ws",
+    "revision": 7
+  },
+  "errorCodes": [
+    "SAFE_MODE",
+    "INVALID_ARGUMENT",
+    "NOT_FOUND",
+    "CONFLICT",
+    "NOT_TRUSTED",
+    "IO_ERROR",
+    "GIT_FAILED",
+    "APPLY_CONFLICT",
+    "LEAD_FAILED",
+    "SIGN_IN_REQUIRED"
+  ]
+}

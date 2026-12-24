@@ -229,6 +229,8 @@ facts (PiUI, not from the sidekick):
 [/PiUI sidekick report b1 r1]
 ```
 
+- `stopped by a usage limit: …` appears in the facts of a failed round when the
+  sidekick's provider named a limit, with its reset time when known.
 - `command:` lines are the shell commands the sidekick ran in this round, read
   by the host from the sidekick's own session (Codex `commandExecution`,
   Claude Code `Bash`/`PowerShell`, Pi `bash`, Nano `bash` or Windows

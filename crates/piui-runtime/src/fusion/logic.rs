@@ -109,6 +109,23 @@ pub const fn policy_text(policy: BriefPolicy) -> &'static str {
     }
 }
 
+/// Whether Codex may write unattended: on Windows only with the native
+/// sandbox configured (`[windows] sandbox`, Fusion spike S6). Read-only;
+/// PiUI never writes the person's Codex configuration.
+#[must_use]
+pub fn codex_sandbox_configured() -> bool {
+    if !cfg!(windows) {
+        return true;
+    }
+    let home = std::env::var_os("CODEX_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("USERPROFILE").map(|home| std::path::Path::new(&home).join(".codex"))
+        });
+    home.and_then(|home| std::fs::read_to_string(home.join("config.toml")).ok())
+        .is_some_and(|toml| codex_windows_sandbox_configured(&toml))
+}
+
 /// Whether Codex's Windows sandbox is configured in a `config.toml` text: a
 /// `[windows]` table with `sandbox = "unelevated"` or `"elevated"` (without
 /// it every command is rejected, spike S5).
@@ -448,6 +465,9 @@ pub fn report_envelope(report: &SidekickReport, already_delivered: bool) -> Stri
         )),
     }
     out.push_str(&format!("  tokens: {}\n", tokens_line(facts)));
+    if let Some(limit) = &facts.limit {
+        out.push_str(&format!("  stopped by a usage limit: {limit}\n"));
+    }
     out.push_str(&format!("[/PiUI sidekick report {brief_id} {round_id}]"));
     out
 }
@@ -893,6 +913,7 @@ pub fn build_report(
                 output: None,
                 cache_read: None,
             },
+            limit: None,
         },
     }
 }

@@ -94,6 +94,10 @@ pub struct BoardSettings {
     pub agent_mode: BoardAgentMode,
     pub chat_agent_permissions: BoardPermissions,
     pub max_concurrent_runs: u8,
+    /// Explicit opt-in for the Pi adapter's `board` tool in new sessions.
+    /// Off by default and omitted when false so old boards keep no Pi access.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pi_board_tool: bool,
 }
 
 impl Default for BoardSettings {
@@ -109,6 +113,7 @@ impl Default for BoardSettings {
                 assign: true,
             },
             max_concurrent_runs: 4,
+            pi_board_tool: false,
         }
     }
 }
@@ -353,6 +358,9 @@ pub struct CardActivity {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Card {
+    /// A director must review the exact successful worker executions before closure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_sources: Option<Vec<String>>,
     pub id: String,
     pub number: u64,
     pub title: String,

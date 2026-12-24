@@ -137,6 +137,11 @@ pub trait FusionHost: Send + Sync + 'static {
                 .filter(|text| crate::git::sha256_hex(text.as_bytes()) == hash))
         })
     }
+    /// The usage limit that stopped the session's last turn, in the harness
+    /// bridge's fixed words (`None`: another end, or a host that cannot tell).
+    fn usage_limit(&self, _session_id: &str) -> Option<String> {
+        None
+    }
     fn activity(&self, session_id: String) -> HostFuture<SessionActivity>;
     /// Whether any block of the session's native history contains `needle`
     /// (the lead's history, to check whether a report reached it). A host
@@ -2171,6 +2176,7 @@ impl FusionBroker {
         approvals: usize,
         recovered: bool,
     ) {
+        let limit = self.inner.host.usage_limit(session_id);
         let answer = self.inner.host.last_answer(session_id.to_owned()).await;
         // The working tree of the folder the sidekick works in: the brief's
         // canonical work folder (ADR-076).
@@ -2202,7 +2208,7 @@ impl FusionBroker {
             (_, true, Some(TurnOutcome::Succeeded)) => RoundOutcome::Completed,
         };
         let elapsed = epoch_ms().saturating_sub(round.started_ms);
-        let report = build_report(
+        let mut report = build_report(
             &brief_id,
             round_id,
             &text,
@@ -2215,6 +2221,7 @@ impl FusionBroker {
                 requested: approvals as u64,
             },
         );
+        report.facts.limit = limit.filter(|_| round_outcome == RoundOutcome::Failed);
         round.state = RoundState::Finished;
         round.outcome = Some(round_outcome);
         round.status = Some(report.status);

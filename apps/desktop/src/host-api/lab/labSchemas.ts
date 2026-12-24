@@ -227,6 +227,14 @@ const eventTrigger = tagged('kind', {
   'files-changed': { include: arrayOf(string), exclude: withDefault(arrayOf(string)), debounceSeconds: u32 },
 });
 
+const boardWorkerSchema = object({ teammateId: string, teammateRevision: u64 });
+const boardTargetSchema = object({
+  teammateId: string,
+  teammateRevision: u64,
+  workers: withDefault(arrayOf(boardWorkerSchema)),
+  maxChildren: option(u32),
+});
+
 export const scheduleSchema = object({
   id: string,
   name: string,
@@ -240,6 +248,7 @@ export const scheduleSchema = object({
   missedRunPolicy: enumOf(['skip', 'coalesce']),
   overlapPolicy: enumOf(['allow', 'skip']),
   inputs: runInputValues,
+  boardTarget: option(boardTargetSchema),
 });
 
 const historyReference = object({

@@ -31,6 +31,8 @@ import { releaseRu } from './release';
 import { runsRu } from './runs';
 import { sessionRu } from './session';
 import { subpipelinesRu } from './subpipelines';
+import { swarmRu } from './swarm';
+import { swarmRunRu } from './swarmRun';
 import { teamRu } from './team';
 import { triggersRu } from './triggers';
 import { webDialogRu } from './webDialog';
@@ -73,6 +75,8 @@ export const featureRu: Readonly<Record<string, string>> = {
   ...runsRu,
   ...sessionRu,
   ...subpipelinesRu,
+  ...swarmRu,
+  ...swarmRunRu,
   ...teamRu,
   ...triggersRu,
   ...webDialogRu,

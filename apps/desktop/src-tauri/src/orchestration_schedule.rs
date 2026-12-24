@@ -246,6 +246,41 @@ pub enum OverlapPolicy {
     Skip,
 }
 
+/// Opt-in link to a project board teammate and the exact teammate revision
+/// the automation was saved for.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BoardWorker {
+    pub teammate_id: String,
+    pub teammate_revision: u64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct BoardTarget {
+    pub teammate_id: String,
+    pub teammate_revision: u64,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub workers: Vec<BoardWorker>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_children: Option<u8>,
+}
+
+impl BoardTarget {
+    pub(crate) fn valid(&self) -> bool {
+        !self.teammate_id.trim().is_empty()
+            && (1..=8).contains(&self.max_children.unwrap_or(8))
+            && self.workers.len() <= 8
+            && self.workers.iter().enumerate().all(|(i, worker)| {
+                !worker.teammate_id.trim().is_empty()
+                    && worker.teammate_id != self.teammate_id
+                    && !self.workers[..i]
+                        .iter()
+                        .any(|other| other.teammate_id == worker.teammate_id)
+            })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ScheduleDefinition {
@@ -259,6 +294,9 @@ pub struct ScheduleDefinition {
     /// validated against the launch target's pipeline on save and enable.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub inputs: BTreeMap<String, serde_json::Value>,
+    /// Opt-in board link (additive). Absent for ordinary automations.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board_target: Option<BoardTarget>,
 }
 
 impl ScheduleDefinition {
@@ -278,6 +316,10 @@ impl ScheduleDefinition {
             && timing
             && self.trigger.interval_duration().is_some()
             && self.trigger.calendar_valid()
+            && self
+                .board_target
+                .as_ref()
+                .is_none_or(|target| target.valid() && self.overlap_policy == OverlapPolicy::Skip)
     }
 
     /// Input values change what agents are asked to do, so they are part of
@@ -288,6 +330,7 @@ impl ScheduleDefinition {
             && self.missed_run_policy == other.missed_run_policy
             && self.overlap_policy == other.overlap_policy
             && self.inputs == other.inputs
+            && self.board_target == other.board_target
     }
 }
 
@@ -426,6 +469,9 @@ pub struct ScheduleOccurrence {
     /// v7.2: event hops the started (or refused) run would have.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chain_depth: Option<u8>,
+    /// The board link copied from the schedule only when this occurrence starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board_target: Option<BoardTarget>,
 }
 
 /// Recorded outcomes kept per automation. Older entries are dropped first,
@@ -677,6 +723,7 @@ mod tests {
                 missed_run_policy: MissedRunPolicy::Skip,
                 overlap_policy: OverlapPolicy::Skip,
                 inputs: BTreeMap::new(),
+                board_target: None,
             };
             assert!(!schedule.validate());
         }
@@ -706,6 +753,45 @@ mod tests {
         let mut unknown = with_inputs;
         unknown["inputValues"] = serde_json::json!({});
         assert!(serde_json::from_value::<ScheduleDefinition>(unknown).is_err());
+    }
+
+    #[test]
+    fn board_target_round_trips_and_legacy_schedules_stay_unchanged() {
+        let legacy = serde_json::json!({
+            "id": "nightly", "name": "Nightly", "launchCommandId": "launch",
+            "trigger": {"type": "once", "at": "2026-09-09T10:00:00Z", "timeZone": "UTC"},
+            "missedRunPolicy": "skip", "overlapPolicy": "skip"
+        });
+        let plain: ScheduleDefinition =
+            serde_json::from_value(legacy.clone()).expect("legacy schedule");
+        assert_eq!(plain.board_target, None);
+        assert_eq!(serde_json::to_value(&plain).expect("serializes"), legacy);
+
+        let mut linked = legacy;
+        linked["boardTarget"] = serde_json::json!({"teammateId": "mate", "teammateRevision": 3});
+        let linked_schedule: ScheduleDefinition =
+            serde_json::from_value(linked.clone()).expect("linked schedule");
+        assert_eq!(
+            linked_schedule.board_target,
+            Some(BoardTarget {
+                teammate_id: "mate".into(),
+                teammate_revision: 3,
+                ..BoardTarget::default()
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(&linked_schedule).expect("serializes"),
+            linked
+        );
+        assert!(!plain.execution_equals(&linked_schedule));
+
+        let mut allowed = linked_schedule;
+        allowed.overlap_policy = OverlapPolicy::Allow;
+        assert!(!allowed.validate(), "board links only skip overlaps");
+        let mut unknown = serde_json::json!({
+            "teammateId": "mate", "teammateRevision": 3, "extra": true
+        });
+        assert!(serde_json::from_value::<BoardTarget>(unknown.take()).is_err());
     }
 
     fn event_schedule(event: serde_json::Value) -> serde_json::Value {
@@ -792,6 +878,7 @@ mod tests {
         });
         let decoded: ScheduleOccurrence = serde_json::from_value(old.clone()).expect("old shape");
         assert_eq!(decoded.source_run_id, None);
+        assert_eq!(decoded.board_target, None);
         assert_eq!(serde_json::to_value(&decoded).expect("serializes"), old);
         let mut chained = old;
         chained["outcome"] = serde_json::json!("skippedChainLimit");
@@ -804,6 +891,23 @@ mod tests {
             ScheduleOccurrenceOutcome::SkippedChainLimit
         );
         assert_eq!(serde_json::to_value(&decoded).expect("serializes"), chained);
+
+        let linked = serde_json::json!({
+            "id": "schedule-1", "nominalAt": "2026-09-09T10:00:00Z",
+            "recordedAt": "2026-09-09T10:00:01Z", "outcome": "started",
+            "boardTarget": {"teammateId": "mate", "teammateRevision": 2}
+        });
+        let decoded: ScheduleOccurrence =
+            serde_json::from_value(linked.clone()).expect("linked occurrence");
+        assert_eq!(
+            decoded.board_target,
+            Some(BoardTarget {
+                teammate_id: "mate".into(),
+                teammate_revision: 2,
+                ..BoardTarget::default()
+            })
+        );
+        assert_eq!(serde_json::to_value(&decoded).expect("serializes"), linked);
     }
 
     #[test]
@@ -817,6 +921,7 @@ mod tests {
             failure_code: None,
             source_run_id: None,
             chain_depth: None,
+            board_target: None,
         };
         let mut history = vec![occurrence(0, Some("active-run"))];
         for index in 1..=MAX_STORED_OCCURRENCES + 5 {

@@ -62,6 +62,8 @@ const input = readline.createInterface({ input: process.stdin, crlfDelay: Infini
 const send = (value) => process.stdout.write(`${JSON.stringify(value)}\n`);
 let threadId = "thread-fixture";
 const poolFixture = process.argv.includes("--pool");
+const swarmFixture = process.argv.includes("--swarm");
+const swarmThreads = new Map();
 let threadSerial = 0;
 const permissionIndex = process.argv.indexOf("--expect-permission");
 const expectedPermission = permissionIndex >= 0 ? process.argv[permissionIndex + 1] : "native";
@@ -71,6 +73,7 @@ const activeResumeFixture = process.argv.includes("--active-resume");
 const holdTurnFixture = process.argv.includes("--hold-turn");
 // Fusion sidekick fixtures (ADR-076): a slow or id-less turn/start, background
 // terminals that run for N listings, a Codex that ignores the sidekick sandbox.
+const heldTurns = new Set();
 const slowTurnStart = process.argv.includes("--slow-turn-start");
 const turnStartWithoutId = process.argv.includes("--turn-start-no-id");
 let backgroundListings = Number(process.argv.find((argument) => argument.startsWith("--background-terminals="))?.slice("--background-terminals=".length) ?? 0);
@@ -400,6 +403,20 @@ input.on("line", (line) => {
       send({ id: message.id, error: { code: -32602, message: "settings not forwarded" } }); return;
     }
     if (poolFixture && message.method === "thread/start") threadId = `thread-${++threadSerial}`;
+    if (swarmFixture) {
+      // Codex would record the folder as trusted for any wider start.
+      if (message.params.permissions !== ":read-only" || message.params.sandbox !== undefined || message.params.approvalPolicy !== "never" || !message.params.cwd) {
+        send({ id: message.id, error: { code: -32602, message: "a shared thread starts read-only in its folder" } }); return;
+      }
+      swarmThreads.set(threadId, message.params.cwd);
+      send({ method: "thread/started", params: { thread: { id: threadId, path: rolloutPath, status: { type: "idle" } } } });
+      send({ id: message.id, result: {
+        thread: { id: threadId, path: rolloutPath, cwd: message.params.cwd, status: { type: "idle" }, turns: [] },
+        model: "fixture-model", modelProvider: "openai", cwd: message.params.cwd, reasoningEffort: null, serviceTier: null,
+        sandbox: { type: "readOnly", networkAccess: false }, activePermissionProfile: { id: ":read-only", extends: null }, approvalPolicy: "never",
+      } });
+      return;
+    }
     if (badFrame) {
       process.stdout.write(badFrame === "syntax" ? "{invalid\n" : badFrame === "null" ? "null\n" : "{}\n");
       return;
@@ -693,9 +710,11 @@ input.on("line", (line) => {
       send({ id: message.id, error: { code: -32602, message: "turn settings not forwarded" } }); return;
     }
     if (poolFixture && message.params.input?.[0]?.text === 'crash fixture') { process.exit(1); }
+    if (process.argv.includes("--turn-start-hangs")) return;
     if (turnStartWithoutId) { send({ id: message.id, result: {} }); return; }
     if (message.params.sandboxPolicy?.excludeSlashTmp === true) send({ method: "thread/name/updated", params: { threadId, threadName: `sandbox:${JSON.stringify(message.params.sandboxPolicy)}` } });
     if (slowTurnStart) {
+      if (holdTurnFixture) heldTurns.add(threadId);
       setTimeout(() => {
         send({ id: message.id, result: { turn: { id: "turn-fixture", status: "inProgress", items: [] } } });
         send({ method: "turn/started", params: { threadId, turn: { id: "turn-fixture", status: "inProgress", items: [] } } });
@@ -735,6 +754,8 @@ input.on("line", (line) => {
         "flex fixture": "flexUnavailable", "denials fixture": "tooManyDenials" }[requestedText];
       if (requestedText === "retry fixture") send({ method: "error", params: { threadId, turnId: "turn-fixture", willRetry: true, error: { message: "raw fixture secret", codexErrorInfo: "serverOverloaded" } } });
       if (requestedText === "rate limit fixture") {
+        const reset = process.argv.find((value) => value.startsWith("--limit-reset="))?.slice(14);
+        if (reset) send({ method: "account/rateLimits/updated", params: { rateLimits: { limitId: "codex", primary: { usedPercent: 100, windowDurationMins: 300, resetsAt: Number(reset) }, secondary: { usedPercent: 40, windowDurationMins: 10080, resetsAt: Number(reset) + 500000 } } } });
         send({ method: "error", params: { threadId, turnId: "turn-fixture", willRetry: false, error: { message: "raw fixture secret", codexErrorInfo: failureInfo } } });
         send({ method: "thread/status/changed", params: { threadId, status: { type: "systemError" } } });
       }
@@ -760,6 +781,8 @@ input.on("line", (line) => {
     send({ id: message.id, result: {} });
     send({ method: "thread/name/updated", params: { threadId, threadName: "background:cleaned" } });
   } else if (message.method === "thread/unsubscribe") {
+    // A turn nobody listens to any more would go on alone.
+    if (heldTurns.has(threadId)) { send({ id: message.id, error: { code: -32600, message: "turn still running" } }); return; }
     send({id:message.id,result:{status:'unsubscribed'}});
   } else if (message.method === "skills/list") {
     const extra = skillsFixture ? [
@@ -795,10 +818,19 @@ input.on("line", (line) => {
   } else if (message.method === "turn/steer") {
     echoRichInput("turn/steer", message.params.input);
     send({ id: message.id, result: { turnId: message.params.expectedTurnId } });
+  } else if (swarmFixture && message.method === "thread/settings/update") {
+    send({ id: message.id, result: {} });
+    const { threadId: changed, permissions, sandboxPolicy, approvalPolicy } = message.params;
+    const kept = process.argv.includes("--keep-read-only") && permissions === ":danger-full-access";
+    const updated = settingsUpdated({ model: "fixture-model" });
+    send({ method: "thread/settings/updated", params: { threadId: changed, threadSettings: { ...updated.threadSettings, cwd: swarmThreads.get(changed), approvalPolicy,
+      sandboxPolicy: kept ? { type: "readOnly", networkAccess: false } : sandboxPolicy ?? { type: permissions === ":workspace" ? "workspaceWrite" : "dangerFullAccess", writableRoots: [], networkAccess: false },
+      activePermissionProfile: kept ? { id: ":read-only", extends: null } : permissions ? { id: permissions, extends: null } : null } } });
   } else if (message.method === "thread/settings/update" || message.method === "thread/name/set" || message.method === "turn/interrupt") {
     send({ id: message.id, result: {} });
     if (message.method === "thread/settings/update") send({ method: "thread/settings/updated", params: settingsUpdated({ model: message.params.model, effort: message.params.effort, serviceTier: message.params.serviceTier }) });
     if (message.method === "thread/name/set") send({ method: "thread/name/updated", params: { threadId, threadName: message.params.name } });
+    if (message.method === "turn/interrupt") heldTurns.delete(threadId);
     if (message.method === "turn/interrupt" && holdTurnFixture) send({ method: "turn/completed", params: { threadId, turn: { id: "turn-fixture", status: "interrupted", items: [] } } });
   } else if (message.id !== undefined) {
     send({ id: message.id, error: { code: -32601, message: "fixture unsupported" } });

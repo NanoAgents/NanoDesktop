@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { SWARM_RUN_PREFIX } from '../../../../../contracts/swarm-v1';
   import X from '@lucide/svelte/icons/x';
   import Workflow from '@lucide/svelte/icons/workflow';
   import { t } from '../../features/locale/language';
@@ -52,7 +53,12 @@
       </dl>
     {/if}
 
-    {#if session.runId && pipelineSectionAvailable('runs')}
+    {#if session.runId?.startsWith(SWARM_RUN_PREFIX)}
+      <Button size="sm" onclick={() => store.openRun(session.workspaceId, session.runId)}>
+        {#snippet leading()}<Workflow />{/snippet}
+        {$t('Open swarm')}
+      </Button>
+    {:else if session.runId && pipelineSectionAvailable('runs')}
       <Button size="sm" onclick={() => store.openRun(session.workspaceId, session.runId)}>
         {#snippet leading()}<Workflow />{/snippet}
         {$t('Part of a pipeline run')}

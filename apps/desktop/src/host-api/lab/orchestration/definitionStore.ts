@@ -1,9 +1,10 @@
 import { labIso } from '../labClock';
 import {
-  MAX_DEBOUNCE_SECONDS, MAX_TRIGGER_PATTERNS, MIN_DEBOUNCE_SECONDS,
+  MAX_BOARD_MAX_CHILDREN, MAX_BOARD_WORKERS, MAX_DEBOUNCE_SECONDS, MAX_TRIGGER_PATTERNS, MIN_BOARD_MAX_CHILDREN,
+  MIN_DEBOUNCE_SECONDS,
   type AgentProfile, type DefinitionSummary, type DeleteDefinitionRequest, type EventTrigger, type LaunchCommandReference,
   type PipelineDefinition, type SaveDefinitionRequest, type SaveGraphRequest, type SaveScheduleRequest,
-  type ScheduleDefinition, type ScheduleSnapshot, type ScheduleTrigger, type SetScheduleEnabledRequest,
+  type ScheduleBoardTarget, type ScheduleDefinition, type ScheduleSnapshot, type ScheduleTrigger, type SetScheduleEnabledRequest,
   type StoredDefinition, type TeamDefinition,
 } from '../labContracts';
 import { patternListIssue } from '../../triggerPatterns';
@@ -299,11 +300,30 @@ function normalizeTrigger(trigger: ScheduleTrigger): ScheduleTrigger {
  * chrono serializes instants without fractional seconds when they are whole;
  * input values are a `BTreeMap` (sorted keys, omitted when empty).
  */
+function normalizeBoardTarget(target: ScheduleBoardTarget): ScheduleBoardTarget {
+  const workers = (target.workers ?? []).map((worker) => ({
+    teammateId: worker.teammateId,
+    teammateRevision: worker.teammateRevision,
+  }));
+  const maxChildren = target.maxChildren as number | null | undefined;
+  return {
+    teammateId: target.teammateId,
+    teammateRevision: target.teammateRevision,
+    ...(workers.length ? { workers } : {}),
+    ...(maxChildren !== undefined && maxChildren !== null ? { maxChildren } : {}),
+  };
+}
+
 function normalizeSchedule(value: ScheduleDefinition): ScheduleDefinition {
   const trigger = normalizeTrigger(value.trigger);
-  const { inputs, ...rest } = value;
+  const { inputs, boardTarget, ...rest } = value;
   const entries = Object.entries(inputs ?? {}).sort(([left], [right]) => compareText(left, right));
-  return { ...rest, trigger, ...(entries.length ? { inputs: Object.fromEntries(entries) } : {}) };
+  return {
+    ...rest,
+    trigger,
+    ...(entries.length ? { inputs: Object.fromEntries(entries) } : {}),
+    ...(boardTarget ? { boardTarget: normalizeBoardTarget(boardTarget) } : {}),
+  };
 }
 
 /** `schedule_run_inputs`: the launch target's current pipeline decides which values are valid. */
@@ -333,7 +353,19 @@ function scheduleValid(value: ScheduleDefinition): boolean {
       && (value.trigger.type === 'once'
         || (value.trigger.type === 'interval' && value.trigger.every > 0)
         || (value.trigger.type === 'calendar' && calendarValid(value.trigger)));
-  return !blank(value.id) && !blank(value.name) && !blank(value.launchCommandId) && timing;
+  const boardTarget = value.boardTarget;
+  const workers = boardTarget?.workers ?? [];
+  const maxChildren = boardTarget?.maxChildren as number | null | undefined;
+  const workersValid = workers.length <= MAX_BOARD_WORKERS
+    && new Set(workers.map((worker) => worker.teammateId)).size === workers.length
+    && workers.every((worker) => !blank(worker.teammateId)
+      && worker.teammateId !== boardTarget?.teammateId
+      && Number.isSafeInteger(worker.teammateRevision) && worker.teammateRevision >= 0);
+  const maxChildrenValid = maxChildren === undefined || maxChildren === null
+    || (Number.isInteger(maxChildren) && maxChildren >= MIN_BOARD_MAX_CHILDREN && maxChildren <= MAX_BOARD_MAX_CHILDREN);
+  const targetValid = boardTarget === undefined || boardTarget === null
+    || (!blank(boardTarget.teammateId) && value.overlapPolicy === 'skip' && workersValid && maxChildrenValid);
+  return !blank(value.id) && !blank(value.name) && !blank(value.launchCommandId) && timing && targetValid;
 }
 
 /** `event_source_saved`: a watched pipeline must be saved in the same project. */
@@ -348,7 +380,8 @@ function executionEquals(left: ScheduleDefinition, right: ScheduleDefinition): b
     && JSON.stringify(left.trigger) === JSON.stringify(right.trigger)
     && left.missedRunPolicy === right.missedRunPolicy
     && left.overlapPolicy === right.overlapPolicy
-    && JSON.stringify(left.inputs ?? {}) === JSON.stringify(right.inputs ?? {});
+    && JSON.stringify(left.inputs ?? {}) === JSON.stringify(right.inputs ?? {})
+    && JSON.stringify(left.boardTarget ?? null) === JSON.stringify(right.boardTarget ?? null);
 }
 
 export function scheduleSnapshot(schedule: LabSchedule): ScheduleSnapshot {

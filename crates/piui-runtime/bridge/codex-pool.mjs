@@ -37,8 +37,12 @@ export async function createCodexPool(config, emit) {
       if (current.message.method === 'initialize' && message.result) initResult = message.result;
       if (opening && current.message.method === 'model/list' && message.result) openingModels.set(JSON.stringify(current.message.params),message.result);
       if (message.result?.thread?.id) { current.client.threadId = message.result.thread.id; threads.set(current.client.threadId,current.client); }
+      // The turn may start only after its session has begun to close.
+      const turnId = message.result?.turn?.id;
+      if (turnId && current.client.endedTurn !== turnId) current.client.turnId = turnId;
       if (current.complete) current.complete(message);
       else current.client.stdout.write(JSON.stringify({...message,id:current.originalId})+'\n');
+      current.client.emit('answered');
       drain(); return;
     }
     const threadId = message.params?.threadId ?? message.params?.conversationId ?? message.params?.thread?.id;
@@ -49,7 +53,10 @@ export async function createCodexPool(config, emit) {
     if (owner) {
       if (message.method === 'turn/started') owner.turnId = message.params.turn.id;
       owner.stdout.write(JSON.stringify(message)+'\n');
-      if (message.method === 'turn/completed') { owner.turnId = undefined; owner.emit('turnFinished'); }
+      if (message.method === 'turn/completed') { owner.endedTurn = message.params.turn?.id; owner.turnId = undefined; owner.emit('turnFinished'); }
+    } else if (message.method === 'account/rateLimits/updated') {
+      // The account's limit belongs to every session of the server.
+      for (const client of clients.values()) client.stdout.write(JSON.stringify(message)+'\n');
     } else if (message.id !== undefined && message.method) {
       write({id:message.id,error:{code:-32601,message:'No owning PiUI session'}});
     }
@@ -65,7 +72,9 @@ export async function createCodexPool(config, emit) {
   function openChild(program,args,options) {
     if (stopped) throw fail();
     if (!native) {
-      native=spawn(program,args,options);
+      // A swarm's server outlives the folder of its first agent, so it must
+      // not hold that folder as its own.
+      native=spawn(program,args,config.swarm === true ? {...options,cwd:config.sessionDir} : options);
       native.stderr.on('data',()=>{});
       native.stdin?.on('error',closeAll); native.on('error',closeAll); native.on('close',closeAll);
       native.stdout.on('data',chunk=>{
@@ -89,13 +98,20 @@ export async function createCodexPool(config, emit) {
         const message = JSON.parse(frame);
         if (!message.method) write(message);
         else if (message.method === 'initialized') { if (!native.initialized) { native.initialized = true; write(message); } }
-        else { queue.push({client,originalId:message.id,message:{...message,id:`pool-${id}-${message.id}`}}); drain(); }
+        else {
+          // A stop does not wait behind the starts of a hundred others.
+          queue[message.method === 'turn/interrupt' ? 'unshift' : 'push']({client,originalId:message.id,message:{...message,id:`pool-${id}-${message.id}`}});
+          drain();
+        }
         callback?.(); return true;
       } catch(error) {callback?.(error); return false;}
     };
-    stdin.end = () => {
-      if (!stdin.writable) return;
-      stdin.writable = false;
+    let retired = false;
+    const retire = () => {
+      if (retired) return;
+      retired = true; stdin.writable = false;
+      // Nothing it asked for but did not get to send may start any more.
+      for (let index = queue.length - 1; index >= 0; index--) if (queue[index].client === client) queue.splice(index, 1);
       const finish = () => {
         clients.delete(id); threads.delete(client.threadId);
         client.emit('close'); client.stdout.end(); client.stderr.end();
@@ -107,20 +123,31 @@ export async function createCodexPool(config, emit) {
           else finish();
         }}); drain();
       };
-      if (client.turnId) {
+      const leave = () => {
+        if (!client.turnId) { unsubscribe(); return; }
         client.once('turnFinished',unsubscribe);
-        queue.push({client,originalId:'pool-retire',message:{id:`retire-${id}`,method:'turn/interrupt',params:{threadId:client.threadId,turnId:client.turnId}}});drain();
-      } else unsubscribe();
+        queue.unshift({client,originalId:'pool-retire',message:{id:`retire-${id}`,method:'turn/interrupt',params:{threadId:client.threadId,turnId:client.turnId}}});drain();
+      };
+      if (active?.client === client) client.once('answered', leave);
+      else leave();
     };
+    stdin.end = () => { if (stdin.writable) retire(); };
     stdin.destroy = () => {stdin.writable=false;};
     client.stdin = stdin;
-    client.kill = () => { native.kill(); closeAll(); };
+    client.kill = () => {
+      // A session refused before its first turn leaves the others running; a
+      // turn or a request that does not end can only be stopped with the server.
+      if (client.turnId || active?.client === client) { native.kill(); closeAll(); }
+      else retire();
+    };
     return client;
   }
   return {
     async openSession({sessionId,config:sessionConfig}) {
       if (sessions.has(sessionId)) throw fail();
-      if (sessionConfig.cwd !== config.cwd || sessionConfig.harness !== 'codex' || sessionConfig.coordination !== true) throw fail();
+      // A swarm's threads each name their own folder; managed runs share one.
+      const member = config.swarm === true ? sessionConfig.swarm === true : sessionConfig.coordination === true && sessionConfig.cwd === config.cwd;
+      if (!member || sessionConfig.harness !== 'codex') throw fail();
       if (sessionConfig.runtimeProgram !== config.runtimeProgram || JSON.stringify(sessionConfig.runtimeArgs) !== JSON.stringify(config.runtimeArgs)) throw fail();
       const input = new PassThrough(); const waiting = new Map(); let requestId=0;
       const output = {write(frame) {

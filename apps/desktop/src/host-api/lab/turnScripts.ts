@@ -283,6 +283,20 @@ export function chatTurn(context: TurnContext, prompt: string, images = 0): Turn
   }
   if (prompt.trimStart().startsWith(BUILDER_MARKER)) return builderTurn(context, prompt);
   if (context.harness === 'pi' && isExtensionDemo(prompt)) return extensionDemoTurn(context, prompt);
+  // `/usage-limit 90`: the turn meets a limit that resets in 90 seconds.
+  const limit = /^\/usage-limit(?: (\d+))?$/u.exec(prompt.trim());
+  if (limit) {
+    const ids = idsFor(context, 'limit');
+    const reset = new Date(Date.now() + Number(limit[1] ?? 3_600) * 1_000).toISOString();
+    return [
+      { kind: 'status', status: 'running' },
+      { kind: 'block', block: { ...textBlock(context, 'user', ids.next()), text: prompt } },
+      wait(300),
+      { kind: 'block', block: { id: ids.next(), kind: 'custom', label: 'Usage limit', status: 'failed',
+        text: `${context.harness === 'codex' ? 'A Codex usage limit prevents this turn.' : 'Your Claude subscription usage limit was reached.'} It resets at ${reset}.` } },
+      { kind: 'end', outcome: 'failed' },
+    ];
+  }
   const random = createRandom(`${context.sessionId}:turn:${context.turn}`);
   const ids = idsFor(context, 't');
   const style = streamStyle(context.harness);

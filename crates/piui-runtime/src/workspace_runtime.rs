@@ -267,15 +267,16 @@ impl HarnessKind {
         )
     }
 
-    /// Whether the adapter can take the board host tool. Pi RPC has no custom
-    /// tools, and Nano is Pi underneath. Some answers are known only after the adapter starts: an ACP agent
+    /// Whether the adapter can take the board host tool. Pi registers a
+    /// session-scoped extension when the project explicitly opts in; Nano
+    /// stays excluded. Some answers are known only after the adapter starts: an ACP agent
     /// needs `mcpCapabilities.http` ([`NativeNoticeCode::UnsupportedBoardTool`]),
     /// and Codex takes dynamic tools only on `thread/start`, so a resumed Codex
     /// thread keeps the board only if its rollout shows it was started with it
     /// ([`NativeNoticeCode::UnsupportedBoardToolResume`] otherwise).
     #[must_use]
     pub const fn supports_board_tool(self) -> bool {
-        !matches!(self, Self::Pi | Self::Nano)
+        !matches!(self, Self::Nano)
     }
 
     /// A new session can fork native history without translating its chat format.
@@ -289,7 +290,7 @@ impl HarnessKind {
     /// Linked chats use the same per-session host-tool transport as the board.
     #[must_use]
     pub const fn supports_sessions_tool(self) -> bool {
-        self.supports_board_tool()
+        !matches!(self, Self::Pi | Self::Nano)
     }
 
     /// Whether a resumed session restores its model and reasoning level from
@@ -1390,6 +1391,11 @@ pub struct NativeRuntimeConfig {
     /// Enables the authenticated host coordinator tool for managed runs only.
     #[serde(default)]
     pub coordination: bool,
+    /// One of many agents of a swarm (ADR-104): Codex threads share one
+    /// app-server whatever their folder, and the person's own MCP servers are
+    /// not started once per agent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub swarm: bool,
     /// Plugin MCP servers for an ordinary chat of a harness that
     /// [`HarnessKind::accepts_session_mcp`]; empty everywhere else.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1472,6 +1478,7 @@ impl fmt::Debug for NativeRuntimeConfig {
             .field("has_agent_dir", &self.agent_dir.is_some())
             .field("has_kernel_python", &self.kernel_python.is_some())
             .field("coordination", &self.coordination)
+            .field("swarm", &self.swarm)
             .field("plugin_mcp_servers", &self.plugin_mcp_servers.len())
             .field("host_tools", &self.host_tools)
             .field("has_nano", &self.nano.is_some())
@@ -1960,10 +1967,15 @@ impl NativeRuntime {
         source: Vec<u8>,
     ) -> Result<(Self, NativeEventReceiver), NativeRuntimeError> {
         let config = config.with_process_paths();
-        type PoolKey = (PathBuf, Option<std::ffi::OsString>);
+        // The threads of a swarm name their own folder, so one server holds
+        // them all; a managed run keeps one server per project folder.
+        type PoolKey = (Option<PathBuf>, Option<std::ffi::OsString>);
         type Pools = Mutex<HashMap<PoolKey, Weak<NativeRuntime>>>;
         static POOLS: OnceLock<Pools> = OnceLock::new();
-        let key = (config.cwd.clone(), std::env::var_os("CODEX_HOME"));
+        let key = (
+            (!config.swarm).then(|| config.cwd.clone()),
+            std::env::var_os("CODEX_HOME"),
+        );
         let mut pools = POOLS
             .get_or_init(|| Mutex::new(HashMap::new()))
             .lock()
@@ -2067,7 +2079,7 @@ impl NativeRuntime {
         let (node, launch) = resolve_session_launch(&config).await?;
         let source = bridge_source(config.harness)?;
         let harness = config.harness;
-        let spawned = if harness == HarnessKind::Codex && config.coordination {
+        let spawned = if harness == HarnessKind::Codex && (config.coordination || config.swarm) {
             Self::spawn_pooled(config, node, launch, source).await
         } else {
             Self::spawn_resolved(config, node, launch, source, false, false, None).await
@@ -5250,6 +5262,7 @@ mod tests {
             agent_dir: None,
             kernel_python: None,
             coordination: false,
+            swarm: false,
             plugin_mcp_servers: Vec::new(),
             host_tools: Vec::new(),
             nano: None,
@@ -8172,7 +8185,7 @@ mod tests {
         assert!(HarnessKind::Hermes.supports_board_tool());
         assert!(HarnessKind::PrimeAgent.supports_board_tool());
         assert!(HarnessKind::Codex.supports_board_tool());
-        assert!(!HarnessKind::Pi.supports_board_tool());
+        assert!(HarnessKind::Pi.supports_board_tool());
         assert!(!HarnessKind::Nano.supports_board_tool());
     }
 

@@ -157,6 +157,7 @@ const until = async (predicate) => {
   return true;
 };
 
+let limitTurns = 0;
 const scenarios = {
   async tasks() {
     const system = (subtype, fields) => send({ type: "system", subtype, ...fields, uuid: randomUUID(), session_id: sessionId });
@@ -368,6 +369,13 @@ const scenarios = {
     useTool("toolu_workspace", "mcp__piui-workspace__workspace", { type: "roster" });
     toolResult("toolu_workspace", roster.result.content);
     say("msg-mcp", "Coordinated.");
+  },
+  async limit(current) {
+    const resetsAt = 1790000000 + 3600 * (limitTurns += 1);
+    send({ type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour", resetsAt }, uuid: randomUUID(), session_id: sessionId });
+    assistant("msg-limit", [{ type: "text", text: "You've hit your limit" }], { error: "rate_limit" });
+    current.apiErrorStatus = 429;
+    current.isError = true;
   },
   async crash() {
     process.exit(3);

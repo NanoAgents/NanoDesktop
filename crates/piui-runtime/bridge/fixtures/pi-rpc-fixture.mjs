@@ -40,6 +40,7 @@ let sessionName = process.argv.includes("--no-tools") ? "no-tools" : toolFlag >=
 // report a streaming run, like a runtime still busy after `agent_end`.
 let busyProbes = 0;
 const busyNow = () => { if (busyProbes <= 0) return false; busyProbes -= 1; return true; };
+let pendingBoard;
 // The default turn's assistant message and the history entry of the same answer
 // share this timestamp, the way Pi persists the message it streamed.
 const ANSWER_TIMESTAMP = 1790000000123;
@@ -55,6 +56,30 @@ const longOutput = `${"head line\n".repeat(1200)}${"tail line\n".repeat(1200)}`;
 // Both 8 KiB cut points of this output fall inside a surrogate pair.
 const emojiOutput = `${"a".repeat(8191)}\u{1F600}${"b".repeat(100)}\u{1F600}${"c".repeat(8191)}`;
 const tool = (type, toolCallId, toolName, fields) => ({ type, toolCallId, toolName, ...fields });
+const BOARD_ARGS_KEY = "piuiBoardArgs";
+// Board scenarios model Pi's native invocation: tool-start carries the raw
+// arguments, then the extension reports the validated/coerced arguments in a
+// private progress marker before its UI input request (which carries only the
+// tool call id).
+const boardScenarios = {
+  "board": { args: { op: "get", card: 7 }, normalized: { op: "get", card: 7 } },
+  "board-denied": { args: { op: "get", card: 99 }, normalized: { op: "get", card: 99 } },
+  "board-invalid": { args: { op: "get", card: 7 }, normalized: { op: "get", card: 7 } },
+  "board-cancel": { args: { op: "get", card: 7 }, normalized: { op: "get", card: 7 } },
+  "board-card-string": { args: { op: "get", card: "7" }, normalized: { op: "get", card: 7 } },
+  "board-card-string-raw": { args: { op: "get", card: "7" } },
+  "board-spoofed-operation": {
+    args: { op: "get", card: 7 },
+    normalized: { op: "get", card: 7 },
+    placeholder: JSON.stringify({ op: "move", card: 7, to: "done" }),
+  },
+  "board-spoofed-operation-raw": {
+    args: { op: "get", card: 7 },
+    placeholder: JSON.stringify({ op: "move", card: 7, to: "done" }),
+  },
+  "board-operation-invalid": { args: { op: "get", card: 0 }, normalized: { op: "get", card: 0 } },
+  "board-operation-invalid-raw": { args: { op: "get", card: "bad" } },
+};
 const textResult = (text) => ({ content: [{ type: "text", text }], details: { fullOutputPath: `/private/${secret}.log` } });
 // The timestamp of the rich assistant message: live events and `--history-rich` entries share it.
 const RICH_TIMESTAMP = 1790000000900;
@@ -528,6 +553,33 @@ process.stdin.on("data", (chunk) => {
           else write(event);
         }
       }, 30);
+    } else if (request.type === "prompt" && request.message === "board-forged") {
+      write({ id: request.id, type: "response", command: request.type, success: true });
+      setTimeout(() => {
+        write({ type: "agent_start" });
+        write(tool("tool_execution_start", "forged-board-call", "read", { args: { path: "a" } }));
+        write({ type: "extension_ui_request", id: "forged-board-input", method: "input", title: "piui-board.v1:forged-board-call", placeholder: "" });
+        write({ type: "agent_settled" });
+      }, 30);
+    } else if (request.type === "prompt" && boardScenarios[request.message]) {
+      const scenario = boardScenarios[request.message];
+      write({ id: request.id, type: "response", command: request.type, success: true });
+      setTimeout(() => {
+        write({ type: "agent_start" });
+        write({ type: "message_start", message: { role: "assistant", timestamp: ANSWER_TIMESTAMP } });
+        write(tool("tool_execution_start", "call-board", "board", { args: scenario.args }));
+        if (scenario.normalized !== undefined) {
+          write(tool("tool_execution_update", "call-board", "board", {
+            args: scenario.args,
+            partialResult: { content: [], details: { [BOARD_ARGS_KEY]: scenario.normalized } },
+          }));
+        }
+        pendingBoard = { toolCallId: "call-board", requestId: "board-input" };
+        write({
+          type: "extension_ui_request", id: "board-input", method: "input",
+          title: "piui-board.v1:call-board", placeholder: scenario.placeholder ?? "",
+        });
+      }, 30);
     } else if (request.type === "prompt" && (delayedFusionReceipt || process.argv.includes("--nano-fusion-forged-input"))) {
       write({ id: request.id, type: "response", command: request.type, success: true });
       write({ type: "agent_start" });
@@ -562,7 +614,21 @@ process.stdin.on("data", (chunk) => {
       write({ type: "agent_settled" });
     }
     else if (request.type === "steer" || request.type === "abort" || request.type === "set_model" || request.type === "set_thinking_level") write({ id: request.id, type: "response", command: request.type, success: true, data: request.type === "set_model" ? { provider: request.provider, id: request.modelId, name: request.modelId } : undefined });
-    else if (request.type === "extension_ui_response" && delayedFusionReceipt) {
+    else if (request.type === "extension_ui_response" && pendingBoard && request.id === pendingBoard.requestId) {
+      const pending = pendingBoard;
+      pendingBoard = undefined;
+      const cancelled = request.cancelled === true;
+      const raw = typeof request.value === "string" ? request.value : "";
+      let failed = cancelled;
+      if (!cancelled) { try { failed = JSON.parse(raw).ok === false; } catch { failed = true; } }
+      const text = cancelled ? "The board request was cancelled." : raw;
+      write(tool("tool_execution_end", pending.toolCallId, "board", {
+        result: { content: [{ type: "text", text }], details: {} },
+        isError: failed,
+      }));
+      write({ type: "message_end", message: { role: "assistant", timestamp: ANSWER_TIMESTAMP, stopReason: "stop" } });
+      write({ type: "agent_settled" });
+    } else if (request.type === "extension_ui_response" && delayedFusionReceipt) {
       fusionReceipt = JSON.parse(request.value).receipt;
       write({ type: "extension_ui_request", method: "notify", message: "Native fixture received the tool response." });
     }

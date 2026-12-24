@@ -17,6 +17,7 @@ mod automation_paths;
 mod autostart;
 mod background;
 mod board;
+mod board_automation;
 mod board_runs;
 mod board_sessions;
 mod catalog_watch;
@@ -35,6 +36,7 @@ mod harness_connect_api;
 mod harness_registry_api;
 mod harness_update_api;
 mod interactive_answers;
+mod limit_wait;
 mod linux_media_permission;
 mod nano;
 mod navigation_guard;
@@ -63,6 +65,7 @@ mod session_tools_contract_tests;
 mod session_tools_test_support;
 mod state;
 mod subpipelines;
+mod swarm;
 mod teammates_api;
 mod terminal;
 mod workspace_api;
@@ -984,10 +987,15 @@ pub fn run() -> Result<(), tauri::Error> {
             let board_service = board::BoardService::open(&app_data_dir, safe_mode)
                 .map_err(|_| std::io::Error::other("Could not open the project boards"))?;
             let board_events = app.handle().clone();
+            let board_cleanup = app.handle().clone();
             board_service.set_notifier(std::sync::Arc::new(
                 move |event: &board::model::BoardChangedEventV1| {
                     use tauri::Emitter;
                     let _ = board_events.emit(board::BOARD_CHANGED_EVENT_V1, event);
+                    let cleanup = board_cleanup.clone();
+                    tauri::async_runtime::spawn(async move {
+                        board_runs::close_closed_cycles(&cleanup).await;
+                    });
                 },
             ));
             // Board-driven runs go through the ordinary orchestration run
@@ -1018,6 +1026,10 @@ pub fn run() -> Result<(), tauri::Error> {
                 .map_err(|_| std::io::Error::other("Could not open the Fusion pairs"))?;
             state.workspace.set_fusion_hooks(fusion_service.hooks());
             app.manage(fusion_service.clone());
+            app.manage(
+                swarm::open(app.handle(), &app_data_dir)
+                    .map_err(|_| std::io::Error::other("Could not open the agent swarms"))?,
+            );
             let session_links_service =
                 session_links::SessionLinksService::open(app.handle(), &app_data_dir)
                     .map_err(|_| std::io::Error::other("Could not open the linked chats"))?;
@@ -1164,6 +1176,7 @@ pub fn run() -> Result<(), tauri::Error> {
             pipeline_library::pipeline_library_v1,
             board::board_command_v1,
             fusion::fusion_command_v1,
+            swarm::swarm_command_v1,
             session_links::session_links_command_v1,
             teammates_api::teammates_command_v1,
             harness_registry_api::harness_registry_v1,

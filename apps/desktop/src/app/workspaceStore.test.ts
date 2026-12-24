@@ -128,6 +128,14 @@ describe('WorkspaceStore start', () => {
     }
   });
 
+  it('opens a swarm agent\'s run in Swarms and a pipeline\'s run in Runs', () => {
+    const store = new WorkspaceStore();
+    store.openRun('workspace', 'swarm-run-1');
+    expect(store.route).toEqual({ name: 'swarm', runId: 'run-1' });
+    store.openRun('workspace', 'run-2');
+    expect(store.route).toEqual({ name: 'pipelines', section: 'runs', runId: 'run-2' });
+  });
+
   it('records every "New chat in <project>" request, also for the already selected project', () => {
     const store = new WorkspaceStore();
     store.goHome('ws-a');

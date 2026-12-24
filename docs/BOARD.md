@@ -161,7 +161,7 @@ A second host tool beside the coordinator `workspace` tool, enabled by
 | Hermes / ACP | same HTTP MCP in `session/new`/`session/load` `mcpServers`; ACP needs `mcpCapabilities.http`, otherwise `unsupported-board-tool` |
 | Prime | second SDK custom tool |
 | Codex | second dynamic tool on fresh threads; Codex persists it, so a resumed thread started with it keeps it and one started without it gets none |
-| Pi | none (no custom tools) |
+| Pi | session-scoped generated extension `pi-board.ts`, registered only for ordinary Pi when `board.settings.piBoardTool` is true and host tools include `board`; Nano stays excluded |
 
 `runner.mjs` validates `BoardToolOperationV1` with exact key sets and emits
 `NativeEvent::BoardRequest { request_id, operation }`; the host answers
@@ -171,7 +171,9 @@ instruction block tells the agent to ask the person to update the card.
 
 The host offers the tool only when the project board is enabled, the
 project is not the personal chats pseudo-project, safe mode is off and
-`HarnessKind::supports_board_tool()` holds. Otherwise, with the board
+`HarnessKind::supports_board_tool()` holds. For Pi this additionally requires
+the explicit `settings.piBoardTool` opt-in (off by default); an already-open Pi
+chat loses access on its next tool call when the opt-in is turned off. Otherwise, with the board
 enabled, the session carries the notice `unsupported-board-tool` and an ordinary
 chat gets the short "ask the person to update the card" block: additive
 `SessionSnapshot.notices` and workspace event `{type:'notice', code}`
@@ -186,7 +188,10 @@ Actor and scope come from the session binding (`BoardBinding { workspace_id,
 session_id, run_id?, member_id?, profile_id?, teammate_id? }`), never from
 arguments. An agent only touches its session's project board. Permissions:
 ordinary chats use `settings.chatAgentPermissions`; managed runs started for
-a teammate use `teammate.board`; other runs get read+comment. Agent-written
+a teammate use `teammate.board`; other runs get read+comment. A board-linked
+timed/event run grants its orchestrator member the target teammate's board
+permissions, scoped to the host-created root card and its direct children, while
+the schedule, occurrence, target revision and root shape stay valid. Agent-written
 card text shown to another agent is wrapped as untrusted task data.
 
 Mode: `auto` (default) applies writes immediately with an undoable activity;
@@ -197,6 +202,58 @@ Dedup: `create` without `confirmNew` returns `possibleDuplicates` when open
 cards overlap by title/label tokens (lowercased word + trigram Jaccard ≥
 0.45). `context` returns the chat's active card and up to 5 similar open
 cards. Creating from a chat links the card to that chat and makes it active.
+
+## Board-linked automations
+
+A timed or event schedule may carry an optional `boardTarget { teammateId,
+teammateRevision, workers, maxChildren }`; overlap must be `skip`, the target
+must be an enabled assignable agent teammate (Pi/Codex/Claude Code, not an
+`llm`/callable/conditional/router director) of the same launch command with
+board `read/create/assign`, and all pipeline inputs remain required. `workers`
+is an explicit allowlist of assignable non-self teammates (no board write rights
+required); `maxChildren` defaults to 8 and is capped at 8. Save/enable and
+every due or event claim revalidate the target and worker revisions and inputs;
+stale targets fail the occurrence with `launch-command-changed`, never
+synthesize data, and leave ordinary schedules unchanged. One open cycle per
+schedule: a later occurrence waits until the root card is closed/cancelled, and
+closing notifies the host to release the schedule. A run refused or cancelled
+before its root card exists releases the schedule when it ends.
+
+Before the first ready step of a linked run starts, the host creates exactly one
+root card `automation-<runId>` (`createdBy: Host`, `inProgress`, assigned to the
+target, claimed by the run and linked with `CardLink::Run`). Creation is
+idempotent across recovery. The board must be enabled in `auto` mode; the lead
+orchestrator must support the board tool and, for Pi, the project must opt in to
+`piBoardTool`, and the target must have read/create/assign permissions. Failure
+fails the ready step closed rather than running without visible intent.
+
+Only the orchestrator member receives the generated director instruction block
+and a scoped context (`director_card`, including only the allowed `roster`). It
+may read the board, update/comment on its root, and create/assign/move direct
+children within the existing per-turn write and `maxChildren` caps. It cannot
+claim, release, link, reassign the root, assign itself or a worker outside the
+allowlist, close a card, or touch unrelated cards. Checks repeat in each
+mutation transaction. Pi still only receives the tool through the explicit
+project opt-in; other harnesses keep their own adapter and static support rules.
+
+Child workers must have `wake.onAssign=always` ("Starts when assigned") if the director is to start them without a person. The existing Inbox start request remains for `ask` and never silently starts.
+
+The run engine observes finished board-linked timed/event runs and records their
+result/failure on the root once. The root waits in `blocked` while child cards
+are unfinished or failed. Once the initial run and every child execution really
+succeeded, the host freezes the successful worker run ids, links and starts one
+deterministic read-only review run `board-review-<rootRunId>` (no tools, launch
+command, network or board writes) containing the original request and bounded
+child results. Only a validated JSON verdict `accepted: true` with a non-empty
+`summary` moves the root to `inReview`; `false`, malformed output or a failed
+review leaves it blocked with a reason. There is no automatic second round. A
+review delayed by a pause or a restart starts on a later sweep. One that can no
+longer start (the automation or teammate changed, a result is missing) hands the
+root to the person in `inReview` with a comment.
+Cancellation or failure blocks the root with a visible reason. A person moving a
+successful root to `done` completes safe `inReview` children in the same board
+transaction; unsafe children are deferred and reported rather than forced.
+Closing or cancelling the root closes the cycle and frees the schedule.
 
 ## Chat ↔ card
 

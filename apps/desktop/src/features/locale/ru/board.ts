@@ -53,6 +53,8 @@ export const boardRu: Readonly<Record<string, string>> = {
   'Apply, undo later': 'Применять, отменить потом',
   'Ask me first': 'Сначала спрашивать',
   'Agents in chats of this project may': 'Агенты в чатах проекта могут',
+  'Enable board tool for Pi (new sessions)': 'Разрешить инструмент доски для Pi (новые чаты)',
+  'Chat permissions also apply.': 'Разрешения для чатов выше также действуют.',
   'Runs at the same time': 'Одновременных запусков',
   'Turn off board': 'Выключить доску',
   'Read cards': 'Читать карточки',

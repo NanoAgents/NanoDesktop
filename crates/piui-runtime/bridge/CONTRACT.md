@@ -174,6 +174,8 @@ A session may carry `hostTools: ["board"]` in host-private config (`NativeRuntim
 
 The runner validates `BoardToolOperationV1` (contracts/board-v1.ts) with `validateBoardOperation`: `op` is one of `context|search|list|get|create|update|move|comment|claim|release|link|roster|assign|handoff`; every other key must belong to that op (no scope, actor or workspace field exists); `card` is a positive safe integer; statuses/priorities are the contract enums (`create.status` only `backlog|todo`); caps: title 200 chars, query 500 chars, handle 64, reason 2000, labels ≤12 × 64 chars, comment body 16 KiB and description 64 KiB (UTF-8 bytes). An invalid call is refused in the bridge (`invalid-board-operation`) and never reaches the host; `board-disabled` when the session has no board.
 
+For ordinary Pi, the adapter generates a session extension that registers `board`. Pi validates and coerces the model's arguments before `execute` (for example card `"7"` becomes `7`), so the extension reports those validated arguments to the bridge in a private tool-progress marker keyed by the native tool call, then calls the private UI input prefix `piui-board.v1:<toolCallId>` with no operation in the frame. The bridge binds that input to an active, unused native board call and accepts the marker only from that execution; it never treats a UI frame payload as an operation, and refuses a board input frame carrying any placeholder payload. Before the marker arrives it normalizes the native tool-start arguments with Pi's validator (or the same schema when the package is unavailable), and refuses spoofed or invalid operations as `invalid-board-operation` without reaching the host. The reserved prefix is intercepted only when the board is enabled. The extension never runs for Nano, one-shot `--no-tools`, catalog-only or when the callback/policy omits it; read-only policy still adds only the host `board` grant.
+
 Runner emits `{type:'boardRequest',requestId:'piui-board-<epoch>-<N>',operation}`. The host derives workspace/session/run/member/teammate from the emitting runtime binding, never from the operation, and answers once through the Rust-only `NativeRuntime::board_response(request_id, result)`, which writes `boardResponse` with `{requestId,result:BoardToolResultV1}` (`result` is an object with a boolean `ok`; `{ok:false,code,message}` is a normal result the agent reads). Unknown, duplicate or retired ids fail with `stale-board-request`; a malformed result with `invalid-board-response`. Like coordinator calls, pending board calls settle as failures (`board-cancelled`) on turn completion, interrupt, EOF and dispose; there is no separate timeout. The `coordinatorResponse` wire is unchanged.
 
 The agent sees one tool `board` with a compact JSON schema (`op` enum plus the optional fields) and a short description (call `context` before `create`; do not retry `ALREADY_CLAIMED`/`FORBIDDEN`; done/cancelled only become a proposal). The tool result is the host result as JSON text (`isError` when `ok:false`).
@@ -185,9 +187,10 @@ The agent sees one tool `board` with a compact JSON schema (`op` enum plus the o
 | ACP | as Hermes; an agent without `mcpCapabilities.http` (or descriptor `mcpHttp:false`) gets notice `unsupported-board-tool` | `board` on server `piui-workspace` |
 | Prime Agent | second SDK custom tool (TypeBox union); an enforced allowlist gains exactly `board` | `board` |
 | Codex | dynamic tool namespace `piui`, function `board`, registered on `thread/start` only. Codex persists it with the thread (rollout `session_meta.dynamic_tools`, verified on 0.163) and restores it on `thread/resume`, so a resumed thread whose rollout lists `piui`/`board` keeps the tool and its calls are answered; a resumed thread without it (or with an unreadable rollout) gets notice `unsupported-board-tool-resume`. A persisted `piui`/`board` call while the board is off answers `{ok:false,code:'board-disabled'}` | `piui` / `board` |
-| Pi, Nano | none; notice `unsupported-board-tool` | — |
+| Pi | generated session-scoped extension `pi-board.ts`; only with explicit `hostTools: ["board"]`, ordinary Pi (not Nano), `boardRequest` callback and at least one allowed tool; the validated native invocation arrives as a private progress marker and calls use private extension-UI input prefix `piui-board.v1:<toolCallId>` (the frame carries only the call id); the host validates/forwards the operation | `board` |
+| Nano | none; notice `unsupported-board-tool` | — |
 
-Notice codes (`NativeNoticeCode`): `unsupported-board-tool`, `unsupported-board-tool-resume`, and the host-decided `settings-not-restored` (a reopened chat's remembered model, reasoning or speed could not be re-applied) and `settings-not-remembered` (a confirmed choice could not be saved); adapters never emit either. `HarnessKind::supports_board_tool()` gives the static answer (false only for Pi); ACP HTTP MCP support and whether a resumed Codex thread was started with the board are known only after the adapter starts.
+Notice codes (`NativeNoticeCode`): `unsupported-board-tool`, `unsupported-board-tool-resume`, and the host-decided `settings-not-restored` (a reopened chat's remembered model, reasoning or speed could not be re-applied) and `settings-not-remembered` (a confirmed choice could not be saved); adapters never emit either. `HarnessKind::supports_board_tool()` gives the static answer (false only for Nano); ACP HTTP MCP support and whether a resumed Codex thread was started with the board are known only after the adapter starts.
 
 With a Claude Code tool allowlist (`--tools … --strict-mcp-config`) the board keeps `mcp__*` undenied, as the coordinator does: strict MCP config already limits MCP to this session's own server. `board` in `allowedTools` names this host tool and is accepted only when the board is enabled.
 
@@ -468,6 +471,16 @@ stay strict):
   transport failure: the frame is treated as unrecognized, the session continues.
   Unknown terminal outcomes still fail the affected operation.
 
+## Usage limits
+
+A turn the provider's usage limit stopped emits, before its error, one block
+`{kind:'custom', label:'Usage limit', status:'failed', text}` in the bridge's fixed
+words, ending with `It resets at <ISO time>.` when the provider reported one. The
+host (`limit_wait.rs`) and the UI (`usageLimit.ts`) read only this block; a limit
+that is merely close has another status. Claude takes the time from
+`rate_limit_event`, Codex from `account/rateLimits/updated` (the latest reset among
+windows used up). A later limit in the same session is reported again.
+
 ## Codex (`codex.mjs`, harness `codex`)
 
 Drives the user's installed `@openai/codex` (`node bin/codex.js app-server --stdio
@@ -477,6 +490,18 @@ Drives the user's installed `@openai/codex` (`node bin/codex.js app-server --std
 standalone `codex` executable, with the inherited `CODEX_HOME`. Frames are LF JSON
 without a `jsonrpc` member; `initialize` negotiates `experimentalApi:true,
 requestAttestation:false`.
+
+**Shared process (`codex-pool.mjs`).** The managed sessions of one pipeline
+workspace share an app-server, and so do the agents of all swarms; ordinary chats and Fusion do
+not. `account/rateLimits/updated` goes to every session of the pool. Closing a
+session without a running turn leaves the process to the others and drops the
+requests it has not sent; a turn that its request started meanwhile is stopped
+first. A turn that cannot be stopped, or a request without an answer, still ends
+the whole process. `turn/interrupt` goes ahead of queued requests.
+
+**Swarm threads** start read-only and are raised with `thread/settings/update`:
+`thread/start` with a folder and write access writes project trust into the
+person's global `config.toml`.
 
 **Feature switches follow the installed CLI.** An unknown `--disable` name is a hard
 CLI error before `initialize`, so the bridge first reads `codex features list` and
@@ -1048,8 +1073,8 @@ directory's default (`settings.json`). After start the adapter checks
 `get_state.model.provider`; anything but `nano` ends the child and fails the start
 with `unsupported-settings` (no `failed` status is emitted for it). Resource rules, plugin MCP
 servers, native subagents, coordination and `workspace-write` are refused exactly
-as for Pi; a requested board tool starts without it and emits
-`unsupported-board-tool`. A runtime positively identified as older than Pi 1.4.0
+as for Pi except a requested board tool is started without it and emits
+`unsupported-board-tool` (Nano never takes the board tool). A runtime positively identified as older than Pi 1.4.0
 fails with `unsupported-native-version`; an unidentified launcher is admitted.
 
 Command line, in this order:

@@ -68,6 +68,26 @@ describe('board lab fake', () => {
     expect(enabled.type === 'board' && enabled.board.enabled).toBe(true);
   });
 
+  it('keeps the Pi board tool off unless explicitly enabled in the board settings', async () => {
+    const seeded = await get(host);
+    expect(seeded.settings.piBoardTool).toBe(false);
+    const legacy = {
+      agentMode: seeded.settings.agentMode,
+      chatAgentPermissions: seeded.settings.chatAgentPermissions,
+      maxConcurrentRuns: seeded.settings.maxConcurrentRuns,
+    };
+    const accepted = await board(host, { type: 'updateSettings', expectedRevision: seeded.revision, settings: legacy });
+    if (accepted.type !== 'board') throw new Error('expected a board');
+    expect(accepted.board.settings.piBoardTool).toBe(false);
+
+    const enabled = await board(host, { type: 'updateSettings', expectedRevision: accepted.board.revision, settings: { ...legacy, piBoardTool: true } });
+    if (enabled.type !== 'board') throw new Error('expected a board');
+    expect(enabled.board.settings.piBoardTool).toBe(true);
+    expect((await get(host)).settings.piBoardTool).toBe(true);
+
+    await expect(board(host, { type: 'updateSettings', expectedRevision: enabled.board.revision, settings: { ...legacy, piBoardTool: 'yes' } })).rejects.toBeTruthy();
+  });
+
   it('creates, edits with revision checks, moves and emits change events', async () => {
     const events = await record<BoardChangedEventV1>(host, 'piui://board-changed-v1');
     const created = await cardResult(host, { type: 'createCard', card: { title: '  Write docs ', labels: ['Docs'] }, sessionId: CHAT });

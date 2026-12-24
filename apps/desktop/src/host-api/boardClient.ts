@@ -6,6 +6,7 @@ import {
   type BoardCommandV1,
   type BoardErrorCodeV1,
   type BoardResultV1,
+  type BoardSettingsV1,
   type BoardV1,
   type CardV1,
 } from '../../../../contracts/board-v1';
@@ -94,11 +95,17 @@ export function isBoard(value: unknown): value is BoardV1 {
     && text(value.workspaceId)
     && typeof value.enabled === 'boolean'
     && isRecord(value.settings)
+    && (value.settings.piBoardTool === undefined || typeof value.settings.piBoardTool === 'boolean')
     && Array.isArray(value.cards)
     && value.cards.every(isCard)
     && Array.isArray(value.proposals)
     && Array.isArray(value.pendingStarts)
     && count(value.revision);
+}
+
+/** Off unless the board explicitly opted in; old boards and hosts omit the field. */
+export function piBoardToolEnabled(settings: Pick<BoardSettingsV1, 'piBoardTool'> | undefined): boolean {
+  return settings?.piBoardTool === true;
 }
 
 export function decodeBoardResult(value: unknown): BoardResultV1 | undefined {

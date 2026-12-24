@@ -23,6 +23,7 @@ import {
   type DictationNotice,
 } from './dictation';
 import { createLevelMeter, type LevelMeter } from './dictationLevelMeter';
+import { requestDictationMicrophone } from './dictationMicrophone';
 import { WAV_MIME, WavRecorder, assembleClip, canRecordWav } from './wavRecorder';
 import { newRecordingId, type PendingReason, type PendingRecordings } from './dictationPendingStore.svelte';
 
@@ -57,7 +58,7 @@ export function browserDictationEnvironment(native = desktopAvailable && !hostRe
   return {
     available: canRecordAudio({ mediaDevices: browser?.mediaDevices, recorder: recorder ?? (wav ? WavRecorder : undefined) }),
     isTypeSupported: (mime) => (mime === WAV_MIME ? wav : (recorder?.isTypeSupported(mime) ?? false)),
-    requestMicrophone: () => navigator.mediaDevices.getUserMedia({ audio: true }),
+    requestMicrophone: requestDictationMicrophone,
     // MediaRecorder's event types are wider than the slice the session reads.
     createRecorder: (stream, mimeType) => mimeType === WAV_MIME
       ? new WavRecorder(stream)

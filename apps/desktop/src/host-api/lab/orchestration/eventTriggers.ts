@@ -49,6 +49,9 @@ export class LabEventTriggers {
     private readonly admits: (workspaceId: string) => boolean,
     private readonly start: (workspaceId: string, run: LabRun) => void,
     private readonly changed: (workspaceId: string, schedule: LabSchedule) => void,
+    private readonly boardTargetValid: (
+      workspaceId: string, workspace: LabOrchestrationWorkspace, schedule: LabSchedule,
+    ) => boolean = () => true,
   ) {
     // Runs that exist already ended (or will end) without this observer.
     for (const [workspaceId, workspace] of state.orchestration) {
@@ -105,7 +108,8 @@ export class LabEventTriggers {
       record({ ...occurrence, outcome: 'skippedChainLimit' });
       return;
     }
-    if (schedule.enabledLaunchCommandRevision !== (command?.revision ?? null)) {
+    if (schedule.enabledLaunchCommandRevision !== (command?.revision ?? null)
+      || !this.boardTargetValid(workspaceId, workspace, schedule)) {
       schedule.enabled = false;
       schedule.enabledLaunchCommandRevision = null;
       record({ ...occurrence, failureCode: 'launch-command-changed' });
@@ -139,7 +143,17 @@ export class LabEventTriggers {
     });
     const run = newRun(id, definition, inputs.values, trigger);
     workspace.runs.push(run);
-    record({ ...occurrence, outcome: 'started', runId: id });
+    record({
+      ...occurrence, outcome: 'started', runId: id,
+      ...(schedule.value.boardTarget ? {
+        boardTarget: {
+          ...schedule.value.boardTarget,
+          ...(schedule.value.boardTarget.workers
+            ? { workers: schedule.value.boardTarget.workers.map((worker) => ({ ...worker })) }
+            : {}),
+        },
+      } : {}),
+    });
     this.known.set(`${workspaceId}\u0000${id}`, run.status);
     this.start(workspaceId, run);
   }

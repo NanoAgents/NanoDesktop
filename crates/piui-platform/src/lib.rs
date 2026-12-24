@@ -12,6 +12,7 @@ mod disk_space;
 mod file_links;
 #[cfg(windows)]
 mod machine_credential;
+mod memory;
 mod project_directory;
 mod project_files;
 mod project_watch;
@@ -27,6 +28,7 @@ pub use containment::{
 };
 pub use disk_space::available_space;
 pub use file_links::{NativeFileIdentity, native_file_identity};
+pub use memory::available_memory;
 pub use project_directory::{
     ProjectDirectory, ProjectDirectoryError, ProjectDirectoryIdentity,
     ProjectDirectoryIdentityToken,

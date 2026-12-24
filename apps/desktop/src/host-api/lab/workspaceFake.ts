@@ -1,3 +1,4 @@
+import { SWARM_RUN_PREFIX } from '../../../../../contracts/swarm-v1';
 import {
   accountCatalogModel, accountDefaultModel, accountModels, accountRuntimeModels, claudeSignInRequired,
   defaultSessionTitle, harnessResources, permissionModes, reportsServiceTier,
@@ -111,13 +112,14 @@ export function catalog(state: LabState): WorkspaceCatalog {
       ...state.projects.filter((project) => !project.personal && project.pinned),
       ...state.projects.filter((project) => !project.personal && !project.pinned),
     ].map(workspaceSummary),
-    sessions: [...state.sessions.values()].map(sessionSummary),
+    sessions: [...state.sessions.values()].filter((record) => record.shown || !record.runId?.startsWith(SWARM_RUN_PREFIX)).map(sessionSummary),
     harnesses: state.harnesses.map((summary) => ({ ...summary })),
   };
 }
 
 export function snapshot(state: LabState, sessionId: string): SessionSnapshot {
   const record = requireRecord(state, sessionId);
+  if (record.runId?.startsWith(SWARM_RUN_PREFIX)) record.shown = true;
   if (!state.safeMode && record.live !== undefined) {
     verifiedProject(state, record.workspaceId, true);
     return liveSnapshot(state, record);

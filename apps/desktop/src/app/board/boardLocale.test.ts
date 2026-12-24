@@ -78,4 +78,9 @@ describe('board and team in Russian', () => {
       expect(placeholders(value), key).toEqual(placeholders(key));
     }
   });
+
+  it('names the explicit Pi board tool setting and its warning in Russian', () => {
+    expect(lookupRussian('Enable board tool for Pi (new sessions)')).toBe('Разрешить инструмент доски для Pi (новые чаты)');
+    expect(lookupRussian('Chat permissions also apply.')).toBe('Разрешения для чатов выше также действуют.');
+  });
 });
