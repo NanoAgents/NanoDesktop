@@ -3,6 +3,13 @@ export const chatPipelinesRu: Readonly<Record<string, string>> = {
   // Who answers: composer executor picker
   'Pipelines could not be loaded. Try again.': 'Не удалось загрузить конвейеры. Повторить.',
   'Who answers': 'Кто отвечает',
+  'Update': 'Обновить',
+  'Update {0}: {1} → {2}': 'Обновить {0}: {1} → {2}',
+  'The update failed.': 'Не удалось обновить.',
+  'The program is in use. Close its chats and try again.': 'Программа занята. Закройте её чаты и повторите.',
+  'Node.js with npm was not found.': 'Не найдены Node.js и npm.',
+  'Nano Desktop cannot update this harness.': 'Нано не может обновить эту среду.',
+  'Safe mode is on: nothing is installed.': 'Включён безопасный режим: ничего не устанавливается.',
   'Agent chooses a pipeline': 'Агент выбирает конвейер',
   'Choose and run one saved pipeline for this message.': 'Выбрать и запустить один сохранённый конвейер для этого сообщения.',
   'No saved pipeline can run with this message alone.': 'Сохранённые конвейеры требуют дополнительных данных.',

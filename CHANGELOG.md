@@ -6,7 +6,9 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
-No changes yet.
+### Harnesses
+
+- The harness list shows Update when a newer Claude Code, Codex, Pi or OpenCode is published; new models appear after it.
 
 ## [0.3.45] - 2026-12-23
 

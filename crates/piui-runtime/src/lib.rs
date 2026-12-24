@@ -32,6 +32,7 @@ pub mod extension_ui;
 pub mod fake;
 pub mod fusion;
 pub mod git;
+pub mod harness_update;
 pub mod nano;
 mod native_version;
 pub mod node_runtime;
