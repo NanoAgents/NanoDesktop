@@ -154,6 +154,7 @@
         ...(interfaceMode.hides('split') ? [] : [{ keys: ['F6'], label: 'Next pane' }]),
         { keys: ['Mod+.'], label: 'Stop the running turn' },
         { keys: ['Enter'], label: 'Send message' },
+        { keys: ['Mod+Enter'], label: 'Send now, skipping the queue' },
         { keys: ['Shift+Enter'], label: 'New line in a message' },
         ...(macrosHidden ? [] : [{ keys: ['F2'], label: 'Edit the macro at the caret' }]),
         { keys: ['Escape'], label: 'Close menus and dialogs' },
