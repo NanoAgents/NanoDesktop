@@ -92,6 +92,12 @@ export interface BoardSettingsV1 {
   chatAgentPermissions: BoardPermissionsV1;
   /** Safety ceiling across all teammates of the board (1-16). */
   maxConcurrentRuns: number;
+  /**
+   * Explicit opt-in for the Pi adapter's `board` tool in new sessions of this
+   * project. Additive: absent (old boards or hosts) means off, so existing
+   * boards and machines never grant Pi access silently.
+   */
+  piBoardTool?: boolean;
 }
 
 export const DEFAULT_BOARD_SETTINGS: BoardSettingsV1 = {
@@ -105,6 +111,7 @@ export const DEFAULT_BOARD_SETTINGS: BoardSettingsV1 = {
     assign: true,
   },
   maxConcurrentRuns: 4,
+  piBoardTool: false,
 };
 
 export type BoardActorV1 =
@@ -177,6 +184,8 @@ export interface CardEditableFieldsV1 {
 }
 
 export interface CardV1 extends CardEditableFieldsV1 {
+  /** Host-only record of the reviewed worker execution ids; empty before synthesis. */
+  readonly reviewSources?: readonly string[];
   id: string;
   /** Per-board human number shown as `#42`; never reused. */
   number: number;

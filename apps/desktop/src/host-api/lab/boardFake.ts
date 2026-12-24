@@ -32,7 +32,7 @@ import { MINUTE, SECOND } from './labClock';
 import type { HostErrorPayload } from './labErrors';
 import type { LabHandlers } from './labHandlers';
 import { labUuid } from './labRandom';
-import { arrayOf, boolean, decodeArgument, enumOf, object, option, string, tagged, u32, u64 } from './labSchema';
+import { arrayOf, boolean, decodeArgument, enumOf, object, option, string, tagged, u32, u64, withDefault } from './labSchema';
 import { pipelineInputsOf, resolveCardInput, type LabTeam } from './teammatesFake';
 import type { LabSessions } from './sessionRuntime';
 
@@ -78,7 +78,12 @@ const commandSchema = tagged('type', {
   updateSettings: {
     workspaceId: string,
     expectedRevision: u64,
-    settings: object({ agentMode: enumOf(['auto', 'proposal']), chatAgentPermissions: permissionsSchema, maxConcurrentRuns: u32 }),
+    settings: object({
+      agentMode: enumOf(['auto', 'proposal']),
+      chatAgentPermissions: permissionsSchema,
+      maxConcurrentRuns: u32,
+      piBoardTool: withDefault(boolean),
+    }),
   },
   createCard: { workspaceId: string, card: object({ title: string, ...fields }), status: option(statusSchema), sessionId: option(string) },
   updateCard: { workspaceId: string, cardId: string, expectedRevision: u64, patch: object({ title: option(string), ...fields }) },
@@ -556,7 +561,7 @@ export function boardHandlers(runtime: LabSessions, bus: LabEventBus, team: LabT
       case 'updateSettings': {
         const board = boardOf(command.workspaceId);
         if (board.revision !== command.expectedRevision) throw CONFLICT;
-        const settings: BoardSettingsV1 = command.settings;
+        const settings: BoardSettingsV1 = { ...command.settings, piBoardTool: command.settings.piBoardTool === true };
         if (settings.maxConcurrentRuns < 1 || settings.maxConcurrentRuns > 16) throw INVALID;
         board.settings = copy(settings);
         commitWhole(board);

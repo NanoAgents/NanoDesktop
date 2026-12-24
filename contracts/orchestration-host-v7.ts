@@ -98,6 +98,39 @@ export type ScheduleOccurrenceOutcome =
   /** Additive (v7.2): all automations were paused. */
   | 'skippedPaused';
 
+/**
+ * Opt-in local board link for an automation: the teammate whose board work the
+ * host tracks, and the exact teammate revision the automation was saved for.
+ * Absent for ordinary automations, so legacy schedules keep their shape.
+ */
+export interface ScheduleBoardWorker {
+  readonly teammateId: string;
+  readonly teammateRevision: number;
+}
+
+/** Most workers a board-linked automation may allow the coordinator to assign to. */
+export const MAX_BOARD_WORKERS = 8;
+export const MIN_BOARD_MAX_CHILDREN = 1;
+export const MAX_BOARD_MAX_CHILDREN = 8;
+/** A board target without `maxChildren` allows up to this many child cards per run. */
+export const DEFAULT_BOARD_MAX_CHILDREN = 8;
+
+export interface ScheduleBoardTarget {
+  readonly teammateId: string;
+  readonly teammateRevision: number;
+  /**
+   * Additive: explicit allowlist of teammates the coordinator may assign child
+   * cards to. Opt-in only: absent or empty means no other teammate may be
+   * assigned, and the coordinator still works on its own root card.
+   */
+  readonly workers?: readonly ScheduleBoardWorker[];
+  /**
+   * Additive: most child cards a run may create (1..8). Absent means
+   * `DEFAULT_BOARD_MAX_CHILDREN` (8).
+   */
+  readonly maxChildren?: number;
+}
+
 export interface ScheduleDefinition {
   readonly id: string;
   readonly name: string;
@@ -107,6 +140,15 @@ export interface ScheduleDefinition {
   readonly overlapPolicy: OverlapPolicy;
   /** Additive: input values for every run this schedule starts. */
   readonly inputs?: Readonly<Record<string, RunInputValue>>;
+  /**
+   * Additive: opt-in board-linked automation. The target teammate must be
+   * enabled, assignable and bound to this launch command, and the overlap
+   * policy must be `skip`. The host creates a tracked board card when the
+   * timed or event rule starts a run, but only while the project board is
+   * enabled in `auto` mode; only the run's orchestrator can use the
+   * teammate's board capabilities.
+   */
+  readonly boardTarget?: ScheduleBoardTarget;
 }
 
 export interface ScheduleOccurrence {
@@ -120,6 +162,8 @@ export interface ScheduleOccurrence {
   readonly sourceRunId?: string;
   /** Additive (v7.2): event hops the started (or refused) run would have. */
   readonly chainDepth?: number;
+  /** Additive: the board link copied from the schedule when this occurrence starts. */
+  readonly boardTarget?: ScheduleBoardTarget;
 }
 
 export interface ScheduleSnapshot {

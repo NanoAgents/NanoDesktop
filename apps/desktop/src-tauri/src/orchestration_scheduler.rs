@@ -4,6 +4,7 @@
 //! sessions. It does not implement a model loop, provider, or tool executor.
 
 use crate::api::verified_project_directory;
+use crate::board::BoardService;
 #[cfg(test)]
 use crate::harness_configuration::PI_NATIVE_TOOL_NAMES;
 use crate::harness_configuration::{LaunchPolicy, launch_policy, one_shot_launch_policy};
@@ -11,7 +12,7 @@ use crate::limit_wait::step_outcome;
 use crate::orchestration_api::{
     AgentRequestAdmission, AgentToolOperation, AgentToolRequest, ManagedAgentContext,
     ORCHESTRATION_EVENT_V4, OrchestrationApiState, OrchestrationRunChangedEventV4, WorkbenchCaller,
-    emit_run_changed, emit_schedule_changed, validate_live_workspace_scope,
+    automation_board_root, emit_run_changed, emit_schedule_changed, validate_live_workspace_scope,
 };
 use crate::state::HostState;
 #[cfg(test)]
@@ -488,6 +489,18 @@ impl OrchestrationScheduler {
                     .find(|task| task.step_id() == step_id)
                     .map(piui_orchestration::TaskRecord::revision)
                     .ok_or_else(OrchestrationSchedulerError::conflict)?;
+                if let Err(code) = ensure_board_automation_root(app, workspace_id, &run) {
+                    if let Ok(rejected) = api.reject_ready_task(
+                        workspace_id,
+                        run_id,
+                        &step_id,
+                        task_revision,
+                        code.to_owned(),
+                    ) {
+                        self.emit_run_invalidation(app, workspace_id, &rejected);
+                    }
+                    return Err(OrchestrationSchedulerError::new(code));
+                }
                 if step.is_script() {
                     let lease_id = host.workspace.allocate_orchestration_session_id();
                     match admit_script(&api, workspace_id, &run, &step, task_revision, lease_id) {
@@ -2222,6 +2235,65 @@ pub(crate) fn authorize_live_workspace(
     }
     verified_project_directory(state, workspace_id, true)
         .map_err(|_| OrchestrationSchedulerError::unavailable())
+}
+
+/// Create the tracked root card of a board-linked automation before any of
+/// its steps start. Ordinary runs and ordinary automation rules return Ok.
+/// Invalid/revoked targets, unsupported leads and unavailable boards fail
+/// closed so nothing runs without its visible board intent.
+fn ensure_board_automation_root<R: Runtime>(
+    app: &AppHandle<R>,
+    workspace_id: &str,
+    run: &Run,
+) -> Result<(), &'static str> {
+    let api = app
+        .try_state::<OrchestrationApiState>()
+        .ok_or("board-automation-unavailable")?;
+    let snapshot = api.snapshot().map_err(|_| "board-automation-unavailable")?;
+    let workspace = snapshot
+        .workspace(workspace_id)
+        .ok_or("board-automation-unavailable")?;
+    let Some(root) = automation_board_root(workspace, run)? else {
+        return Ok(());
+    };
+    let teammate = workspace
+        .teammates
+        .iter()
+        .find(|teammate| teammate.id == root.teammate_id && teammate.enabled)
+        .ok_or("board-target-invalid")?;
+    if !teammate.board.read || !teammate.board.create || !teammate.board.assign {
+        return Err("board-target-permissions");
+    }
+    let definition = run.definition();
+    let lead = definition
+        .team
+        .members
+        .iter()
+        .find(|member| member.id == definition.team.orchestrator_member_id)
+        .and_then(|member| {
+            definition
+                .profiles
+                .iter()
+                .find(|profile| profile.id == member.profile_id)
+        })
+        .ok_or("board-target-invalid")?;
+    let kind = harness_kind(lead.harness);
+    if !kind.supports_board_tool() {
+        return Err("board-target-invalid");
+    }
+    let service = app
+        .try_state::<BoardService>()
+        .ok_or("board-automation-unavailable")?;
+    service
+        .ensure_automation_root(
+            workspace_id,
+            run.id(),
+            &root.schedule_name,
+            &root.teammate_id,
+            kind == HarnessKind::Pi,
+        )
+        .map(|_| ())
+        .map_err(|error| error.code())
 }
 
 /// The deterministic next ready step, whatever its executor.

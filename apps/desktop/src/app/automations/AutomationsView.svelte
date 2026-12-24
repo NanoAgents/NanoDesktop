@@ -12,6 +12,8 @@
   import { AutomationsStore } from './automationsStore.svelte';
   import { cadenceText, OUTCOME, triggerTimeZone } from './cadence';
   import { remoteMode, pipelineSectionAvailable } from '../nano/remoteMode';
+  import { teammates as teamStore } from '../team/teammatesStore.svelte';
+  import { boardTargetLabel } from './boardTarget';
   import ScheduleDialog from './ScheduleDialog.svelte';
 
   interface Props {
@@ -33,6 +35,15 @@
 
   const locale = $derived($language === 'ru' ? 'ru-RU' : 'en-US');
   const localZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+  const boardTeammates = $derived(teamStore.list(workspaceId));
+  const boardTeammateStatus = $derived(teamStore.team(workspaceId).status);
+  const boardTeammatesLoading = $derived(teamStore.loading[workspaceId] === true);
+
+  // The existing teammates list is the only source for the opt-in board target.
+  $effect(() => {
+    const id = workspaceId;
+    untrack(() => void teamStore.ensure(id));
+  });
 
   function when(iso: string | null | undefined, schedule: ScheduleSnapshot): string {
     if (!iso) return '';
@@ -53,6 +64,9 @@
   }
 
   function edit(schedule: ScheduleSnapshot | undefined): void {
+    // Reload before the dialog reads revisions so an edit never compares the
+    // saved target with a list that is still loading.
+    untrack(() => void teamStore.ensure(workspaceId, true));
     editing = schedule;
     dialogOpen = true;
   }
@@ -122,6 +136,7 @@
         {@const last = schedule.lastOccurrence}
         {@const outcome = last ? OUTCOME[last.outcome] : undefined}
         {@const upcoming = schedule.enabled && (schedule.value.trigger.type === 'event' || !!schedule.nextDueAt)}
+        {@const boardTarget = schedule.value.boardTarget}
         <li class="card" class:card--off={!schedule.enabled}>
           <div class="card__main">
             <strong class="card__title">{schedule.value.name}</strong>
@@ -129,6 +144,9 @@
             <p class="muted">
               {automations.pipelineName(schedule.value.launchCommandId) || $t('Missing pipeline')} · {cadence(schedule)}
             </p>
+            {#if boardTarget}
+              <p class="muted">{$t('Board card for {0}', [boardTargetLabel(boardTarget.teammateId, boardTeammates)])}</p>
+            {/if}
             {#if upcoming || (last && outcome)}
               <div class="meta">
                 {#if upcoming}
@@ -173,6 +191,10 @@
   bind:open={dialogOpen}
   schedule={editing}
   launchCommands={automations.launchCommands}
+  teammates={boardTeammates}
+  teammateStatus={boardTeammateStatus}
+  teammatesLoading={boardTeammatesLoading}
+  allowBoardTarget={!remoteMode}
   busy={automations.busy.startsWith('save') || automations.busy.startsWith('enable')}
   error={automations.actionError}
   loadInputs={(id) => automations.pipelineInputs(id)}

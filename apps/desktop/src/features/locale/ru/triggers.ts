@@ -61,6 +61,53 @@ export const triggersRu: Readonly<Record<string, string>> = {
   seconds: 'секунд',
   'If Nano Desktop was closed or paused at that time': 'Если приложение Нано было закрыто или на паузе в это время',
   'the pipeline': 'конвейер',
+  'Board card': 'Карточка на доске',
+  'Board card for {0}': 'Карточка на доске для {0}',
+  'No board card (ordinary schedule)': 'Без карточки на доске (обычное расписание)',
+  'Saved target {0} (unavailable)': 'Сохранённый участник {0} (недоступен)',
+  'Selected target {0} (unavailable)': 'Выбранный участник {0} (недоступен)',
+  'Saved target {0} has changed or is no longer available for this pipeline. Choose a teammate or no board card.':
+    'Сохранённый участник {0} изменился или больше не подходит для этого конвейера. Выберите участника заново или вариант без карточки на доске.',
+  'Saved board target has changed or is no longer available. Choose a teammate or no board card.':
+    'Сохранённый участник для карточки на доске изменился или больше недоступен. Выберите участника или вариант без карточки на доске.',
+  'Selected target {0} is no longer available. Choose a teammate or no board card.':
+    'Выбранный участник {0} больше недоступен. Выберите другого участника или вариант без карточки на доске.',
+  'Choose an available board teammate or no board card.':
+    'Выберите доступного участника для карточки на доске или вариант без карточки на доске.',
+  'On time or event, Nano Desktop creates a tracked board card for {0}. Only the run’s orchestrator can use the teammate’s board capabilities. Child teammates must be set to start when assigned. The run starts only if the project board is enabled in automatic mode; ordinary schedules work as before.':
+    'При запуске приложение Нано создаёт отслеживаемую карточку на доске для {0}. Нужны доска в автоматическом режиме и координатор-агент на Pi, Codex или Claude Code (не модельный, вызываемый или условный шаг). Финальный синтез только для чтения тоже расходует токены; координатор внутри запуска не спрашивает дополнительных подтверждений.',
+  'When due, Nano Desktop creates a tracked board card for {0}. Needs the board in automatic mode and a Pi, Codex or Claude Code agent director (not a model-only, callable or conditional step). One final read-only synthesis also uses tokens; no extra approval is asked inside the director run.':
+    'При запуске приложение Нано создаёт отслеживаемую карточку на доске для {0}. Нужны доска в автоматическом режиме и координатор-агент на Pi, Codex или Claude Code (не модельный, вызываемый или условный шаг). Финальный синтез только для чтения тоже расходует токены; координатор внутри запуска не спрашивает дополнительных подтверждений.',
+  'No teammate runs this pipeline with board read, create and assign permissions. Enable them on the Team screen.':
+    'Ни один участник этого конвейера не имеет прав читать, создавать и назначать карточки. Включите эти права на экране «Команда».',
+  'Board-linked automations always skip a run while the previous run is still working.':
+    'Автоматизации с карточкой на доске всегда пропускают запуск, пока идёт предыдущий.',
+
+  'Loading teammates…': 'Загрузка участников…',
+  'Allowed workers': 'Допущенные исполнители',
+  'Choose teammates the coordinator may assign child cards to. None are selected by default.':
+    'Выберите участников, которым координатор может назначать дочерние карточки. По умолчанию никто не выбран.',
+  'Teammates the coordinator may assign': 'Участники, которым может назначать координатор',
+  'Saved worker {0} (unavailable)': 'Сохранённый исполнитель {0} (недоступен)',
+  'No other teammate of this pipeline has board read, create and assign permissions.':
+    'У других участников этого конвейера нет прав читать, создавать и назначать карточки.',
+  'No other enabled assignable teammate is available.': 'Нет других включённых участников, которых можно назначить.',
+  'Choose at most 8 workers.': 'Выберите не более 8 исполнителей.',
+  'Saved worker {0} has changed since the automation was saved. Re-select it to accept the current version or remove it.':
+    'Сохранённый исполнитель {0} изменился после сохранения автоматизации. Выберите его заново, чтобы принять текущую версию, или уберите из списка.',
+  'Saved worker {0} is no longer available for this pipeline. Remove it or choose another teammate.':
+    'Сохранённый исполнитель {0} больше не подходит для этого конвейера. Уберите его или выберите другого участника.',
+  'Saved worker {0} is no longer available. Remove it or choose another teammate.':
+    'Сохранённый исполнитель {0} больше недоступен. Уберите его или выберите другого участника.',
+  'Only workers set to “Starts when assigned” start a run on their own. “Ask me” waits for you in the Inbox; “Starts only when you press Start run” only assigns the card.':
+    'Самостоятельно запускаются только исполнители с правилом «Запускается при назначении». «Спросить меня» ждёт вашего решения во «Входящих», а «Запускается только по кнопке «Запустить»» лишь назначает карточку.',
+  'Maximum child cards per run': 'Максимум дочерних карточек за запуск',
+  '1 to 8. Default 8.': 'От 1 до 8. По умолчанию 8.',
+  'Enter a whole number from 1 to 8.': 'Введите целое число от 1 до 8.',
+  'Wait for the teammate list to finish loading.': 'Дождитесь загрузки списка участников.',
+  'Saved workers have changed or are no longer available. Re-select or remove them.':
+    'Сохранённые исполнители изменились или больше недоступны. Выберите их заново или уберите из списка.',
+  'Choose an available worker or remove it.': 'Выберите доступного исполнителя или уберите его из списка.',
 
   // Run trigger label
   'Started by {0}': 'Запущено автоматизацией «{0}»',

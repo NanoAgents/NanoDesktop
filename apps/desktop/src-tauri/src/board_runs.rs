@@ -241,13 +241,24 @@ impl BoardRunCore {
         let mut finished = Vec::new();
         for workspace in snapshot.workspaces() {
             for run in &workspace.runs {
-                let Some(RunTrigger::Board {
-                    card_id,
-                    teammate_id,
-                    ..
-                }) = run.trigger()
-                else {
-                    continue;
+                let (card_id, teammate_id) = match run.trigger() {
+                    Some(RunTrigger::Board {
+                        card_id,
+                        teammate_id,
+                        ..
+                    }) => (card_id.clone(), teammate_id.clone()),
+                    Some(RunTrigger::Schedule { .. }) | Some(RunTrigger::Event { .. }) => {
+                        if !workspace.board_cycles.contains_key(run.id()) {
+                            continue;
+                        }
+                        let teammate_id = workspace
+                            .board_cycles
+                            .get(run.id())
+                            .map(|cycle| cycle.target.teammate_id.clone())
+                            .unwrap_or_default();
+                        (format!("automation-{}", run.id()), teammate_id)
+                    }
+                    _ => continue,
                 };
                 let key = (workspace.workspace_id.clone(), run.id().to_owned());
                 let status = run.status();
@@ -258,8 +269,8 @@ impl BoardRunCore {
                 finished.push(FinishedBoardRun {
                     workspace_id: workspace.workspace_id.clone(),
                     run_id: run.id().to_owned(),
-                    card_id: card_id.clone(),
-                    teammate_id: teammate_id.clone(),
+                    card_id,
+                    teammate_id,
                     status,
                 });
             }
@@ -520,6 +531,7 @@ impl BoardRunEngine {
 
     /// Releases stale claims and retries queued starts.
     async fn sweep<R: Runtime>(&self, app: &AppHandle<R>) {
+        close_closed_cycles(app).await;
         let (Some(api), Some(service)) = (
             app.try_state::<OrchestrationApiState>(),
             app.try_state::<BoardService>(),
@@ -554,6 +566,80 @@ impl BoardRunEngine {
             .await;
             drain(app, workspace_id).await;
         }
+    }
+}
+
+pub(crate) async fn close_closed_cycles<R: Runtime>(app: &AppHandle<R>) {
+    let (Some(api), Some(service)) = (
+        app.try_state::<OrchestrationApiState>(),
+        app.try_state::<BoardService>(),
+    ) else {
+        return;
+    };
+    let Ok(snapshot) = api.snapshot() else { return };
+    for workspace in snapshot.workspaces() {
+        if workspace.board_cycles.is_empty() {
+            continue;
+        }
+        let Ok(board) = service.get(&workspace.workspace_id) else {
+            continue;
+        };
+        let closed: Vec<String> = workspace
+            .board_cycles
+            .iter()
+            .filter(|(id, cycle)| {
+                !cycle.closed
+                    && board
+                        .card(&format!("automation-{id}"))
+                        .is_some_and(|card| card.status.is_closed())
+            })
+            .map(|(id, _)| id.clone())
+            .collect();
+        let _ = api.close_board_cycles(&workspace.workspace_id, &closed);
+    }
+}
+
+/// A completed model turn is not acceptance. The host accepts a review only
+/// when its validated JSON result explicitly says `accepted: true`.
+fn review_end(end: RunEnd) -> RunEnd {
+    match end {
+        RunEnd::Succeeded { result: Some(text) } => {
+            let verdict = serde_json::from_str::<serde_json::Value>(&text)
+                .ok()
+                .and_then(|value| {
+                    Some((
+                        value.get("accepted")?.as_bool()?,
+                        value.get("summary")?.as_str()?.trim().to_owned(),
+                    ))
+                })
+                .or_else(|| {
+                    let accepted = text
+                        .lines()
+                        .find_map(|line| line.strip_prefix("accepted: "))?
+                        .trim()
+                        .parse::<bool>()
+                        .ok()?;
+                    let summary = text
+                        .lines()
+                        .find_map(|line| line.strip_prefix("summary: "))?
+                        .trim()
+                        .to_owned();
+                    (!summary.is_empty()).then_some((accepted, summary))
+                });
+            match verdict {
+                Some((true, _)) => RunEnd::Succeeded { result: Some(text) },
+                Some((false, summary)) => RunEnd::Failed {
+                    reason: format!("director review did not accept: {summary}"),
+                },
+                None => RunEnd::Failed {
+                    reason: "director review returned no valid verdict".to_owned(),
+                },
+            }
+        }
+        RunEnd::Succeeded { result: None } => RunEnd::Failed {
+            reason: "director review returned no verdict".to_owned(),
+        },
+        other => other,
     }
 }
 
@@ -604,6 +690,14 @@ async fn finish<R: Runtime>(
         RunStatus::Cancelled => RunEnd::Cancelled,
         RunStatus::Running | RunStatus::Uncertain => return,
     };
+    let end = if finished
+        .run_id
+        .starts_with(crate::board_automation::REVIEW_PREFIX)
+    {
+        review_end(end)
+    } else {
+        end
+    };
     let handle = workspace.and_then(|workspace| {
         workspace
             .teammates
@@ -611,12 +705,13 @@ async fn finish<R: Runtime>(
             .find(|teammate| teammate.id == finished.teammate_id)
             .map(|teammate| teammate.handle.clone())
     });
-    let finished = finished.clone();
+    let finish_service = service.clone();
+    let finish_finished = finished.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        service.finish_run(
-            &finished.workspace_id,
-            &finished.card_id,
-            &finished.run_id,
+        finish_service.finish_run(
+            &finish_finished.workspace_id,
+            &finish_finished.card_id,
+            &finish_finished.run_id,
             handle.as_deref(),
             &end,
         )
@@ -624,6 +719,73 @@ async fn finish<R: Runtime>(
     .await;
     if let Ok(Err(error)) = result {
         eprintln!("event=board_run_end_failed code={}", error.code());
+    } else if result.is_ok() {
+        let root_id = service.get(&finished.workspace_id).ok().and_then(|board| {
+            if crate::board::cycle::is_automation_root(&board, &finished.card_id) {
+                Some(finished.card_id.clone())
+            } else {
+                crate::board::cycle::automation_root_for_card(&board, &finished.card_id)
+            }
+        });
+        if let Some(root_id) = root_id {
+            maybe_start_review(app, &finished.workspace_id, &root_id).await;
+        }
+    }
+}
+
+/// Once the initial root run and every child execution succeeded, launch one
+/// deterministic, tool-free review run. The review is linked to the root and
+/// gets only the original request plus bounded worker result text.
+async fn maybe_start_review<R: Runtime>(app: &AppHandle<R>, workspace_id: &str, root_id: &str) {
+    let (Some(api), Some(service), Some(scheduler)) = (
+        app.try_state::<OrchestrationApiState>(),
+        app.try_state::<BoardService>(),
+        app.try_state::<OrchestrationScheduler>(),
+    ) else {
+        return;
+    };
+    let Ok(board) = service.get(workspace_id) else {
+        return;
+    };
+    if !crate::board::cycle::ready_for_summary(&board, root_id) {
+        return;
+    }
+    let Some(root_run) = crate::board_automation::root_run_id(root_id) else {
+        return;
+    };
+    let Some(results) = crate::board_automation::review_results(&board, root_run) else {
+        return;
+    };
+    let review_id = crate::board_automation::review_id(root_run);
+    let Ok(snapshot) = api.snapshot() else { return };
+    let Some(workspace) = snapshot.workspace(workspace_id) else {
+        return;
+    };
+    if workspace.runs.iter().any(|run| run.id() == review_id) {
+        return;
+    }
+    let worker_run_ids: Vec<String> = crate::board_automation::review_sources(&board, root_run)
+        .into_iter()
+        .map(|(_, id)| id)
+        .collect();
+    if service
+        .begin_review(workspace_id, root_id, &review_id, &worker_run_ids)
+        .is_err()
+    {
+        return;
+    }
+    match crate::board_automation::submit_review(&api, workspace_id, root_run, &results) {
+        Ok(run) => {
+            emit_run_changed(app, workspace_id, &run);
+            let scheduler = scheduler.inner().clone();
+            let app = app.clone();
+            let workspace_id = workspace_id.to_owned();
+            let run_id = run.id().to_owned();
+            tauri::async_runtime::spawn(async move {
+                let _ = scheduler.schedule_run(&app, &workspace_id, &run_id).await;
+            });
+        }
+        Err(error) => eprintln!("event=board_review_start_failed code={error:?}"),
     }
 }
 

@@ -161,7 +161,7 @@ impl Now {
         }
     }
 
-    fn plus_seconds(&self, seconds: i64) -> String {
+    pub(crate) fn plus_seconds(&self, seconds: i64) -> String {
         (self.at + Duration::seconds(seconds)).to_rfc3339_opts(SecondsFormat::Millis, true)
     }
 }
@@ -532,6 +532,7 @@ impl BoardService {
         patch: CardPatch,
         undoable: bool,
     ) -> Result<(Card, u64), BoardError> {
+        let structure_changed = patch.blocked_by.is_some() || patch.parent_id.is_some();
         self.transact(workspace_id, |board, now| {
             require_enabled(board)?;
             let card = board
@@ -540,7 +541,16 @@ impl BoardService {
             if expected_revision.is_some_and(|expected| expected != card.revision) {
                 return Err(BoardError::RevisionConflict);
             }
-            apply_patch_in(board, card_id, &patch, actor, now, undoable).map(|_| ())
+            let before_root = super::cycle::automation_root_for_card(board, card_id);
+            if apply_patch_in(board, card_id, &patch, actor, now, undoable)? && structure_changed {
+                let mut roots = BTreeSet::new();
+                roots.extend(before_root);
+                roots.extend(super::cycle::automation_root_for_card(board, card_id));
+                for root in roots {
+                    super::cycle::on_card_changed(board, &root, now)?;
+                }
+            }
+            Ok(())
         })?;
         self.card_now(workspace_id, card_id)
     }
@@ -565,12 +575,20 @@ impl BoardService {
         let (plans, _) = self.transact(workspace_id, |board, now| {
             require_enabled(board)?;
             let moved = set_status_in(board, card_id, to, reason, actor, now, undoable)?;
+            let changed = moved.changed;
+            let mut unblocked_cards = moved.unblocked;
             if let Some(position) = order {
                 reorder_in(board, card_id, position);
             }
+            if changed {
+                if actor.is_person() && to == CardStatus::Done {
+                    unblocked_cards.extend(super::cycle::on_parent_done(board, card_id, now)?);
+                }
+                super::cycle::on_child_status_changed(board, card_id, now)?;
+            }
             let mut plans = Vec::new();
             let depth = cause_depth(actor, 0);
-            if moved.changed && to == CardStatus::Todo && actor.is_person() {
+            if changed && to == CardStatus::Todo && actor.is_person() {
                 wake_assignee(
                     board,
                     card_id,
@@ -583,7 +601,8 @@ impl BoardService {
                     &mut plans,
                 );
             }
-            for unblocked in &moved.unblocked {
+            for unblocked in &unblocked_cards {
+                super::cycle::on_unblocked(board, unblocked, now)?;
                 wake_assignee(
                     board,
                     unblocked,
@@ -623,6 +642,7 @@ impl BoardService {
             {
                 return Err(BoardError::AlreadyClaimed);
             }
+            super::cycle::ensure_deletable(board, card_id)?;
             board.cards.retain(|card| card.id != card_id);
             for other in &mut board.cards {
                 let before = other.blocked_by.len();
@@ -1212,7 +1232,7 @@ impl BoardService {
     ) -> Result<bool, BoardError> {
         let outcome = end.outcome();
         let (changed, _) = self.transact(workspace_id, |board, now| {
-            let Some(card) = board.card_mut(card_id) else {
+            let Some(card) = board.card(card_id) else {
                 return Ok(false);
             };
             let holds = card
@@ -1220,8 +1240,10 @@ impl BoardService {
                 .as_ref()
                 .is_some_and(|claim| claim.run_id.as_deref() == Some(run_id));
             if run_end_recorded(card, run_id) {
-                // Recorded before: only a claim left behind is released.
-                if holds {
+                // Recorded before: release a leftover claim, then reconcile
+                // automation state again (idempotent retry).
+                let mut changed = false;
+                if holds && let Some(card) = board.card_mut(card_id) {
                     card.claim = None;
                     push_activity(
                         card,
@@ -1233,34 +1255,43 @@ impl BoardService {
                         false,
                     );
                     touch(card, now);
-                    return Ok(true);
+                    changed = true;
                 }
-                return Ok(false);
+                if super::cycle::is_automation_root(board, card_id) {
+                    changed |= super::cycle::on_root_run_end(board, card_id, run_id, outcome, now)?;
+                } else if super::cycle::has_auto_parent(board, card_id) {
+                    changed |= super::cycle::on_child_run_end(board, card_id, outcome, now)?;
+                }
+                return Ok(changed);
             }
             let status = card.status;
-            if holds {
-                card.claim = None;
+            if let Some(card) = board.card_mut(card_id) {
+                if holds {
+                    card.claim = None;
+                    push_activity(
+                        card,
+                        &BoardActor::Host,
+                        now,
+                        CardChange::Released {
+                            reason: ReleaseReason::RunEnded,
+                        },
+                        false,
+                    );
+                }
                 push_activity(
                     card,
                     &BoardActor::Host,
                     now,
-                    CardChange::Released {
-                        reason: ReleaseReason::RunEnded,
+                    CardChange::RunFinished {
+                        run_id: run_id.to_owned(),
+                        outcome,
                     },
                     false,
                 );
+                touch(card, now);
+            } else {
+                return Ok(false);
             }
-            push_activity(
-                card,
-                &BoardActor::Host,
-                now,
-                CardChange::RunFinished {
-                    run_id: run_id.to_owned(),
-                    outcome,
-                },
-                false,
-            );
-            touch(card, now);
             if let Some(body) = run_end_comment(end, teammate_handle) {
                 // A card at its comment limit still records the outcome.
                 let _ = comment_in(
@@ -1273,7 +1304,14 @@ impl BoardService {
                     now,
                 );
             }
-            if let Some(to) = run_end_status(outcome, holds, status) {
+            if super::cycle::is_automation_root(board, card_id) {
+                super::cycle::on_root_run_end(board, card_id, run_id, outcome, now)?;
+            } else if super::cycle::has_auto_parent(board, card_id) {
+                if let Some(to) = run_end_status(outcome, holds, status) {
+                    set_status_in(board, card_id, to, None, &BoardActor::Host, now, false)?;
+                }
+                super::cycle::on_child_run_end(board, card_id, outcome, now)?;
+            } else if let Some(to) = run_end_status(outcome, holds, status) {
                 set_status_in(board, card_id, to, None, &BoardActor::Host, now, false)?;
             }
             Ok(true)
@@ -1441,7 +1479,15 @@ impl BoardService {
     ) -> Result<(Card, u64), BoardError> {
         self.transact(workspace_id, |board, now| {
             require_enabled(board)?;
-            undo_in(board, card_id, activity_id, now)
+            let before_root = super::cycle::automation_root_for_card(board, card_id);
+            undo_in(board, card_id, activity_id, now)?;
+            let mut roots = BTreeSet::new();
+            roots.extend(before_root);
+            roots.extend(super::cycle::automation_root_for_card(board, card_id));
+            for root in roots {
+                super::cycle::on_card_changed(board, &root, now)?;
+            }
+            Ok(())
         })?;
         self.card_now(workspace_id, card_id)
     }
@@ -1945,6 +1991,7 @@ pub(crate) fn create_in(
     let id = Uuid::new_v4().to_string();
     let order = next_order(board, status, None);
     let mut card = Card {
+        review_sources: None,
         id: id.clone(),
         number,
         title,
@@ -2098,6 +2145,9 @@ pub(crate) fn set_status_in(
             unblocked: Vec::new(),
         });
     }
+    if to == CardStatus::Done {
+        super::cycle::validate_root_done(board, card_id)?;
+    }
     let order = next_order(board, to, Some(card_id));
     let card = board
         .card_mut(card_id)
@@ -2124,11 +2174,14 @@ pub(crate) fn set_status_in(
         undoable,
     );
     touch(card, now);
-    // A closed or backlog card no longer waits for a slot.
+    // A closed or backlog card no longer waits for a slot or a start.
     if to.is_closed() || to == CardStatus::Backlog {
         board
             .queued_starts
             .retain(|queued| queued.card_id != card_id);
+        board
+            .pending_starts
+            .retain(|pending| pending.card_id != card_id);
     }
     let unblocked = if to.is_closed() {
         unblock_dependents(board, card_id, now)
@@ -2592,7 +2645,17 @@ fn apply_proposal_in(
             create_in(board, author, card, status, session.as_ref(), now).map(|_| ())
         }
         BoardOperation::Update { card_id, patch } => {
-            apply_patch_in(board, &card_id, &patch, author, now, false).map(|_| ())
+            let structure_changed = patch.blocked_by.is_some() || patch.parent_id.is_some();
+            let before_root = super::cycle::automation_root_for_card(board, &card_id);
+            if apply_patch_in(board, &card_id, &patch, author, now, false)? && structure_changed {
+                let mut roots = BTreeSet::new();
+                roots.extend(before_root);
+                roots.extend(super::cycle::automation_root_for_card(board, &card_id));
+                for root in roots {
+                    super::cycle::on_card_changed(board, &root, now)?;
+                }
+            }
+            Ok(())
         }
         BoardOperation::Move {
             card_id,
@@ -2600,7 +2663,16 @@ fn apply_proposal_in(
             reason,
         } => {
             let moved = set_status_in(board, &card_id, to, reason, author, now, false)?;
-            for unblocked in &moved.unblocked {
+            let changed = moved.changed;
+            let mut unblocked_cards = moved.unblocked;
+            if changed {
+                if to == CardStatus::Done {
+                    unblocked_cards.extend(super::cycle::on_parent_done(board, &card_id, now)?);
+                }
+                super::cycle::on_child_status_changed(board, &card_id, now)?;
+            }
+            for unblocked in &unblocked_cards {
+                super::cycle::on_unblocked(board, unblocked, now)?;
                 wake_assignee(
                     board,
                     unblocked,

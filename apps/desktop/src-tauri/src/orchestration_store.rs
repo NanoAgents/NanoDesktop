@@ -39,6 +39,10 @@ pub(crate) struct WorkspaceOrchestration {
     pub launch_commands: Vec<StoredDefinition<LaunchCommandReference>>,
     #[serde(default)]
     pub schedules: Vec<StoredSchedule>,
+    /// Immutable host receipts, committed with the original occurrence. A schedule
+    /// can be deleted or its bounded occurrence history pruned while work is live.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub board_cycles: std::collections::BTreeMap<String, crate::board_automation::Cycle>,
     /// Project teammates (ADR-041, additive). Saved and deleted in the same
     /// generation as the definitions they manage.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -59,6 +63,7 @@ impl WorkspaceOrchestration {
             pipelines: Vec::new(),
             launch_commands: Vec::new(),
             schedules: Vec::new(),
+            board_cycles: Default::default(),
             teammates: Vec::new(),
             runs: Vec::new(),
             archived_run_ids: std::collections::BTreeSet::new(),

@@ -267,15 +267,16 @@ impl HarnessKind {
         )
     }
 
-    /// Whether the adapter can take the board host tool. Pi RPC has no custom
-    /// tools, and Nano is Pi underneath. Some answers are known only after the adapter starts: an ACP agent
+    /// Whether the adapter can take the board host tool. Pi registers a
+    /// session-scoped extension when the project explicitly opts in; Nano
+    /// stays excluded. Some answers are known only after the adapter starts: an ACP agent
     /// needs `mcpCapabilities.http` ([`NativeNoticeCode::UnsupportedBoardTool`]),
     /// and Codex takes dynamic tools only on `thread/start`, so a resumed Codex
     /// thread keeps the board only if its rollout shows it was started with it
     /// ([`NativeNoticeCode::UnsupportedBoardToolResume`] otherwise).
     #[must_use]
     pub const fn supports_board_tool(self) -> bool {
-        !matches!(self, Self::Pi | Self::Nano)
+        !matches!(self, Self::Nano)
     }
 
     /// A new session can fork native history without translating its chat format.
@@ -289,7 +290,7 @@ impl HarnessKind {
     /// Linked chats use the same per-session host-tool transport as the board.
     #[must_use]
     pub const fn supports_sessions_tool(self) -> bool {
-        self.supports_board_tool()
+        !matches!(self, Self::Pi | Self::Nano)
     }
 
     /// Whether a resumed session restores its model and reasoning level from
@@ -8184,7 +8185,7 @@ mod tests {
         assert!(HarnessKind::Hermes.supports_board_tool());
         assert!(HarnessKind::PrimeAgent.supports_board_tool());
         assert!(HarnessKind::Codex.supports_board_tool());
-        assert!(!HarnessKind::Pi.supports_board_tool());
+        assert!(HarnessKind::Pi.supports_board_tool());
         assert!(!HarnessKind::Nano.supports_board_tool());
     }
 

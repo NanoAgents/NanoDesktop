@@ -44,12 +44,12 @@ export function withNotice(snapshot: SessionSnapshot, code: string): SessionSnap
 }
 
 /**
- * The board-tool notice to show for a chat. A Pi or Nano chat never gets the tool
- * (Pi RPC has no custom tools), so it shows before the host reports it.
+ * The board-tool notice to show for a chat. Nano never gets the tool; Pi is
+ * opt-in per board, so only the host's reported notice withholds it.
  */
 export function boardToolNotice(harness: HarnessKind, notices: readonly SessionNoticeCode[]): SessionNoticeCode | undefined {
   if (notices.includes('unsupported-board-tool-resume')) return 'unsupported-board-tool-resume';
-  if (notices.includes('unsupported-board-tool') || harness === 'pi' || harness === 'nano') return 'unsupported-board-tool';
+  if (notices.includes('unsupported-board-tool') || harness === 'nano') return 'unsupported-board-tool';
   return undefined;
 }
 

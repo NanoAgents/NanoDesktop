@@ -1070,10 +1070,7 @@ slot, no plugin storage API) and its authority checks sit beside the
 coordinator. Core owns store, tool and views; tracker sync and exports are
 left to plugins.
 
-**Consequences:** Pi sessions and resumed Codex threads get no board tool
-until a CLI fallback lands; the UI says so. Whole-document board writes are
-bounded by caps and will move with ADR-031. Card text written by one agent is
-untrusted input for another.
+**Consequences:** At the original decision, Pi sessions and resumed Codex threads got no board tool. Amended 2026-12-24: ordinary Pi receives the `board` tool through a generated session extension only with the explicit per-project `piBoardTool` opt-in; Nano remains without it, and Codex resumed threads still follow their persisted-tool rule. Whole-document board writes are bounded by caps and will move with ADR-031. Card text written by one agent is untrusted input for another.
 
 ## ADR-042 — Sub-pipelines: a saved pipeline as one step of another (orchestration v6.7)
 

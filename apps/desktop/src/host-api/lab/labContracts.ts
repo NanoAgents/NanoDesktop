@@ -107,6 +107,8 @@ export type {
   SaveDefinitionRequest,
   SaveGraphRequest,
   SaveScheduleRequest,
+  ScheduleBoardTarget,
+  ScheduleBoardWorker,
   ScheduleDefinition,
   ScheduleMutationRequest,
   ScheduleOccurrence,
@@ -121,9 +123,13 @@ export type {
   WorkspaceRequest,
 } from '../../../../../contracts/orchestration-host-v7';
 export {
+  DEFAULT_BOARD_MAX_CHILDREN,
   EVENT_COOLDOWN_SECONDS,
+  MAX_BOARD_MAX_CHILDREN,
+  MAX_BOARD_WORKERS,
   MAX_DEBOUNCE_SECONDS,
   MAX_TRIGGER_PATTERNS,
+  MIN_BOARD_MAX_CHILDREN,
   MIN_DEBOUNCE_SECONDS,
   ORCHESTRATION_AUTOMATIONS_EVENT_V7,
   ORCHESTRATION_EVENT_V6,
