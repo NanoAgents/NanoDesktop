@@ -29,8 +29,10 @@
   /** Chats of a project wear the project's icon; personal chats and chats of an unknown project keep their harness mark. */
   const projects = $derived(new Set(store.catalog.workspaces.filter((workspace) => !workspace.personal).map((workspace) => workspace.id)));
   const selected = $derived(store.selectedSessionId);
+  /** The new chat being written has its own tab until its first message makes it a chat. */
+  const drafting = $derived(store.route.name === 'home');
   /** The one tab in the tab order; the others are reached with the arrow keys. */
-  const tabStop = $derived(tabs.includes(selected) ? selected : tabs[0]);
+  const tabStop = $derived(tabs.includes(selected) ? selected : drafting ? '' : tabs[0]);
   const onScreen = $derived(new Set(workbench.shown));
 
   // Chats that no longer exist leave the strip, once the catalog is known.
@@ -46,7 +48,7 @@
   // The selected tab stays in view in a long strip.
   $effect(() => {
     const id = selected;
-    if (!id) return;
+    if (!id && !drafting) return;
     void tick().then(() => tabButtons().find((button) => button.dataset.tab === id)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
   });
 
@@ -78,6 +80,21 @@
     if (!wasSelected) return;
     if (next) store.focusSession(next);
     else store.goHome();
+  }
+
+  /** Back to the chat that was open before the new one. */
+  function closeDraft(): void {
+    const id = workbench.activeSessionId ?? tabs.at(-1);
+    if (id) select(id, false);
+  }
+
+  function draftKey(event: KeyboardEvent): void {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === 'ArrowRight' || event.key === 'Home') focusTab(0);
+    else if (event.key === 'ArrowLeft') focusTab(tabs.length - 1);
+    else if (event.key === 'Delete') closeDraft();
+    else return;
+    event.preventDefault();
   }
 
   function openBeside(id: string, edge: PaneEdge): void {
@@ -125,7 +142,7 @@
     if (event.key === 'ArrowRight') focusTab(index + 1);
     else if (event.key === 'ArrowLeft') focusTab(index - 1);
     else if (event.key === 'Home') focusTab(0);
-    else if (event.key === 'End') focusTab(tabs.length - 1);
+    else if (event.key === 'End') focusTab(-1);
     else if (event.key === 'Delete') {
       // Focus moves to the neighbour that stays.
       const neighbour = tabs[index + 1] ?? tabs[index - 1];
@@ -193,6 +210,11 @@
   function keydown(event: KeyboardEvent): void {
     if (event.defaultPrevented) return;
     if (matchesShortcut(event, 'Mod+W')) {
+      if (drafting && tabs.length > 0) {
+        event.preventDefault();
+        closeDraft();
+        return;
+      }
       if (store.route.name !== 'chat' || !selected) return;
       event.preventDefault();
       closeTab(selected);
@@ -240,7 +262,7 @@
                 class:tab--selected={isSelected}
                 class:tab--before={dropIndex === index && draggingTab !== undefined}
                 class:tab--after={dropIndex === index + 1 && index === tabs.length - 1 && draggingTab !== undefined}
-                data-shown={onScreen.has(id) && !isSelected ? '' : undefined}
+                data-shown={!drafting && onScreen.has(id) && !isSelected ? '' : undefined}
                 role="presentation"
                 draggable="true"
                 ondragstart={(event) => dragStart(event, id)}
@@ -296,6 +318,16 @@
           </ContextMenu>
         {/if}
       {/each}
+      {#if drafting}
+        <div class="tab tab--selected" role="presentation">
+          <button type="button" role="tab" class="tab__main" data-tab="" aria-selected="true" aria-keyshortcuts="Delete" tabindex="0" onkeydown={draftKey}>
+            <span class="tab__title">{$t('New chat')}</span>
+          </button>
+          <button type="button" class="tab__close" tabindex="-1" aria-hidden="true" aria-label={$t('Close tab {0}', [$t('New chat')])} onclick={closeDraft}>
+            <X size={12} />
+          </button>
+        </div>
+      {/if}
     </div>
     <IconButton label={$t('New chat')} shortcut="Mod+N" size="sm" onclick={() => store.goHome()}><Plus /></IconButton>
   </div>

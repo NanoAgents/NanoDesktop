@@ -9,6 +9,8 @@
     disabled?: boolean;
     /** Shown instead of the description when disabled, e.g. why a model is unavailable. */
     disabledReason?: string;
+    /** A button at the right of the row that does not choose the row. */
+    action?: { label: string; title: string; busy?: boolean; disabled?: boolean; run: () => void };
   }
 </script>
 
@@ -17,6 +19,7 @@
   import type { Snippet } from 'svelte';
   import Check from '@lucide/svelte/icons/check';
   import Search from '@lucide/svelte/icons/search';
+  import Spinner from './Spinner.svelte';
 
   interface Props {
     items: readonly PickerItem<T>[];
@@ -149,6 +152,24 @@
                       {#each item.badges ?? [] as badge (badge)}
                         <span class="piui-picker__badge">{badge}</span>
                       {/each}
+                      {#if item.action}
+                        {@const action = item.action}
+                        <button
+                          type="button"
+                          class="piui-picker__action"
+                          title={action.title}
+                          aria-label={action.title}
+                          aria-busy={action.busy}
+                          disabled={action.busy || action.disabled}
+                          onpointerdown={(event) => event.stopPropagation()}
+                          onpointerup={(event) => event.stopPropagation()}
+                          onkeydown={(event) => { if (event.key === 'Enter' || event.key === ' ') event.stopPropagation(); }}
+                          onclick={(event) => { event.stopPropagation(); action.run(); }}
+                        >
+                          {#if action.busy}<Spinner size={12} />{/if}
+                          {action.label}
+                        </button>
+                      {/if}
                     </Command.Item>
                   {/each}
                 </Command.GroupItems>
@@ -245,6 +266,21 @@
   }
   :global(.piui-picker__item[data-disabled]) {
     opacity: 0.5;
+  }
+  .piui-picker__action {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    flex: none;
+    padding: 2px var(--piui-space-2);
+    border: 1px solid var(--piui-border);
+    border-radius: var(--piui-radius-sm);
+    background: var(--piui-surface-1);
+    color: var(--piui-accent);
+    font-size: var(--piui-text-xs);
+  }
+  .piui-picker__action:hover:not(:disabled) {
+    background: var(--piui-accent-soft);
   }
   .piui-picker__check {
     display: inline-flex;

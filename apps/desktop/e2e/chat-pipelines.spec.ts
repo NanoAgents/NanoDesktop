@@ -48,6 +48,17 @@ test.describe('chat pipelines', () => {
     await expect(page.getByRole('article', { name: 'Pipeline run: Code review' })).toHaveCount(0);
   });
 
+  test('an outdated harness updates from its picker row without being chosen', async ({ lab, page }) => {
+    await lab.open();
+    const trigger = home(page).getByRole('button', { name: 'Pi', exact: true });
+    await trigger.click();
+    const update = page.getByRole('button', { name: /^Update Claude Code:/ });
+    await update.press('Enter');
+    await expect(update).toHaveCount(0);
+    await expect(lab.option(/^Claude Code/)).toBeVisible();
+    await expect(page.getByRole('combobox', { name: 'Who answers' })).toBeVisible();
+  });
+
   test('the Direct picker lists available agents by name only', async ({ lab, page }) => {
     await lab.open('empty');
     const composer = home(page);
