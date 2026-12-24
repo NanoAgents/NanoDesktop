@@ -115,9 +115,9 @@ describe('Settings → About', () => {
     const body = html(await loaded('available'));
     expect(body).toContain('Обновления');
     expect(body).toContain('Проверить обновления');
-    expect(body).toContain('Доступна версия Nano Desktop 0.2.1.');
+    expect(body).toContain('Доступна версия приложения Нано 0.2.1.');
     expect(body).toContain('Загрузить и перезапустить');
-    expect(body).not.toContain('Nano Desktop устанавливает обновление, только если');
+    expect(body).not.toContain('приложение Нано устанавливает обновление, только если');
     expect(body).not.toContain('Всё локально: без телеметрии.');
     expect(body).toContain('- Запуски: панель шагов сохраняет ширину после перезапуска.');
     expect(body).not.toContain('Runs: the step panel keeps its width after a restart.');

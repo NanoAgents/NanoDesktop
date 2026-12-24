@@ -1468,6 +1468,12 @@ event names, `--piui-*` CSS tokens, `PIUI_*` environment variables, `.piui/`
 project folders, the MCP server name `piui-workspace`, bridge `clientInfo`,
 crate and npm package names. Version 0.3.0 is the first Nano Desktop build.
 
+**Russian visible name (2026-12-24):** «Нано для компьютера» where the name
+stands alone, «приложение Нано» inside a sentence; never «Nano Desktop» or
+«Нано Десктоп» (`features/locale/ru/productName.test.ts`). The installer's
+`productName` stays `Nano Desktop`: it names the install folder, shortcuts and
+uninstall entry that updates rely on.
+
 **Rejected:** a new identifier with a copy migration (risk to user data for no
 user-visible gain; AGENTS.md priority 1); renaming formats (breaks import
 compatibility and plugins); keeping the PiUI name.

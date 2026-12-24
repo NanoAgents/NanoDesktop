@@ -3,15 +3,15 @@ export const acpRu: Readonly<Record<string, string>> = {
   // Generic ACP adapter manifest (src/harness-adapters/acp.ts).
   'ACP agent': 'ACP-агент',
   'The agent keeps its own permission, tool and MCP settings; Nano Desktop cannot restrict its tools or files.':
-    'Агент сам управляет своими разрешениями, инструментами и MCP; Nano Desktop не может ограничить его инструменты или файлы.',
+    'Агент сам управляет своими разрешениями, инструментами и MCP; приложение Нано не может ограничить его инструменты или файлы.',
 
   // Settings → Harnesses (src/app/settings).
   'Safe mode: Nano Desktop starts no agent program, so harness checks and changes are off.':
-    'Безопасный режим: Nano Desktop не запускает программы агентов, поэтому проверки и изменения агентов отключены.',
+    'Безопасный режим: приложение Нано не запускает программы агентов, поэтому проверки и изменения агентов отключены.',
   'Loading harnesses…': 'Загрузка агентов…',
   'Built-in harnesses': 'Встроенные агенты',
   Location: 'Расположение',
-  'Tested with Nano Desktop': 'Проверено с Nano Desktop',
+  'Tested with Nano Desktop': 'Проверено с приложением Нано',
   'Sign-in': 'Вход',
   'ACP agents': 'ACP-агенты',
   'Add ACP agent…': 'Добавить ACP-агента…',
@@ -28,13 +28,13 @@ export const acpRu: Readonly<Record<string, string>> = {
   'Version unknown': 'Версия не определена',
   'Sign-in required': 'Нужен вход',
   'Needs review': 'Нужна проверка',
-  '{0}, tested with Nano Desktop': '{0}, проверена с Nano Desktop',
-  '{0}, newer than the versions tested with Nano Desktop': '{0}, новее версий, проверенных с Nano Desktop',
-  '{0}, not verified by Nano Desktop': '{0}, не проверена Nano Desktop',
-  '{0}, older than the versions tested with Nano Desktop': '{0}, старше версий, проверенных с Nano Desktop',
+  '{0}, tested with Nano Desktop': '{0}, проверена с приложением Нано',
+  '{0}, newer than the versions tested with Nano Desktop': '{0}, новее версий, проверенных с приложением Нано',
+  '{0}, not verified by Nano Desktop': '{0}, не проверена приложением Нано',
+  '{0}, older than the versions tested with Nano Desktop': '{0}, старше версий, проверенных с приложением Нано',
   'The version output was not recognized': 'Вывод версии не распознан',
   'The version check did not finish': 'Проверка версии не завершилась',
-  'Ships with Nano Desktop': 'Поставляется с Nano Desktop',
+  'Ships with Nano Desktop': 'Поставляется с приложением Нано',
   'Added by you': 'Добавлен вами',
   Identity: 'Идентификатор',
   Command: 'Команда',
@@ -49,7 +49,7 @@ export const acpRu: Readonly<Record<string, string>> = {
   'Reopening chats': 'Повторное открытие чатов',
   'Model choice': 'Выбор модели',
   'Session modes': 'Режимы сессии',
-  'Nano Desktop coordination tool': 'Инструмент координации Nano Desktop',
+  'Nano Desktop coordination tool': 'Инструмент координации приложения Нано',
   Documentation: 'Документация',
   'Review and trust…': 'Проверить и доверить…',
   'Secret variables…': 'Секретные переменные…',
@@ -59,12 +59,12 @@ export const acpRu: Readonly<Record<string, string>> = {
   "The agent's program was not found on PATH.": 'Программа агента не найдена в PATH.',
   "The agent's program path does not exist.": 'Путь к программе агента не существует.',
   'This launcher needs a shell, which Nano Desktop never uses. Point the descriptor at the executable or the Node script.':
-    'Этому загрузчику нужна оболочка, а Nano Desktop никогда её не использует. Укажите в описании исполняемый файл или скрипт Node.',
+    'Этому загрузчику нужна оболочка, а приложение Нано никогда её не использует. Укажите в описании исполняемый файл или скрипт Node.',
   'Node.js is needed to start this agent but was not found.': 'Для запуска этого агента нужен Node.js, но он не найден.',
   "Review and trust this agent's command line in Settings → Harnesses.":
     'Проверьте командную строку этого агента и доверьте её в «Настройки → Агенты».',
-  'The installed version is older than the versions tested with Nano Desktop.': 'Установленная версия старше версий, проверенных с Nano Desktop.',
-  'The agent did not report a version Nano Desktop can recognize.': 'Агент не сообщил версию, которую Nano Desktop может распознать.',
+  'The installed version is older than the versions tested with Nano Desktop.': 'Установленная версия старше версий, проверенных с приложением Нано.',
+  'The agent did not report a version Nano Desktop can recognize.': 'Агент не сообщил версию, которую приложение Нано может распознать.',
   "Sign in with the agent's own app, then try again. Settings → Harnesses shows how.":
     'Войдите через приложение самого агента и попробуйте снова. Как это сделать — в «Настройки → Агенты».',
   'This agent is no longer registered in Settings → Harnesses.': 'Этот агент больше не зарегистрирован в «Настройки → Агенты».',
@@ -72,42 +72,42 @@ export const acpRu: Readonly<Record<string, string>> = {
     'Claude Code работает только по вашей подписке Claude: запустите `claude` в терминале и выполните /login.',
   "Sign in with Codex's own flow: run `codex login` in a terminal.": 'Войдите средствами Codex: выполните `codex login` в терминале.',
   "Sign in with Gemini CLI's own flow: run `gemini` in a terminal and choose a sign-in method. To use an API key instead, allow PiUI to pass GEMINI_API_KEY below.":
-    'Войдите средствами Gemini CLI: запустите `gemini` в терминале и выберите способ входа. Чтобы вместо этого использовать API-ключ, разрешите Nano Desktop передавать GEMINI_API_KEY ниже.',
+    'Войдите средствами Gemini CLI: запустите `gemini` в терминале и выберите способ входа. Чтобы вместо этого использовать API-ключ, разрешите приложению Нано передавать GEMINI_API_KEY ниже.',
   "Sign in with Antigravity's own flow: run `agy` in a terminal and choose a sign-in method. To use an API key instead, allow PiUI to pass GEMINI_API_KEY below.":
-    'Войдите средствами Antigravity: запустите `agy` в терминале и выберите способ входа. Чтобы вместо этого использовать API-ключ, разрешите Nano Desktop передавать GEMINI_API_KEY ниже.',
+    'Войдите средствами Antigravity: запустите `agy` в терминале и выберите способ входа. Чтобы вместо этого использовать API-ключ, разрешите приложению Нано передавать GEMINI_API_KEY ниже.',
   "Sign in with OpenCode's own flow: run `opencode auth login` in a terminal. To use a provider API key instead, allow PiUI to pass it below.":
-    'Войдите средствами OpenCode: выполните `opencode auth login` в терминале. Чтобы вместо этого использовать API-ключ провайдера, разрешите Nano Desktop передать его ниже.',
+    'Войдите средствами OpenCode: выполните `opencode auth login` в терминале. Чтобы вместо этого использовать API-ключ провайдера, разрешите приложению Нано передать его ниже.',
   "Sign in with Qwen Code's own flow: run `qwen` in a terminal and use /auth. To use an API key instead, allow PiUI to pass DASHSCOPE_API_KEY or OPENAI_API_KEY below.":
-    'Войдите средствами Qwen Code: запустите `qwen` в терминале и выполните /auth. Чтобы вместо этого использовать API-ключ, разрешите Nano Desktop передавать DASHSCOPE_API_KEY или OPENAI_API_KEY ниже.',
+    'Войдите средствами Qwen Code: запустите `qwen` в терминале и выполните /auth. Чтобы вместо этого использовать API-ключ, разрешите приложению Нано передавать DASHSCOPE_API_KEY или OPENAI_API_KEY ниже.',
   "Sign in with Copilot's own flow: run `copilot` in a terminal and use /login. To use a token instead, allow PiUI to pass COPILOT_GITHUB_TOKEN below.":
-    'Войдите средствами Copilot: запустите `copilot` в терминале и выполните /login. Чтобы вместо этого использовать токен, разрешите Nano Desktop передавать COPILOT_GITHUB_TOKEN ниже.',
+    'Войдите средствами Copilot: запустите `copilot` в терминале и выполните /login. Чтобы вместо этого использовать токен, разрешите приложению Нано передавать COPILOT_GITHUB_TOKEN ниже.',
   "Set up Goose's own provider: run `goose configure` in a terminal and choose a provider and model.":
     'Настройте провайдера средствами Goose: выполните `goose configure` в терминале и выберите провайдера и модель.',
   "Sign in with Kimi Code's own flow: run `kimi` in a terminal and use /login.":
     'Войдите средствами Kimi Code: запустите `kimi` в терминале и выполните /login.',
   "Sign in with Cursor's own flow: run `cursor-agent login` in a terminal. To use an API key instead, allow PiUI to pass CURSOR_API_KEY below.":
-    'Войдите средствами Cursor: выполните `cursor-agent login` в терминале. Чтобы вместо этого использовать API-ключ, разрешите Nano Desktop передавать CURSOR_API_KEY ниже.',
+    'Войдите средствами Cursor: выполните `cursor-agent login` в терминале. Чтобы вместо этого использовать API-ключ, разрешите приложению Нано передавать CURSOR_API_KEY ниже.',
 
   // Native harness refusals (host fixed texts).
   'The installed native harness version is not supported by this adapter.': 'Установленная версия агента не поддерживается этим адаптером.',
   'Native lifecycle containment is not yet verified on this platform.':
     'Завершение процессов агента на этой платформе ещё не проверено.',
   'This Nano Desktop version does not support the installed harness. Update Nano Desktop or the harness.':
-    'Установленный harness использует протокол, который эта версия Nano Desktop не поддерживает. Обновите Nano Desktop или harness.',
+    'Установленный harness использует протокол, который эта версия приложения Нано не поддерживает. Обновите приложение Нано или harness.',
 
   // Registry errors (harness_registry_v1).
   'Harness checks and changes are disabled in safe mode.': 'В безопасном режиме проверки и изменения агентов отключены.',
   'The harness list changed. Review it and try again.': 'Список агентов изменился. Проверьте его и попробуйте снова.',
   'An agent with this ID already exists.': 'Агент с таким ID уже существует.',
   'This agent is no longer registered.': 'Этот агент больше не зарегистрирован.',
-  'Agents that ship with Nano Desktop cannot be removed or re-trusted.': 'Агентов, поставляемых с Nano Desktop, нельзя удалить или доверить заново.',
+  'Agents that ship with Nano Desktop cannot be removed or re-trusted.': 'Агентов, поставляемых с приложением Нано, нельзя удалить или доверить заново.',
   'The agent or its command line changed since you reviewed it. Review it again.':
     'Агент или его командная строка изменились после вашей проверки. Проверьте ещё раз.',
   'The program was not found, so there is nothing to trust yet.': 'Программа не найдена, доверять пока нечему.',
   'There is nothing to confirm for this agent right now. Check it again.': 'Сейчас для этого агента нечего подтверждать. Проверьте его снова.',
   'Remove an agent before adding another (32 at most).': 'Удалите агента, прежде чем добавить нового (не больше 32).',
-  'Nano Desktop could not save the harness list.': 'Nano Desktop не удалось сохранить список агентов.',
-  'Nano Desktop could not read the harness list.': 'Nano Desktop не удалось прочитать список агентов.',
+  'Nano Desktop could not save the harness list.': 'Не удалось сохранить список агентов.',
+  'Nano Desktop could not read the harness list.': 'Не удалось прочитать список агентов.',
   'Wait for the current harness change to finish.': 'Дождитесь завершения текущего изменения агентов.',
 
   // Descriptor validation (host AcpDescriptorError and the form).
@@ -145,7 +145,7 @@ export const acpRu: Readonly<Record<string, string>> = {
   'Secret-like names ({0}) pass only after you allow them separately.':
     'Имена, похожие на секреты ({0}), передаются только после отдельного разрешения.',
   'Trust is not a sandbox. The agent runs with your permissions, and Nano Desktop runs this command now to read its version.':
-    'Доверие — не песочница. Агент работает с вашими правами, а Nano Desktop запустит эту команду сейчас, чтобы узнать версию.',
+    'Доверие — не песочница. Агент работает с вашими правами, а приложение Нано запустит эту команду сейчас, чтобы узнать версию.',
   'Trust covers this command line; newer versions start without asking again.':
     'Доверие относится к этой командной строке; более новые версии запускаются без повторного вопроса.',
   'Descriptor fingerprint: {0}': 'Отпечаток описания: {0}',

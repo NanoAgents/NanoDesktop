@@ -59,6 +59,7 @@ async function main(target: HTMLElement): Promise<void> {
   const requested = launch?.language ?? 'ru';
   gateModel.language = requested;
   language.set(requested);
+  if (requested === 'ru') document.title = 'Нано для компьютера';
   // The gate has its own copy; only the shell waits for the Russian catalog.
   const catalog = requested === 'ru' ? loadRussian().catch(() => undefined) : Promise.resolve();
 

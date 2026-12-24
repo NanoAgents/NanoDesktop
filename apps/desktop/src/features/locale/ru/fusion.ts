@@ -78,7 +78,7 @@ export const fusionRu: Readonly<Record<string, string>> = {
 
   // Errors
   'Safe mode is on, so Fusion cannot change anything. Restart Nano Desktop without safe mode.':
-    'Включён безопасный режим, поэтому Fusion ничего не может менять. Перезапустите Nano Desktop без безопасного режима.',
+    'Включён безопасный режим, поэтому Fusion ничего не может менять. Перезапустите приложение Нано без безопасного режима.',
   'The host did not accept this request.': 'Хост не принял этот запрос.',
   'This Fusion chat or round no longer exists.': 'Этого чата Fusion или раунда больше нет.',
   'The state changed meanwhile. Try again.': 'Состояние изменилось. Повторите попытку.',
@@ -147,7 +147,7 @@ export const fusionRu: Readonly<Record<string, string>> = {
   Brief: 'Поручение',
   'Follow-up': 'Уточнение',
   'Nano Desktop could not tell how this round ended. Check the sidekick conversation, then reconcile it or abandon it.':
-    'Nano Desktop не смог определить, чем закончился этот раунд. Проверьте беседу напарника, затем сверьте раунд или откажитесь от него.',
+    'Не удалось определить, чем закончился этот раунд. Проверьте беседу напарника, затем сверьте раунд или откажитесь от него.',
   Reconcile: 'Сверить',
   'Abandon…': 'Отказаться…',
   'Show fewer briefs': 'Показать меньше поручений',

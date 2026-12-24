@@ -598,6 +598,11 @@ pub async fn background_tray_labels_v1(
     request: TrayLabels,
 ) -> Result<(), BackgroundError> {
     let labels = sanitized_labels(request)?;
+    // The window title speaks the interface language too: the tooltip is the
+    // product name. A title that cannot be set keeps the configured one.
+    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+        let _ = window.set_title(&labels.tooltip);
+    }
     let state = app
         .try_state::<BackgroundState>()
         .ok_or_else(BackgroundError::unavailable)?;
@@ -877,11 +882,11 @@ mod tests {
     #[test]
     fn tray_labels_are_bounded_and_literal() {
         let labels = sanitized_labels(TrayLabels {
-            open: "  Открыть Nano Desktop ".into(),
+            open: "  Открыть Нано ".into(),
             ..TrayLabels::default()
         })
         .expect("valid");
-        assert_eq!(labels.open, "Открыть Nano Desktop");
+        assert_eq!(labels.open, "Открыть Нано");
         assert_eq!(menu_text("Save & quit"), "Save && quit");
         for invalid in [
             String::new(),
