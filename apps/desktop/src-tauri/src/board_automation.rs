@@ -268,6 +268,40 @@ fn review_run(
         .map_err(|_| StoreError::Invalid)
 }
 
+/// Whether the review of `parent_id` may start now. Asked before the root card
+/// is touched, and again in the transaction that creates the run.
+pub(crate) fn review_allowed(
+    ws: &Workspace,
+    parent_id: &str,
+    results: &[(u64, String)],
+) -> Result<(), StoreError> {
+    let parent = ws
+        .runs
+        .iter()
+        .find(|r| r.id() == parent_id)
+        .ok_or(StoreError::NotFound)?;
+    if parent.status() != RunStatus::Succeeded
+        || !matches!(automation_board_root(ws, parent), Ok(Some(_)))
+    {
+        return Err(StoreError::Denied);
+    }
+    if ws.runs.iter().any(|r| r.id() == review_id(parent_id)) {
+        return Err(StoreError::AlreadyExists);
+    }
+    let target = &ws
+        .board_cycles
+        .get(parent_id)
+        .ok_or(StoreError::Denied)?
+        .target;
+    if results.is_empty()
+        || results.len() > usize::from(target.max_children.unwrap_or(8))
+        || results.iter().any(|(_, s)| s.trim().is_empty())
+    {
+        return Err(StoreError::Invalid);
+    }
+    Ok(())
+}
+
 pub(crate) fn submit_review(
     api: &OrchestrationApiState,
     project: &str,
@@ -282,30 +316,17 @@ pub(crate) fn submit_review(
             .iter_mut()
             .find(|w| w.workspace_id == project)
             .ok_or(StoreError::NotFound)?;
+        review_allowed(ws, parent_id, results)?;
         let parent = ws
             .runs
             .iter()
             .find(|r| r.id() == parent_id)
             .ok_or(StoreError::NotFound)?;
-        if parent.status() != RunStatus::Succeeded
-            || !matches!(automation_board_root(ws, parent), Ok(Some(_)))
-        {
-            return Err(StoreError::Denied);
-        }
-        if ws.runs.iter().any(|r| r.id() == review_id(parent_id)) {
-            return Err(StoreError::AlreadyExists);
-        }
         let target = &ws
             .board_cycles
             .get(parent_id)
             .ok_or(StoreError::Denied)?
             .target;
-        if results.is_empty()
-            || results.len() > usize::from(target.max_children.unwrap_or(8))
-            || results.iter().any(|(_, s)| s.trim().is_empty())
-        {
-            return Err(StoreError::Invalid);
-        }
         let run = review_run(parent, target, results)?;
         ws.runs.push(run.clone());
         Ok(run)
@@ -378,6 +399,28 @@ impl BoardService {
                     since: now.text.clone(),
                 });
             }
+            touch(card, now);
+            Ok(())
+        })?;
+        Ok(())
+    }
+
+    /// Unlinks a review whose run was never created, so the root card can be
+    /// reviewed later, closed or deleted.
+    pub(crate) fn abandon_review(
+        &self,
+        workspace_id: &str,
+        root_id: &str,
+        review_run_id: &str,
+    ) -> Result<(), BoardError> {
+        self.transact(workspace_id, |board, now| {
+            let card = board
+                .card_mut(root_id)
+                .ok_or(BoardError::NotFound("root"))?;
+            card.links.retain(
+                |link| !matches!(link, CardLink::Run { run_id, .. } if run_id == review_run_id),
+            );
+            card.review_sources = Some(Vec::new());
             touch(card, now);
             Ok(())
         })?;

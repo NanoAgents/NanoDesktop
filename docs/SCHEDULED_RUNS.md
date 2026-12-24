@@ -64,7 +64,7 @@ assignable agent teammate (Pi/Codex/Claude Code, not an `llm`/callable/
 conditional/router director) of the same launch command with board
 `read/create/assign`, `overlapPolicy` must be `skip`, and the optional `workers`
 allowlist names assignable non-self teammates (board write rights not required).
-`maxChildren` defaults to 8 and is capped at 64. Target and worker revisions are
+`maxChildren` defaults to 8 and is 8 is also the most. Target and worker revisions are
 rechecked on save, enable and each claim; a stale target records a failed
 occurrence (`launch-command-changed`), disables the rule and starts nothing.
 `inputs` are still mandatory and never synthesized. A started occurrence records

@@ -211,12 +211,13 @@ must be an enabled assignable agent teammate (Pi/Codex/Claude Code, not an
 `llm`/callable/conditional/router director) of the same launch command with
 board `read/create/assign`, and all pipeline inputs remain required. `workers`
 is an explicit allowlist of assignable non-self teammates (no board write rights
-required); `maxChildren` defaults to 8 and is capped at 64. Save/enable and
+required); `maxChildren` defaults to 8 and is capped at 8. Save/enable and
 every due or event claim revalidate the target and worker revisions and inputs;
 stale targets fail the occurrence with `launch-command-changed`, never
 synthesize data, and leave ordinary schedules unchanged. One open cycle per
 schedule: a later occurrence waits until the root card is closed/cancelled, and
-closing notifies the host to release the schedule.
+closing notifies the host to release the schedule. A run refused or cancelled
+before its root card exists releases the schedule when it ends.
 
 Before the first ready step of a linked run starts, the host creates exactly one
 root card `automation-<runId>` (`createdBy: Host`, `inProgress`, assigned to the
@@ -245,7 +246,10 @@ deterministic read-only review run `board-review-<rootRunId>` (no tools, launch
 command, network or board writes) containing the original request and bounded
 child results. Only a validated JSON verdict `accepted: true` with a non-empty
 `summary` moves the root to `inReview`; `false`, malformed output or a failed
-review leaves it blocked with a reason. There is no automatic second round.
+review leaves it blocked with a reason. There is no automatic second round. A
+review delayed by a pause or a restart starts on a later sweep. One that can no
+longer start (the automation or teammate changed, a result is missing) hands the
+root to the person in `inReview` with a comment.
 Cancellation or failure blocks the root with a visible reason. A person moving a
 successful root to `done` completes safe `inReview` children in the same board
 transaction; unsafe children are deferred and reported rather than forced.

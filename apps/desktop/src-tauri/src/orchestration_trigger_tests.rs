@@ -1615,6 +1615,16 @@ fn board_review_run_is_created_once_from_worker_results_without_board_tool() {
         .expect("claims");
     let run = claimed.run.expect("starts root run");
     fixture.succeed(run.id());
+    let allowed = |text: &str| {
+        let snapshot = fixture.state.snapshot().expect("snapshot");
+        crate::board_automation::review_allowed(
+            snapshot.workspace(WORKSPACE).expect("workspace"),
+            run.id(),
+            &[(1, text.into())],
+        )
+    };
+    assert!(allowed(" ").is_err(), "a review needs every result");
+    allowed("Worker result with numbers").expect("the review may start");
     let review = submit_review(
         &fixture.state,
         WORKSPACE,

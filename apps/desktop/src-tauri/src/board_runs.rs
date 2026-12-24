@@ -16,7 +16,7 @@
 
 use crate::api::verified_project_directory;
 use crate::board::BoardService;
-use crate::board::model::{BoardError, Card, CardLink};
+use crate::board::model::{Board, BoardError, Card, CardLink};
 use crate::board::ops::{
     BoardRunRequest, BoardRunStarter, RunEnd, TeammateRef, run_end_recorded, truncate_bytes,
 };
@@ -532,6 +532,7 @@ impl BoardRunEngine {
     /// Releases stale claims and retries queued starts.
     async fn sweep<R: Runtime>(&self, app: &AppHandle<R>) {
         close_closed_cycles(app).await;
+        resume_reviews(app).await;
         let (Some(api), Some(service)) = (
             app.try_state::<OrchestrationApiState>(),
             app.try_state::<BoardService>(),
@@ -588,14 +589,60 @@ pub(crate) async fn close_closed_cycles<R: Runtime>(app: &AppHandle<R>) {
             .board_cycles
             .iter()
             .filter(|(id, cycle)| {
-                !cycle.closed
-                    && board
-                        .card(&format!("automation-{id}"))
-                        .is_some_and(|card| card.status.is_closed())
+                let running = workspace
+                    .runs
+                    .iter()
+                    .any(|run| run.id() == *id && run_active(run.status()));
+                !cycle.closed && cycle_over(&board, id, running)
             })
             .map(|(id, _)| id.clone())
             .collect();
         let _ = api.close_board_cycles(&workspace.workspace_id, &closed);
+    }
+}
+
+/// A cycle ends with its root card. One without a card (its run was refused or
+/// cancelled before the first step, or the closed card was deleted) ends with
+/// the run, so the schedule can start again.
+fn cycle_over(board: &Board, run_id: &str, running: bool) -> bool {
+    match board.card(&format!("automation-{run_id}")) {
+        Some(card) => card.status.is_closed(),
+        None => !running,
+    }
+}
+
+/// Starts reviews that could not start when the last worker finished:
+/// automations were paused, or the application closed in between.
+async fn resume_reviews<R: Runtime>(app: &AppHandle<R>) {
+    let (Some(api), Some(service)) = (
+        app.try_state::<OrchestrationApiState>(),
+        app.try_state::<BoardService>(),
+    ) else {
+        return;
+    };
+    let Ok(snapshot) = api.snapshot() else { return };
+    for workspace in snapshot.workspaces() {
+        for (run_id, cycle) in &workspace.board_cycles {
+            if cycle.closed {
+                continue;
+            }
+            let Ok(board) = service.get(&workspace.workspace_id) else {
+                continue;
+            };
+            let root_id = format!("automation-{run_id}");
+            let review_id = crate::board_automation::review_id(run_id);
+            if board
+                .card(&root_id)
+                .is_some_and(|root| crate::board::cycle::review_running(root, run_id))
+                && !workspace.runs.iter().any(|run| run.id() == review_id)
+                && let Err(error) =
+                    service.abandon_review(&workspace.workspace_id, &root_id, &review_id)
+            {
+                eprintln!("event=board_review_reset_failed code={}", error.code());
+                continue;
+            }
+            maybe_start_review(app, &workspace.workspace_id, &root_id).await;
+        }
     }
 }
 
@@ -753,17 +800,31 @@ async fn maybe_start_review<R: Runtime>(app: &AppHandle<R>, workspace_id: &str, 
     let Some(root_run) = crate::board_automation::root_run_id(root_id) else {
         return;
     };
-    let Some(results) = crate::board_automation::review_results(&board, root_run) else {
+    if !board
+        .card(root_id)
+        .is_some_and(|root| crate::board::cycle::review_awaited(root, root_run))
+    {
         return;
-    };
+    }
     let review_id = crate::board_automation::review_id(root_run);
     let Ok(snapshot) = api.snapshot() else { return };
     let Some(workspace) = snapshot.workspace(workspace_id) else {
         return;
     };
-    if workspace.runs.iter().any(|run| run.id() == review_id) {
+    // A paused review waits for the sweep after the pause.
+    if snapshot.automations_paused() || workspace.runs.iter().any(|run| run.id() == review_id) {
         return;
     }
+    let results = crate::board_automation::review_results(&board, root_run).filter(|results| {
+        crate::board_automation::review_allowed(workspace, root_run, results).is_ok()
+    });
+    let Some(results) = results else {
+        // The automation changed or a result is missing: this review never starts.
+        let _ = service.transact(workspace_id, |board, now| {
+            crate::board::cycle::release_review(board, root_id, now)
+        });
+        return;
+    };
     let worker_run_ids: Vec<String> = crate::board_automation::review_sources(&board, root_run)
         .into_iter()
         .map(|(_, id)| id)
@@ -785,7 +846,10 @@ async fn maybe_start_review<R: Runtime>(app: &AppHandle<R>, workspace_id: &str, 
                 let _ = scheduler.schedule_run(&app, &workspace_id, &run_id).await;
             });
         }
-        Err(error) => eprintln!("event=board_review_start_failed code={error:?}"),
+        Err(error) => {
+            eprintln!("event=board_review_start_failed code={error:?}");
+            let _ = service.abandon_review(workspace_id, root_id, &review_id);
+        }
     }
 }
 

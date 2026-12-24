@@ -109,6 +109,16 @@ export const triggersRu: Readonly<Record<string, string>> = {
     'Сохранённые исполнители изменились или больше недоступны. Выберите их заново или уберите из списка.',
   'Choose an available worker or remove it.': 'Выберите доступного исполнителя или уберите его из списка.',
 
+  'The project board is turned off.': 'Доска проекта выключена.',
+  'Choose “Apply, undo later” in the board settings.': 'В настройках доски выберите «Применять, отменить потом».',
+  'Turn on the board tool for Pi in the board settings.': 'Включите инструмент доски для Pi в настройках доски.',
+  'The teammate of this automation changed. Choose the teammate again.':
+    'Участник этой автоматизации изменился. Выберите его заново.',
+  'This automation changed after the run started.': 'Автоматизация изменилась после начала запуска.',
+  'The teammate needs the rights to read, create and assign cards.':
+    'Участнику нужны права читать, создавать и назначать карточки.',
+  'The project board could not be opened.': 'Не удалось открыть доску проекта.',
+
   // Run trigger label
   'Started by {0}': 'Запущено автоматизацией «{0}»',
   'Started by {0} after run': 'Запущено автоматизацией «{0}» после запуска',

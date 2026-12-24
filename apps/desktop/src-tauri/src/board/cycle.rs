@@ -355,6 +355,21 @@ fn blocked_body(states: &[ChildState], blockers_closed: bool) -> String {
     )
 }
 
+/// Whether this root still waits for its one review.
+pub(crate) fn review_awaited(root: &Card, run_id: &str) -> bool {
+    let review_id = crate::board_automation::review_id(run_id);
+    root.review_sources.is_some() && run_outcome_for(root, &review_id).is_none()
+}
+
+/// Whether the director's review of the worker results is under way.
+pub(crate) fn review_running(root: &Card, run_id: &str) -> bool {
+    let review_id = crate::board_automation::review_id(run_id);
+    root.links
+        .iter()
+        .any(|link| matches!(link, CardLink::Run { run_id, .. } if *run_id == review_id))
+        && run_outcome_for(root, &review_id).is_none()
+}
+
 fn reviewed(board: &Board, root: &Card, run_id: &str) -> bool {
     // Legacy roots without review metadata keep their original acceptance rules.
     let Some(sources) = &root.review_sources else {
@@ -385,8 +400,8 @@ fn validate_root_children(board: &Board, root: &Card, run_id: &str) -> Result<()
 }
 
 /// Refuses moving an automation root to `done` until its initial run
-/// succeeded, no run/start/blocker is pending, and every child has a real
-/// successful result ready for final review.
+/// succeeded, no run/start/blocker is pending, every child has a real
+/// successful result and the review of those results has ended.
 pub(crate) fn validate_root_done(board: &Board, root_id: &str) -> Result<(), BoardError> {
     let Some(root) = board.card(root_id) else {
         return Ok(());
@@ -405,8 +420,10 @@ pub(crate) fn validate_root_done(board: &Board, root_id: &str) -> Result<(), Boa
         ));
     }
     let review_id = crate::board_automation::review_id(run_id);
-    let review_failed = run_outcome_for(root, &review_id) == Some(RunOutcome::Failed);
-    if !root_latest_run_succeeded(root) && !review_failed {
+    let review = run_outcome_for(root, &review_id);
+    if !root_latest_run_succeeded(root)
+        && !matches!(review, Some(RunOutcome::Failed | RunOutcome::Cancelled))
+    {
         return Err(BoardError::Invalid(
             "An automation root cannot be closed after its latest run did not succeed.",
         ));
@@ -417,7 +434,9 @@ pub(crate) fn validate_root_done(board: &Board, root_id: &str) -> Result<(), Boa
         ));
     }
     validate_root_children(board, root, run_id)?;
-    if !reviewed(board, root, run_id) && !review_failed {
+    // There is one review per cycle: after it, whatever it said and whatever
+    // changed since, the decision is the person's.
+    if review.is_none() && !reviewed(board, root, run_id) {
         return Err(BoardError::Invalid(
             "Wait for the director to review the worker results.",
         ));
@@ -593,12 +612,13 @@ fn reconcile_root(board: &mut Board, root_id: &str, now: &Now) -> Result<bool, B
     let all_ready = states.iter().all(|state| state.ready);
     if all_ready && blockers_ok && root_latest_run_succeeded(&root) {
         if !reviewed(board, &root, &run_id) {
-            return block_root(
-                board,
-                root_id,
-                "Waiting for the director to review worker results.".into(),
-                now,
-            );
+            let review_id = crate::board_automation::review_id(&run_id);
+            let body = if run_outcome_for(&root, &review_id).is_some() {
+                "Worker results changed after the review. Check them and close this card."
+            } else {
+                "Waiting for the director to review worker results."
+            };
+            return block_root(board, root_id, body.into(), now);
         }
         if root.review_sources.is_some() && !states.is_empty() {
             return set_automation_status(board, root_id, CardStatus::InReview, None, now);
@@ -627,6 +647,22 @@ fn reconcile_root(board: &mut Board, root_id: &str, now: &Now) -> Result<bool, B
         return Ok(false);
     }
     block_root(board, root_id, blocked_body(&states, blockers_ok), now)
+}
+
+/// The review of this root can no longer start: the root goes to the person
+/// without one.
+pub(crate) fn release_review(
+    board: &mut Board,
+    root_id: &str,
+    now: &Now,
+) -> Result<bool, BoardError> {
+    let Some(root) = board.card_mut(root_id) else {
+        return Ok(false);
+    };
+    root.review_sources = None;
+    let body = "The director’s review could not start. Check the worker results yourself.";
+    add_host_comment_once(board, root_id, body, now)?;
+    reconcile_root(board, root_id, now)
 }
 
 /// Reconciles an automation root or child after an edit/undo changed its
@@ -1652,6 +1688,79 @@ mod tests {
 
         record_run(&service, &child_id, "child-retry", RunOutcome::Failed);
         assert!(!ready_for_summary(&service.get(PROJECT).unwrap(), &root_id));
+    }
+
+    #[test]
+    fn a_review_that_cannot_come_does_not_lock_the_root() {
+        let done = |service: &BoardService, root_id: &str| {
+            service.move_card(
+                PROJECT,
+                &BoardActor::Person,
+                root_id,
+                CardStatus::Done,
+                None,
+                None,
+                false,
+                &[],
+            )
+        };
+        let ready = |run_id: &str| {
+            let service = self::service();
+            let (root_id, _) = root(&service, run_id);
+            service
+                .transact(PROJECT, |board, _| {
+                    let root = board
+                        .card_mut(&root_id)
+                        .ok_or(BoardError::NotFound("root"))?;
+                    root.review_sources = Some(Vec::new());
+                    Ok(())
+                })
+                .unwrap();
+            record_run(&service, &root_id, run_id, RunOutcome::Succeeded);
+            let child_id = child(&service, &root_id, run_id, "Child", CardStatus::InReview);
+            record_run(&service, &child_id, "worker-1", RunOutcome::Succeeded);
+            let review_id = crate::board_automation::review_id(run_id);
+            service
+                .begin_review(PROJECT, &root_id, &review_id, &["worker-1".to_owned()])
+                .unwrap();
+            assert!(done(&service, &root_id).is_err(), "the review is running");
+            (service, root_id, child_id, review_id)
+        };
+
+        // The review run was never created; it may start later.
+        let (service, root_id, _, review_id) = ready("schedule-changed");
+        service
+            .abandon_review(PROJECT, &root_id, &review_id)
+            .unwrap();
+        assert!(ready_for_summary(&service.get(PROJECT).unwrap(), &root_id));
+        assert!(done(&service, &root_id).is_err(), "the review is to come");
+        // The automation was changed meanwhile, so it never will.
+        service
+            .transact(PROJECT, |board, now| {
+                super::release_review(board, &root_id, now)
+            })
+            .unwrap();
+        let board = service.get(PROJECT).unwrap();
+        let card = board.card(&root_id).unwrap();
+        assert_eq!(card.status, CardStatus::InReview);
+        assert!(!super::review_awaited(card, "schedule-changed"));
+        done(&service, &root_id).expect("closes without a review");
+        super::ensure_deletable(&service.get(PROJECT).unwrap(), &root_id).expect("deletable");
+
+        // The person cancelled the review run.
+        let (service, root_id, _, review_id) = ready("schedule-review-cancelled");
+        record_run(&service, &root_id, &review_id, RunOutcome::Cancelled);
+        done(&service, &root_id).expect("closes after a cancelled review");
+
+        // The review was accepted, then a worker did its card again.
+        let (service, root_id, child_id, review_id) = ready("schedule-rework");
+        record_run(&service, &root_id, &review_id, RunOutcome::Succeeded);
+        record_run(&service, &child_id, "worker-2", RunOutcome::Succeeded);
+        assert!(!super::review_awaited(
+            service.get(PROJECT).unwrap().card(&root_id).unwrap(),
+            "schedule-rework"
+        ));
+        done(&service, &root_id).expect("closes after a rework");
     }
 
     #[test]

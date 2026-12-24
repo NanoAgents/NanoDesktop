@@ -5,6 +5,7 @@
 
 use crate::api::verified_project_directory;
 use crate::board::BoardService;
+use crate::board::model::BoardAgentMode;
 #[cfg(test)]
 use crate::harness_configuration::PI_NATIVE_TOOL_NAMES;
 use crate::harness_configuration::{LaunchPolicy, launch_policy, one_shot_launch_policy};
@@ -2284,6 +2285,18 @@ fn ensure_board_automation_root<R: Runtime>(
     let service = app
         .try_state::<BoardService>()
         .ok_or("board-automation-unavailable")?;
+    let board = service
+        .get(workspace_id)
+        .map_err(|_| "board-automation-unavailable")?;
+    if !board.enabled {
+        return Err("board-disabled");
+    }
+    if board.settings.agent_mode != BoardAgentMode::Auto {
+        return Err("board-not-automatic");
+    }
+    if kind == HarnessKind::Pi && !board.settings.pi_board_tool {
+        return Err("board-pi-tool-off");
+    }
     service
         .ensure_automation_root(
             workspace_id,

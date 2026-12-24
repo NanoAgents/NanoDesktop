@@ -1,7 +1,7 @@
 //! Board run engine rules: capacity, queue order, cooldown, chain-depth
 //! stop, run-end mapping and idempotent run-end recording.
 
-use super::{capacity_available, format_outputs, needs_run_end, review_end};
+use super::{capacity_available, cycle_over, format_outputs, needs_run_end, review_end};
 use crate::board::BoardService;
 use crate::board::model::{
     BoardActor, BoardError, CardChange, CardDraft, CardPriority, CardStartMode, CardStatus,
@@ -691,6 +691,19 @@ fn declared_outputs_become_readable_result_text() {
         Some("count: 2".to_owned())
     );
     assert_eq!(format_outputs(&outputs, &serde_json::Map::new()), None);
+}
+
+#[test]
+fn a_run_without_its_root_card_releases_the_schedule() {
+    let (service, _, _) = service();
+    let run_id = "schedule-refused";
+    let over = |running| cycle_over(&service.get(PROJECT).expect("board"), run_id, running);
+    assert!(!over(true), "the root card is still to come");
+    assert!(over(false), "refused before the root card");
+    service
+        .ensure_automation_root(PROJECT, run_id, "Weekly", "t-1", false)
+        .expect("root");
+    assert!(!over(false), "an open root card keeps the cycle");
 }
 
 #[test]
