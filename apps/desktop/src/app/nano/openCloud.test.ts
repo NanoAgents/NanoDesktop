@@ -43,6 +43,6 @@ describe('Open Nano Cloud', () => {
     for (const toast of [...toasts.items]) toasts.dismiss(toast.id);
     setLanguage('ru');
     await openNanoCloud(account);
-    expect(toasts.items[0]?.title).toBe('Не удалось открыть Nano Cloud');
+    expect(toasts.items[0]?.title).toBe('Не удалось открыть облако Нано');
   });
 });

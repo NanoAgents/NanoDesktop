@@ -7,6 +7,7 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 ## [Unreleased]
 
 - The Russian interface names the app «Нано для компьютера», including the window title and the tray.
+- Russian text writes the brand as «Нано»: «Войти в Нано», «облако Нано».
 
 ## [0.3.45] - 2026-12-23
 
