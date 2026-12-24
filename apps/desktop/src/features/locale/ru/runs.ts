@@ -65,11 +65,11 @@ export const runsRu: Readonly<Record<string, string>> = {
   'Delete run…': 'Удалить запуск…',
   'Delete run': 'Удалить запуск',
   'Delete this run?': 'Удалить этот запуск?',
-  'Removed from Nano Desktop': 'Удаляется из Nano Desktop',
+  'Removed from Nano Desktop': 'Удаляется из приложения Нано',
   'This run in Nano Desktop’s run journal: its steps, the results Nano Desktop recorded, attempts and messages':
-    'Этот запуск в журнале запусков Nano Desktop: шаги, записанные Nano Desktop результаты, попытки и сообщения',
+    'Этот запуск в журнале запусков приложения Нано: шаги, записанные приложением результаты, попытки и сообщения',
   'Its entry in the run list': 'Строка в списке запусков',
-  'Script working copies Nano Desktop may still hold for it': 'Рабочие копии скриптов, которые Nano Desktop ещё может хранить для него',
+  'Script working copies Nano Desktop may still hold for it': 'Рабочие копии скриптов, которые приложение Нано ещё может хранить для него',
   'Not touched': 'Не затрагивается',
   'The agents’ conversations in their harnesses ({0} sessions and their native history)':
     'Разговоры агентов в их собственных программах (сессий: {0}, вместе с нативной историей)',
@@ -83,7 +83,7 @@ export const runsRu: Readonly<Record<string, string>> = {
   'This run or pipeline changed meanwhile. Nothing was changed; check it and try again.':
     'Запуск или конвейер успел измениться. Ничего не изменено; проверьте и попробуйте снова.',
   'Safe mode keeps runs and pipelines read-only.': 'В безопасном режиме запуски и конвейеры доступны только для чтения.',
-  'Nano Desktop is closing.': 'Nano Desktop закрывается.',
+  'Nano Desktop is closing.': 'Приложение Нано закрывается.',
   'This run is still running or needs checking. Stop or reconcile it first.':
     'Этот запуск ещё выполняется или требует проверки. Сначала остановите его или запишите исход.',
   'Only the output of a step that succeeded can be pinned.': 'Закрепить можно только результат успешно завершённого шага.',
@@ -92,7 +92,7 @@ export const runsRu: Readonly<Record<string, string>> = {
     'Результат больше, чем допускают закреплённые данные (256 КиБ на шаг, 1 МиБ на конвейер).',
   'The agent’s history could not be read, so its output cannot be pinned.':
     'Не удалось прочитать историю агента, поэтому его результат нельзя закрепить.',
-  'Nano Desktop could not save this change. Nothing was changed.': 'Nano Desktop не смог сохранить изменение. Ничего не изменено.',
+  'Nano Desktop could not save this change. Nothing was changed.': 'Не удалось сохранить изменение. Ничего не изменено.',
   'The operation could not be completed. Nothing was changed.': 'Операцию не удалось выполнить. Ничего не изменено.',
   // Continuing a run in a chat (ADR-078).
   'Open agent history': 'Открыть историю агента',

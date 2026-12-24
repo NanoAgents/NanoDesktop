@@ -62,7 +62,7 @@
 
 <h2>{$t('About')}</h2>
 <div class="rows">
-  <div class="row"><span>Nano Desktop</span><span class="muted">{status?.currentVersion ?? '…'}</span></div>
+  <div class="row"><span>{$t('Nano Desktop')}</span><span class="muted">{status?.currentVersion ?? '…'}</span></div>
   <div class="row"><span>{$t('Safe mode')}</span><span class="muted">{safeMode ? $t('On') : $t('Off')}</span></div>
 </div>
 

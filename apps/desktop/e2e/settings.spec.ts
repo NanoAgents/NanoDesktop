@@ -14,7 +14,7 @@ test('Settings → About shows update controls without the two explanatory parag
   await page.getByRole('navigation', { name: 'Навигация рабочей области' }).getByRole('button', { name: 'Настройки', exact: true }).click();
   await page.getByRole('button', { name: 'О программе', exact: true }).press('Enter');
   await expect(page.getByRole('button', { name: 'Проверить обновления', exact: true })).toBeVisible();
-  await expect(page.getByText('Nano Desktop устанавливает обновление, только если', { exact: false })).toHaveCount(0);
+  await expect(page.getByText('приложение Нано устанавливает обновление, только если', { exact: false })).toHaveCount(0);
   await expect(page.getByText('Всё локально: без телеметрии.', { exact: false })).toHaveCount(0);
 });
 

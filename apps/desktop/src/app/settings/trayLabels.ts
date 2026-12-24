@@ -10,7 +10,7 @@ export function trayLabels(t: Translate): TrayLabelsV1 {
     pause: t('Pause all automations'),
     resume: t('Resume automations'),
     quit: t('Quit Nano Desktop'),
-    tooltip: 'Nano Desktop',
+    tooltip: t('Nano Desktop'),
     pausedTooltip: t('Nano Desktop (automations paused)'),
   };
 }

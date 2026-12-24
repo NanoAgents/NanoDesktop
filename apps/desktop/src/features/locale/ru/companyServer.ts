@@ -9,7 +9,7 @@ export const companyServerRu: Readonly<Record<string, string>> = {
   'Company server settings are only available on this computer.':
     'Настройки сервера компании доступны только на этом компьютере.',
   'This version of Nano Desktop does not support a separate company server yet.':
-    'Эта версия Нано Десктоп пока не поддерживает отдельный сервер компании.',
+    'Эта версия приложения Нано пока не поддерживает отдельный сервер компании.',
   'Check again': 'Проверить снова',
   'Refresh status': 'Обновить статус',
   'The portal opens in a separate window. Local chats and tools keep their current connections.':

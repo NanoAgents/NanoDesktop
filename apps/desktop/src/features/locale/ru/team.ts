@@ -27,7 +27,7 @@ export const teamRu: Readonly<Record<string, string>> = {
   'Run {0} for #{1}': 'Запуск {0} по #{1}',
   'Delete @{0}?': 'Удалить @{0}?',
   'The agent, team, pipeline and launch command Nano Desktop created for it are deleted too. Cards keep their history and become unassigned.':
-    'Агент, команда, конвейер и команда запуска, созданные для него Nano Desktop, тоже удаляются. Карточки сохраняют историю и остаются без исполнителя.',
+    'Агент, команда, конвейер и команда запуска, созданные для него приложением Нано, тоже удаляются. Карточки сохраняют историю и остаются без исполнителя.',
   'The pipeline it wraps stays. Cards keep their history and become unassigned.':
     'Конвейер, который он использует, остаётся. Карточки сохраняют историю и остаются без исполнителя.',
   'Delete teammate': 'Удалить участника',
@@ -67,13 +67,13 @@ export const teamRu: Readonly<Record<string, string>> = {
   'Harness directly': 'Напрямую агенту',
   'Search teammates, harnesses and pipelines': 'Поиск участников, агентов и конвейеров',
   // Errors (fixed copy per host code)
-  'Safe mode is on: Nano Desktop does not change teammates.': 'Включён безопасный режим: Nano Desktop не меняет участников.',
+  'Safe mode is on: Nano Desktop does not change teammates.': 'Включён безопасный режим: приложение Нано не меняет участников.',
   'Check the teammate details and try again.': 'Проверьте данные участника и повторите попытку.',
   'This teammate or its pipeline is no longer available.': 'Этот участник или его конвейер больше недоступен.',
   'Another teammate of this project already uses this handle.': 'Другой участник проекта уже использует это имя.',
   'The teammate changed meanwhile. Reopen it and try again.': 'Участник тем временем изменился. Откройте его заново и повторите.',
   'This harness cannot run a teammate with these settings.': 'Этот агент не может запустить участника с такими настройками.',
   'This project has the most teammates allowed.': 'В проекте уже максимальное число участников.',
-  'Nano Desktop could not save the teammate. Nothing was lost.': 'Nano Desktop не удалось сохранить участника. Ничего не потеряно.',
+  'Nano Desktop could not save the teammate. Nothing was lost.': 'Не удалось сохранить участника. Ничего не потеряно.',
   'The teammate operation could not be completed.': 'Не удалось выполнить операцию с участником.',
 };
