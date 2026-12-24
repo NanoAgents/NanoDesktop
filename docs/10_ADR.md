@@ -1473,7 +1473,8 @@ never «Nano» («облако Нано», «браузерная версия �
 компьютера» where the name stands alone, «приложение Нано» inside a sentence;
 never «Нано Десктоп» (`features/locale/ru/productName.test.ts`). The installer's
 `productName` stays `Nano Desktop`: it names the install folder, shortcuts and
-uninstall entry that updates rely on.
+uninstall entry that updates rely on. The agent's name in agent lists stays
+`Nano`, Latin like the other agent names.
 
 **Rejected:** a new identifier with a copy migration (risk to user data for no
 user-visible gain; AGENTS.md priority 1); renaming formats (breaks import
