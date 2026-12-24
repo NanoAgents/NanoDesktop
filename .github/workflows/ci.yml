@@ -96,8 +96,10 @@ jobs:
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - name: Install Chromium and its system dependencies
-        run: pnpm --filter @piui/desktop exec playwright install --with-deps chromium
+      # The runner image already carries Chrome and with it every library Chromium needs;
+      # `--with-deps` only added fonts, for up to 13 minutes on a slow Ubuntu mirror.
+      - name: Install Chromium
+        run: pnpm --filter @piui/desktop exec playwright install chromium
       - name: Lab E2E
         run: pnpm test:lab ${{ matrix.projects }} --shard=${{ matrix.shard }}/3
       - name: Upload the Playwright report and screenshots
