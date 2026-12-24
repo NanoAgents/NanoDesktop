@@ -7,6 +7,7 @@ export const chatRu: Readonly<Record<string, string>> = {
   'The agent reads this at its next step': 'Агент прочитает это на ближайшем шаге',
   'Add to queue': 'Добавить в очередь',
   'Send now': 'Отправить сейчас',
+  'Send now, skipping the queue': 'Отправить сразу, минуя очередь',
   'A {0} extension reported an error.': 'Расширение {0} сообщило об ошибке.',
   'Ask the agent': 'Спросить агента',
   'The {0} extension reported an error:': 'Расширение {0} сообщило об ошибке:',

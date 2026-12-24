@@ -6,6 +6,8 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
+- A new chat opens in its own tab, so the previous chat no longer looks selected.
+- Ctrl+Enter (Cmd+Enter) during a turn sends the message right away instead of queueing it; with nothing typed, it sends the message queued last.
 - The Russian interface names the app «Нано для компьютера», including the window title and the tray.
 
 ## [0.3.45] - 2026-12-23
