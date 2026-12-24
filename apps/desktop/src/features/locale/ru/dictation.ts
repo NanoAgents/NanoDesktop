@@ -29,7 +29,7 @@ export const dictationRu: Readonly<Record<string, string>> = {
   'The speech service is not working right now. Try again later.': 'Сервис распознавания сейчас не работает. Попробуйте позже.',
   'Could not reach the speech service. Check your connection and the address.':
     'Не удалось связаться с сервисом распознавания. Проверьте соединение и адрес.',
-  'The speech service sent an answer Nano Desktop could not read.': 'Сервис распознавания прислал ответ, который Nano Desktop не смог прочитать.',
+  'The speech service sent an answer Nano Desktop could not read.': 'Сервис распознавания прислал ответ, который не удалось прочитать.',
   'Dictation could not be completed.': 'Не удалось выполнить диктовку.',
   'Recording limit reached.': 'Достигнут предел длины записи.',
   'Send, save or delete the previous recording first.': 'Сначала отправьте, сохраните или удалите предыдущую запись.',

@@ -10,7 +10,7 @@ export const boardRu: Readonly<Record<string, string>> = {
   Normal: 'Обычный',
   'Enable the board on your computer to see its cards here.': 'Включите доску на компьютере, чтобы здесь появились карточки.',
   'Use the arrow keys to browse cards, Enter to open and / to filter.': 'Переходите между карточками стрелками. Enter открывает карточку, / — фильтр.',
-  'Nano Desktop': 'Нано Десктоп',
+  'Nano Desktop': 'Нано для компьютера',
   // Board view
   Board: 'Доска',
   'Board of {0}': 'Доска проекта {0}',
@@ -191,7 +191,7 @@ export const boardRu: Readonly<Record<string, string>> = {
   'Handed #{0} to @{1}': '#{0} передана участнику @{1}',
   'Could not hand off to @{0}': 'Не удалось передать @{0}',
   // Errors (fixed copy per host code)
-  'Safe mode is on: Nano Desktop does not change the board.': 'Включён безопасный режим: Nano Desktop не меняет доску.',
+  'Safe mode is on: Nano Desktop does not change the board.': 'Включён безопасный режим: приложение Нано не меняет доску.',
   'Check the card details and try again.': 'Проверьте данные карточки и повторите попытку.',
   'This card is no longer on the board. Refresh and try again.': 'Этой карточки больше нет на доске. Обновите и повторите.',
   'The board of this project is turned off.': 'Доска этого проекта выключена.',
@@ -201,6 +201,6 @@ export const boardRu: Readonly<Record<string, string>> = {
   'The board is full. Delete or close cards, then try again.': 'Доска заполнена. Удалите или закройте карточки и повторите.',
   'Too many board changes at once. Try again in a moment.': 'Слишком много изменений доски сразу. Повторите чуть позже.',
   'This teammate cannot take cards yet. Open the Team screen to fix it.': 'Этот участник пока не может брать карточки. Исправьте это на экране «Команда».',
-  'Nano Desktop could not save the board. Nothing was lost.': 'Nano Desktop не удалось сохранить доску. Ничего не потеряно.',
+  'Nano Desktop could not save the board. Nothing was lost.': 'Не удалось сохранить доску. Ничего не потеряно.',
   'The board operation could not be completed.': 'Не удалось выполнить операцию с доской.',
 };

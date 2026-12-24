@@ -118,7 +118,7 @@ export const subpipelinesRu: Readonly<Record<string, string>> = {
   'Run input {0}': 'Входные данные {0}',
   'Result of {0}': 'Результат шага «{0}»',
   'Nano Desktop could not confirm how the sub-pipeline ended. Check its child run, then record an operator assertion.':
-    'Nano Desktop не удалось подтвердить, чем закончился вложенный конвейер. Проверьте его дочерний запуск, затем запишите утверждение оператора.',
+    'Не удалось подтвердить, чем закончился вложенный конвейер. Проверьте его дочерний запуск, затем запишите утверждение оператора.',
   'Sub-pipeline of #{0}': 'Вложен в #{0}',
 
   // Failure codes of sub-pipeline steps.

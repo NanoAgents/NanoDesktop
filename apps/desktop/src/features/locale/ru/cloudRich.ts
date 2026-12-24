@@ -19,7 +19,7 @@ export const cloudRichRu: Readonly<Record<string, string>> = {
   'Nano Cloud dropped the partial upload. Start the upload again.': 'В облаке Нано сброшена незавершённая загрузка. Начните загрузку заново.',
   'The storage of your profile is full.': 'Хранилище профиля заполнено.',
   'The file changed after you picked it. Pick it again.': 'Файл изменился после выбора. Выберите его снова.',
-  'Nano Desktop could not read or write the file.': 'В Нано Десктоп не удалось прочитать или записать файл.',
+  'Nano Desktop could not read or write the file.': 'Не удалось прочитать или записать файл.',
   'This file is no longer available.': 'Этот файл больше недоступен.',
   'This file is no longer available in this window. Pick it again or reload the conversation.': 'В этом окне файл больше недоступен. Выберите его снова или обновите диалог.',
   'This file is already being uploaded or sent.': 'Этот файл уже загружается или отправляется.',

@@ -33,7 +33,7 @@ export const cloudGraphsRu: Readonly<Record<string, string>> = {
   'Forget this start…': 'Забыть этот запуск…',
   'Confirm forget': 'Подтверждение',
   'Forget this start here? If it reached Nano Cloud, the run continues there.':
-    'Забыть этот запуск в Нано Десктоп? Если он дошёл до облака Нано, он продолжится там.',
+    'Забыть этот запуск в приложении Нано? Если он дошёл до облака Нано, он продолжится там.',
   'Keep the start': 'Не забывать',
   'Forget the start': 'Забыть',
   'Runs in Nano Cloud': 'Запуски в облаке Нано',
@@ -67,7 +67,7 @@ export const cloudGraphsRu: Readonly<Record<string, string>> = {
   'This retry was refused. Whether the first attempt arrived is still unknown.': 'Повтор отклонён. Дошла ли первая попытка, по-прежнему неизвестно.',
   'Nano Cloud has no run of this start yet. If it does not appear, you can forget the start.':
     'В облаке Нано пока нет запуска с этим кодом. Если он не появится, запуск можно забыть.',
-  'Forgotten here. If the request reached Nano Cloud, its effect remains.': 'Забыто в Нано Десктоп. Если запрос дошёл до облака Нано, его действие сохраняется.',
+  'Forgotten here. If the request reached Nano Cloud, its effect remains.': 'Забыто в приложении Нано. Если запрос дошёл до облака Нано, его действие сохраняется.',
   'Nano Cloud accepted the stop.': 'Облако Нано приняло остановку.',
   'Nano Cloud did not stop this run.': 'Облако Нано не остановило запуск.',
   'Nano Cloud did not confirm the stop. Refresh the run; stopping again sends the same request.':
@@ -84,9 +84,9 @@ export const cloudGraphsRu: Readonly<Record<string, string>> = {
   // ---- refusals of the graphs family (host-api/nanoCloudGraphsPort.ts) not translated elsewhere ----
   'Your Nano account or workspace changed. Open the cloud pipelines again to continue.':
     'Аккаунт Нано или рабочее пространство изменились. Откройте облачные конвейеры снова.',
-  'Sign in again to let Nano Desktop use your cloud pipelines.': 'Войдите снова, чтобы открыть облачные конвейеры в Нано Десктоп.',
+  'Sign in again to let Nano Desktop use your cloud pipelines.': 'Войдите снова, чтобы открыть облачные конвейеры в приложении Нано.',
   'Cloud pipelines are not available in this workspace.': 'Облачные конвейеры недоступны в этом рабочем пространстве.',
-  'This Nano server does not support cloud pipelines in Nano Desktop yet.': 'Этот сервер Нано пока не поддерживает облачные конвейеры в Нано Десктоп.',
+  'This Nano server does not support cloud pipelines in Nano Desktop yet.': 'Этот сервер Нано пока не поддерживает облачные конвейеры в приложении Нано.',
   'Cloud pipelines are not available here.': 'Облачные конвейеры здесь недоступны.',
   'This answer belongs to an account or workspace that is no longer open.':
     'Этот ответ относится к аккаунту или рабочему пространству, которые уже закрыты.',
@@ -160,7 +160,7 @@ export const cloudGraphsRu: Readonly<Record<string, string>> = {
   'Export': 'Экспорт',
   'Execution target': 'Место выполнения',
   'Configured harness: {0}': 'Настроенная программа агента: {0}',
-  'Nano Cloud is unavailable. Imported settings are kept for Desktop.': 'Облако Нано недоступно. Импортированные настройки сохранены для Нано Десктоп.',
+  'Nano Cloud is unavailable. Imported settings are kept for Desktop.': 'Облако Нано недоступно. Импортированные настройки сохранены для приложения Нано.',
   'Replace native settings': 'Замена собственных настроек',
   'Use Nano Cloud for this step?': 'Выполнять этот шаг в облаке Нано?',
   'The following native settings will be replaced. The step name, instructions and task stay unchanged.':
