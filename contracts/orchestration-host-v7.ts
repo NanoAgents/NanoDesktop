@@ -98,6 +98,16 @@ export type ScheduleOccurrenceOutcome =
   /** Additive (v7.2): all automations were paused. */
   | 'skippedPaused';
 
+/**
+ * Opt-in local board link for an automation: the teammate whose board work the
+ * host tracks, and the exact teammate revision the automation was saved for.
+ * Absent for ordinary automations, so legacy schedules keep their shape.
+ */
+export interface ScheduleBoardTarget {
+  readonly teammateId: string;
+  readonly teammateRevision: number;
+}
+
 export interface ScheduleDefinition {
   readonly id: string;
   readonly name: string;
@@ -107,6 +117,15 @@ export interface ScheduleDefinition {
   readonly overlapPolicy: OverlapPolicy;
   /** Additive: input values for every run this schedule starts. */
   readonly inputs?: Readonly<Record<string, RunInputValue>>;
+  /**
+   * Additive: opt-in board-linked automation. The target teammate must be
+   * enabled, assignable and bound to this launch command, and the overlap
+   * policy must be `skip`. The host creates a tracked board card when the
+   * timed or event rule starts a run, but only while the project board is
+   * enabled in `auto` mode; only the run's orchestrator can use the
+   * teammate's board capabilities.
+   */
+  readonly boardTarget?: ScheduleBoardTarget;
 }
 
 export interface ScheduleOccurrence {
@@ -120,6 +139,8 @@ export interface ScheduleOccurrence {
   readonly sourceRunId?: string;
   /** Additive (v7.2): event hops the started (or refused) run would have. */
   readonly chainDepth?: number;
+  /** Additive: the board link copied from the schedule when this occurrence starts. */
+  readonly boardTarget?: ScheduleBoardTarget;
 }
 
 export interface ScheduleSnapshot {

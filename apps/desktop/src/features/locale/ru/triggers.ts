@@ -61,6 +61,25 @@ export const triggersRu: Readonly<Record<string, string>> = {
   seconds: 'секунд',
   'If Nano Desktop was closed or paused at that time': 'Если приложение Нано было закрыто или на паузе в это время',
   'the pipeline': 'конвейер',
+  'Board card': 'Карточка на доске',
+  'Board card for {0}': 'Карточка на доске для {0}',
+  'No board card (ordinary schedule)': 'Без карточки на доске (обычное расписание)',
+  'Saved target {0} (unavailable)': 'Сохранённый участник {0} (недоступен)',
+  'Selected target {0} (unavailable)': 'Выбранный участник {0} (недоступен)',
+  'Saved target {0} has changed or is no longer available for this pipeline. Choose a teammate or no board card.':
+    'Сохранённый участник {0} изменился или больше не подходит для этого конвейера. Выберите участника заново или вариант без карточки на доске.',
+  'Saved board target has changed or is no longer available. Choose a teammate or no board card.':
+    'Сохранённый участник для карточки на доске изменился или больше недоступен. Выберите участника или вариант без карточки на доске.',
+  'Selected target {0} is no longer available. Choose a teammate or no board card.':
+    'Выбранный участник {0} больше недоступен. Выберите другого участника или вариант без карточки на доске.',
+  'Choose an available board teammate or no board card.':
+    'Выберите доступного участника для карточки на доске или вариант без карточки на доске.',
+  'On time or event, Nano Desktop creates a tracked board card for {0}. Only the run’s orchestrator can use the teammate’s board capabilities. Child teammates must be set to start when assigned. The run starts only if the project board is enabled in automatic mode; ordinary schedules work as before.':
+    'При запуске по расписанию или событию приложение Нано создаёт отслеживаемую карточку на доске проекта для {0}. Использовать возможности участника на доске может только координатор запуска. Для дочерних участников включите запуск при назначении. Запуск начнётся, только если доска проекта включена в автоматическом режиме; обычные расписания работают как раньше.',
+  'No teammate runs this pipeline with board read, create and assign permissions. Enable them on the Team screen.':
+    'Ни один участник этого конвейера не имеет прав читать, создавать и назначать карточки. Включите эти права на экране «Команда».',
+  'Board-linked automations always skip a run while the previous run is still working.':
+    'Автоматизации с карточкой на доске всегда пропускают запуск, пока идёт предыдущий.',
 
   // Run trigger label
   'Started by {0}': 'Запущено автоматизацией «{0}»',

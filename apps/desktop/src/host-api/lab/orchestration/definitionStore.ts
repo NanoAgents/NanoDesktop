@@ -301,9 +301,14 @@ function normalizeTrigger(trigger: ScheduleTrigger): ScheduleTrigger {
  */
 function normalizeSchedule(value: ScheduleDefinition): ScheduleDefinition {
   const trigger = normalizeTrigger(value.trigger);
-  const { inputs, ...rest } = value;
+  const { inputs, boardTarget, ...rest } = value;
   const entries = Object.entries(inputs ?? {}).sort(([left], [right]) => compareText(left, right));
-  return { ...rest, trigger, ...(entries.length ? { inputs: Object.fromEntries(entries) } : {}) };
+  return {
+    ...rest,
+    trigger,
+    ...(entries.length ? { inputs: Object.fromEntries(entries) } : {}),
+    ...(boardTarget ? { boardTarget: { teammateId: boardTarget.teammateId, teammateRevision: boardTarget.teammateRevision } } : {}),
+  };
 }
 
 /** `schedule_run_inputs`: the launch target's current pipeline decides which values are valid. */
@@ -333,7 +338,10 @@ function scheduleValid(value: ScheduleDefinition): boolean {
       && (value.trigger.type === 'once'
         || (value.trigger.type === 'interval' && value.trigger.every > 0)
         || (value.trigger.type === 'calendar' && calendarValid(value.trigger)));
-  return !blank(value.id) && !blank(value.name) && !blank(value.launchCommandId) && timing;
+  const boardTarget = value.boardTarget;
+  const targetValid = boardTarget === undefined || boardTarget === null
+    || (!blank(boardTarget.teammateId) && value.overlapPolicy === 'skip');
+  return !blank(value.id) && !blank(value.name) && !blank(value.launchCommandId) && timing && targetValid;
 }
 
 /** `event_source_saved`: a watched pipeline must be saved in the same project. */
@@ -348,7 +356,8 @@ function executionEquals(left: ScheduleDefinition, right: ScheduleDefinition): b
     && JSON.stringify(left.trigger) === JSON.stringify(right.trigger)
     && left.missedRunPolicy === right.missedRunPolicy
     && left.overlapPolicy === right.overlapPolicy
-    && JSON.stringify(left.inputs ?? {}) === JSON.stringify(right.inputs ?? {});
+    && JSON.stringify(left.inputs ?? {}) === JSON.stringify(right.inputs ?? {})
+    && JSON.stringify(left.boardTarget ?? null) === JSON.stringify(right.boardTarget ?? null);
 }
 
 export function scheduleSnapshot(schedule: LabSchedule): ScheduleSnapshot {

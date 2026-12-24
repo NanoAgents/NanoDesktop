@@ -6,7 +6,7 @@ import {
   type OrchestrationCatalogV6, type OrchestrationRunV6, type OrchestrationScheduleChangedEventV7,
   type PipelineDefinition, type ReconcileUncertainTaskRequest, type RetryUncertainTaskRequest, type RunMutationRequest,
   type RunRequest, type RunSummary, type RunTrigger, type SaveDefinitionRequest, type SaveGraphRequest,
-  type SaveScheduleRequest, type ScheduleMutationRequest, type ScheduleSnapshot, type SetAutomationsPausedRequest,
+  type SaveScheduleRequest, type ScheduleDefinition, type ScheduleMutationRequest, type ScheduleSnapshot, type SetAutomationsPausedRequest,
   type SetScheduleEnabledRequest, type StartRunRequestV7, type TeamDefinition, type UsageReceipt, type WorkspaceRequest,
 } from '../labContracts';
 import { orchestrationFailure } from '../labErrors';
@@ -31,6 +31,8 @@ import {
 import type { LabRunScheduler } from './runScheduler';
 import { LabEventTriggers } from './eventTriggers';
 import { resolveRunInputs } from '../../runInputs';
+import type { LabTeam } from '../teammatesFake';
+import { teammateStatus } from '../teammatesFake';
 import { isHostExecutedStep } from '../../stepExecutors';
 import { hasPinnedSteps } from '../../pinnedData';
 import { labPluginHost } from '../pluginsFake';
@@ -88,6 +90,22 @@ function faultCode(error: unknown, unknownTask: 'not-found' | 'invalid' = 'inval
 function emitSchedule(bus: LabEventBus, workspaceId: string, scheduleId: string, revision: number): void {
   const event: OrchestrationScheduleChangedEventV7 = { protocol: 7, type: 'scheduleChanged', workspaceId, scheduleId, revision };
   bus.emit(ORCHESTRATION_SCHEDULE_EVENT_V7, event);
+}
+
+/** `board_target_valid`: current enabled, assignable teammate revision and valid inputs. */
+function boardTargetValid(
+  state: LabState,
+  team: LabTeam | undefined,
+  workspaceId: string,
+  value: ScheduleDefinition,
+): boolean {
+  const target = value.boardTarget;
+  if (target === undefined || target === null) return true;
+  if (value.overlapPolicy !== 'skip' || team === undefined) return false;
+  const teammate = (team.teammates.get(workspaceId) ?? []).find((item) => item.id === target.teammateId);
+  if (teammate === undefined || !teammate.enabled || teammate.revision !== target.teammateRevision
+    || teammate.launchCommandId !== value.launchCommandId) return false;
+  return teammateStatus(state, team, workspaceId, teammate).notAssignableReason === undefined;
 }
 
 /** `StartRunTrigger::into_run_trigger` plus its bounds (v7.2): only a chat may be stated. */
@@ -278,7 +296,12 @@ function setAutomationsPaused({ state, bus }: Context, request: SetAutomationsPa
   return { paused: request.paused };
 }
 
-export function orchestrationHandlers(runtime: LabSessions, scheduler: LabRunScheduler, bus: LabEventBus): LabHandlers {
+export function orchestrationHandlers(
+  runtime: LabSessions,
+  scheduler: LabRunScheduler,
+  bus: LabEventBus,
+  team: LabTeam | undefined = undefined,
+): LabHandlers {
   const context: Context = { state: runtime.state, scheduler, bus };
   const { state } = context;
   // "Pipeline finished" automations observe every committed run change.
@@ -291,6 +314,7 @@ export function orchestrationHandlers(runtime: LabSessions, scheduler: LabRunSch
       scheduler.schedule(workspaceId, run);
     },
     (workspaceId, schedule) => emitSchedule(bus, workspaceId, schedule.value.id, schedule.revision),
+    (workspaceId, _workspace, schedule) => boardTargetValid(state, team, workspaceId, schedule.value),
   );
   scheduler.onRunChanged = (workspaceId, run) => triggers.observe(workspaceId, run);
   const profiles = definitionHandlers<AgentProfile>(context, PROFILES, profileSchema);
@@ -322,13 +346,23 @@ export function orchestrationHandlers(runtime: LabSessions, scheduler: LabRunSch
       listSchedules(scope(state, request<WorkspaceRequest>(args, workspaceRequestSchema).workspaceId)),
     orchestration_save_schedule_v7: (args) => {
       const save = request<SaveScheduleRequest>(args, saveScheduleSchema);
-      const saved = saveSchedule(scheduleScope(state, save.workspaceId), save);
+      const workspace = scheduleScope(state, save.workspaceId);
+      if (workspace !== undefined && !boardTargetValid(state, team, save.workspaceId, save.value)) {
+        throw orchestrationFailure('invalid');
+      }
+      const saved = saveSchedule(workspace, save);
       emitSchedule(bus, save.workspaceId, save.value.id, saved.revision);
       return saved;
     },
     orchestration_set_schedule_enabled_v7: (args) => {
       const change = request<SetScheduleEnabledRequest>(args, setScheduleEnabledSchema);
       const workspace = change.enabled ? liveScope(state, change.workspaceId) : scheduleScope(state, change.workspaceId);
+      if (change.enabled && workspace !== undefined) {
+        const current = workspace.schedules.find((item) => item.value.id === change.id);
+        if (current !== undefined && !boardTargetValid(state, team, change.workspaceId, current.value)) {
+          throw orchestrationFailure('invalid');
+        }
+      }
       const saved = setScheduleEnabled(workspace, change);
       emitSchedule(bus, change.workspaceId, change.id, saved.revision);
       return saved;

@@ -161,7 +161,7 @@ impl Now {
         }
     }
 
-    fn plus_seconds(&self, seconds: i64) -> String {
+    pub(crate) fn plus_seconds(&self, seconds: i64) -> String {
         (self.at + Duration::seconds(seconds)).to_rfc3339_opts(SecondsFormat::Millis, true)
     }
 }
@@ -568,6 +568,12 @@ impl BoardService {
             if let Some(position) = order {
                 reorder_in(board, card_id, position);
             }
+            if moved.changed {
+                if actor.is_person() && to == CardStatus::Done {
+                    super::cycle::on_parent_done(board, card_id, now)?;
+                }
+                super::cycle::on_child_status_changed(board, card_id, now)?;
+            }
             let mut plans = Vec::new();
             let depth = cause_depth(actor, 0);
             if moved.changed && to == CardStatus::Todo && actor.is_person() {
@@ -584,6 +590,7 @@ impl BoardService {
                 );
             }
             for unblocked in &moved.unblocked {
+                super::cycle::on_unblocked(board, unblocked, now)?;
                 wake_assignee(
                     board,
                     unblocked,
@@ -1273,7 +1280,14 @@ impl BoardService {
                     now,
                 );
             }
-            if let Some(to) = run_end_status(outcome, holds, status) {
+            if super::cycle::is_root_run(board, card_id, run_id) {
+                super::cycle::on_root_run_end(board, card_id, run_id, outcome, now)?;
+            } else if super::cycle::has_auto_parent(board, card_id) {
+                if let Some(to) = run_end_status(outcome, holds, status) {
+                    set_status_in(board, card_id, to, None, &BoardActor::Host, now, false)?;
+                }
+                super::cycle::on_child_run_end(board, card_id, outcome, now)?;
+            } else if let Some(to) = run_end_status(outcome, holds, status) {
                 set_status_in(board, card_id, to, None, &BoardActor::Host, now, false)?;
             }
             Ok(true)
@@ -1441,7 +1455,12 @@ impl BoardService {
     ) -> Result<(Card, u64), BoardError> {
         self.transact(workspace_id, |board, now| {
             require_enabled(board)?;
-            undo_in(board, card_id, activity_id, now)
+            let before = board.card(card_id).map(|card| card.status);
+            undo_in(board, card_id, activity_id, now)?;
+            if before != board.card(card_id).map(|card| card.status) {
+                super::cycle::on_child_status_changed(board, card_id, now)?;
+            }
+            Ok(())
         })?;
         self.card_now(workspace_id, card_id)
     }
@@ -2600,6 +2619,9 @@ fn apply_proposal_in(
             reason,
         } => {
             let moved = set_status_in(board, &card_id, to, reason, author, now, false)?;
+            if moved.changed {
+                super::cycle::on_child_status_changed(board, &card_id, now)?;
+            }
             for unblocked in &moved.unblocked {
                 wake_assignee(
                     board,

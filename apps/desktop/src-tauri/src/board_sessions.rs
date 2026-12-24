@@ -15,7 +15,7 @@ use crate::orchestration_store::WorkspaceOrchestration;
 use crate::state::HostState;
 use crate::workspace_api::{BoardBinding, BoardSessionHooks, BoardSessionSetup};
 use piui_orchestration::{BoardPermissions, RunTrigger};
-use piui_runtime::workspace_runtime::{HostTool, NativeNoticeCode};
+use piui_runtime::workspace_runtime::{HarnessKind, HostTool, NativeNoticeCode};
 use serde_json::Value;
 use tauri::{AppHandle, Manager, Runtime};
 
@@ -36,13 +36,23 @@ impl<R: Runtime> BoardSessions<R> {
 }
 
 /// Tool, instruction block and notice for a session of an enabled board.
-/// Only a harness that registers host tools gets the tool; an ordinary chat
-/// also gets the instruction block with its active card.
+/// Only a harness that registers host tools gets the tool; Pi additionally
+/// requires the project's explicit opt-in. An ordinary chat also gets the
+/// instruction block with its active card.
 pub(crate) fn setup_for(board: &Board, binding: &BoardBinding) -> BoardSessionSetup {
+    setup_for_with_director(board, binding, None)
+}
+
+pub(crate) fn setup_for_with_director(
+    board: &Board,
+    binding: &BoardBinding,
+    director: Option<&Card>,
+) -> BoardSessionSetup {
     if !board.enabled {
         return BoardSessionSetup::default();
     }
-    if !binding.harness.supports_board_tool() {
+    let pi_disabled = binding.harness == HarnessKind::Pi && !board.settings.pi_board_tool;
+    if !binding.harness.supports_board_tool() || pi_disabled {
         return BoardSessionSetup {
             host_tools: Vec::new(),
             instructions: binding
@@ -52,17 +62,29 @@ pub(crate) fn setup_for(board: &Board, binding: &BoardBinding) -> BoardSessionSe
             notice: Some(NativeNoticeCode::UnsupportedBoardTool),
         };
     }
-    let instructions = binding.run_id.is_none().then(|| {
+    let instructions = if binding.run_id.is_none() {
         let active = session_cards_of(board, &binding.session_id)
             .into_iter()
             .find(|card| !card.status.is_closed());
-        chat_instruction_block(active)
-    });
+        Some(chat_instruction_block(active))
+    } else {
+        director.map(director_instruction_block)
+    };
     BoardSessionSetup {
         host_tools: vec![HostTool::Board],
         instructions,
         notice: None,
     }
+}
+
+/// Instruction block of the orchestration lead of a board-linked automation.
+/// The root card is host-created and bounds every mutation of this run.
+fn director_instruction_block(root: &Card) -> String {
+    let title = serde_json::to_string(&root.title).unwrap_or_else(|_| "\"\"".to_owned());
+    format!(
+        "You are the scheduled director for this project board (tool `board`). Your root card is #{} {title}. Call `board` with `context` or `list` first. Read the root and its direct child cards; create only distinct child deliverables with `create` or `handoff`, and assign each to the enabled teammate who can do it. Do not assign work to yourself. Your board changes are limited to the root and its direct children; never claim, release or link cards, and never close cards (a person reviews and closes them). Put your final answer for the person in your reply: this run result is recorded on the root card.",
+        root.number
+    )
 }
 
 /// Instruction block of an ordinary chat whose harness cannot take the tool.
@@ -93,14 +115,36 @@ Never move cards to done/cancelled; move to inReview when you finish."
     )
 }
 
-/// Actor, permissions and chain depth of a session: a chat agent with the
-/// board's chat permissions, or a run member with its teammate's
-/// permissions (read+comment for runs not started for a teammate).
+/// Resolve the board root of a board-linked scheduled/event run for its
+/// orchestration lead only. The schedule, occurrence, teammate revision and
+/// root-card shape are rechecked live, so deleting/editing the rule or
+/// corrupting the root revokes this authority.
+fn scheduled_director(
+    board: &Board,
+    binding: &BoardBinding,
+    workspace: Option<&WorkspaceOrchestration>,
+) -> Option<(String, crate::orchestration_api::AutomationBoardRoot)> {
+    let run_id = binding.run_id.as_deref()?;
+    let workspace = workspace?;
+    let run = workspace.runs.iter().find(|run| run.id() == run_id)?;
+    if binding.member_id.as_deref() != Some(run.definition().team.orchestrator_member_id.as_str()) {
+        return None;
+    }
+    let root = crate::orchestration_api::automation_board_root(workspace, run)
+        .ok()
+        .flatten()?;
+    let root_id = format!("automation-{run_id}");
+    crate::board::cycle::is_root_run(board, &root_id, run_id).then_some((root_id, root))
+}
+
+/// Actor, permissions, chain depth and optional automation root of a session:
+/// a chat agent with the board's chat permissions, or a run member with its
+/// teammate's permissions (read+comment for runs not started for a teammate).
 pub(crate) fn agent_identity(
     binding: &BoardBinding,
     board: &Board,
     workspace: Option<&WorkspaceOrchestration>,
-) -> (BoardActor, BoardPermissions, u8) {
+) -> (BoardActor, BoardPermissions, u8, Option<String>) {
     let Some(run_id) = binding.run_id.as_deref() else {
         return (
             BoardActor::ChatAgent {
@@ -109,10 +153,11 @@ pub(crate) fn agent_identity(
             },
             board.settings.chat_agent_permissions,
             0,
+            None,
         );
     };
     let run = workspace.and_then(|workspace| workspace.runs.iter().find(|run| run.id() == run_id));
-    let teammate = match run.and_then(|run| run.trigger()) {
+    let mut teammate = match run.and_then(|run| run.trigger()) {
         Some(RunTrigger::Board { teammate_id, .. }) => workspace.and_then(|workspace| {
             workspace
                 .teammates
@@ -121,6 +166,18 @@ pub(crate) fn agent_identity(
         }),
         _ => None,
     };
+    let mut director_card = None;
+    if let Some((root_id, root)) = scheduled_director(board, binding, workspace)
+        && let Some(found) = workspace.and_then(|workspace| {
+            workspace
+                .teammates
+                .iter()
+                .find(|teammate| teammate.id == root.teammate_id)
+        })
+    {
+        teammate = Some(found);
+        director_card = Some(root_id);
+    }
     let permissions = teammate.map_or(BoardPermissions::READ_COMMENT, |teammate| teammate.board);
     let depth = run.map_or(0, piui_orchestration::Run::chain_depth);
     (
@@ -132,6 +189,7 @@ pub(crate) fn agent_identity(
         },
         permissions,
         depth,
+        director_card,
     )
 }
 
@@ -151,22 +209,32 @@ impl<R: Runtime> BoardSessionHooks for BoardSessions<R> {
         if host.safe_mode || host.is_personal_workspace(&binding.workspace_id) {
             return BoardSessionSetup::default();
         }
+        let snapshot = self
+            .app
+            .try_state::<OrchestrationApiState>()
+            .and_then(|state| state.snapshot().ok());
+        let workspace = snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.workspace(&binding.workspace_id));
         if let Some(run_id) = binding.run_id.as_deref() {
-            let run = self
-                .app
-                .try_state::<OrchestrationApiState>()
-                .and_then(|state| state.get_run(&binding.workspace_id, run_id).ok().flatten());
-            if !local_board_run(run.as_ref()) {
+            let run = workspace
+                .and_then(|workspace| workspace.runs.iter().find(|run| run.id() == run_id));
+            if !local_board_run(run) {
                 return BoardSessionSetup::default();
             }
         }
         let Some(service) = self.app.try_state::<BoardService>() else {
             return BoardSessionSetup::default();
         };
-        service.get(&binding.workspace_id).map_or_else(
-            |_| BoardSessionSetup::default(),
-            |board| setup_for(&board, binding),
-        )
+        let Ok(board) = service.get(&binding.workspace_id) else {
+            return BoardSessionSetup::default();
+        };
+        if binding.run_id.is_none() {
+            return setup_for(&board, binding);
+        }
+        let director = scheduled_director(&board, binding, workspace)
+            .and_then(|(root_id, _)| board.card(&root_id).cloned());
+        setup_for_with_director(&board, binding, director.as_ref())
     }
 
     fn begin_turn(&self, turn_key: &str) {
@@ -196,6 +264,13 @@ impl<R: Runtime> BoardSessionHooks for BoardSessions<R> {
             Ok(_) => return error_value(BoardError::Disabled),
             Err(error) => return error_value(error),
         };
+        if !binding.harness.supports_board_tool()
+            || (binding.harness == HarnessKind::Pi && !board.settings.pi_board_tool)
+        {
+            return error_value(BoardError::Forbidden(
+                "The board tool is not enabled for this session. Ask the person to enable it.",
+            ));
+        }
         let snapshot = match orchestration.snapshot() {
             Ok(snapshot) => snapshot,
             Err(_) => return error_value(BoardError::Io),
@@ -206,7 +281,8 @@ impl<R: Runtime> BoardSessionHooks for BoardSessions<R> {
         {
             return error_value(BoardError::Disabled);
         }
-        let (actor, permissions, causing_depth) = agent_identity(binding, &board, workspace);
+        let (actor, permissions, causing_depth, director_card) =
+            agent_identity(binding, &board, workspace);
         let teammates = crate::teammates_api::teammate_refs_for(
             orchestration.inner(),
             service.inner(),
@@ -216,13 +292,14 @@ impl<R: Runtime> BoardSessionHooks for BoardSessions<R> {
             workspace_id: &binding.workspace_id,
             actor,
             permissions,
-            session: Some(SessionRef {
+            session: director_card.is_none().then(|| SessionRef {
                 session_id: binding.session_id.clone(),
                 harness: harness_label(binding.harness),
             }),
             turn_key,
             causing_depth,
             teammates: &teammates,
+            director_card: director_card.as_deref(),
         };
         let result = service.apply_agent_operation(&context, operation);
         serde_json::to_value(result).unwrap_or_else(|_| error_value(BoardError::Io))

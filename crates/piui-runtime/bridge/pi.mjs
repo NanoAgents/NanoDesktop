@@ -1,10 +1,13 @@
-export async function createPiAdapter(config, emit, _coordinatorRequest, _boardRequest, sidekickRequest) {
+export async function createPiAdapter(config, emit, _coordinatorRequest, boardRequest, sidekickRequest) {
   const { spawn } = await import("node:child_process");
   const { createHash, randomUUID } = await import("node:crypto");
   const { stat, mkdtemp, writeFile, rm } = await import("node:fs/promises");
   const { join, resolve: resolvePath, isAbsolute: isAbsolutePath } = await import("node:path");
 
   const fail = (code, safeMessage) => Object.assign(new Error(code), { bridgeCode: code, safeMessage });
+  // Reserved extension-UI input namespace of the bundled board extension. The
+  // bridge binds a call to an active native board tool call before forwarding it.
+  const boardInput = "piui-board.v1:";
   const isMaterialized = async (nativePath) => {
     if (!nativePath) return false;
     try { return (await stat(nativePath)).isFile(); }
@@ -139,23 +142,35 @@ export async function createPiAdapter(config, emit, _coordinatorRequest, _boardR
   }
   if (config.nativeSubagents === true) throw fail("unsupported-policy", "This Pi adapter cannot enforce native subagent policy.");
   if (config.coordination === true) throw fail("unsupported-policy", "This Pi RPC adapter cannot register the coordinator tool.");
-  // The board is optional for ordinary Pi, so the chat
-  // starts without it and the host shows that board tools are unavailable.
-  if (Array.isArray(config.hostTools) && config.hostTools.includes("board")) emit({ type: "notice", code: "unsupported-board-tool" });
   if (config.permissionMode === "workspace-write") {
     throw fail("unsupported-policy", "This Pi adapter cannot enforce workspace-only writes as an OS boundary.");
   }
   const builtInTools = new Set(["read", "bash", "edit", "write", "grep", "find", "ls"]);
   const readOnlyTools = new Set(["read", "grep", "find", "ls"]);
+  const catalogOnly = !nano && config.catalogOnly === true;
+  // The board is a host grant for an ordinary Pi session, never for Nano or
+  // when the explicit allowlist is empty (`--no-tools`, one-shot model calls).
+  const boardRequested = !nano && Array.isArray(config.hostTools) && config.hostTools.includes("board");
+  const boardAllowed = boardRequested && typeof boardRequest === "function";
+  const boardEnabled = boardAllowed && !catalogOnly
+    && !(Array.isArray(config.allowedTools) && config.allowedTools.length === 0);
+  if (boardRequested && !boardEnabled) emit({ type: "notice", code: "unsupported-board-tool" });
   if (config.allowedTools !== undefined && (!Array.isArray(config.allowedTools)
-    || config.allowedTools.some((name) => typeof name !== "string" || !builtInTools.has(name)))) {
+    || config.allowedTools.some((name) => typeof name !== "string"
+      || (!builtInTools.has(name) && !(name === "board" && boardAllowed))))) {
     throw fail("unsupported-policy", "The Pi tool allowlist contains an unsupported tool name.");
   }
-  const effectiveAllowedTools = Array.isArray(config.allowedTools)
-    ? config.allowedTools.filter((name) => config.permissionMode !== "read-only" || readOnlyTools.has(name))
+  const requestedAllowedTools = Array.isArray(config.allowedTools)
+    ? config.allowedTools.filter((name) => name !== "board")
+    : undefined;
+  const effectiveAllowedTools = Array.isArray(requestedAllowedTools)
+    ? requestedAllowedTools.filter((name) => config.permissionMode !== "read-only" || readOnlyTools.has(name))
     : config.permissionMode === "read-only" ? [...readOnlyTools] : undefined;
-
-  const catalogOnly = !nano && config.catalogOnly === true;
+  // The board is a host grant beside the tool policy, as for Claude Code,
+  // Hermes and Prime. It never removes read-only tools or enables others.
+  const selectedAllowedTools = boardEnabled && Array.isArray(effectiveAllowedTools)
+    ? [...effectiveAllowedTools, "board"]
+    : effectiveAllowedTools;
   // A host-private native branch (ADR-070, ADR-079). Pi copies its own session:
   // `--fork` for the whole chat, and for a cut before a user message the RPC
   // `fork` command on a process that has only opened the source. The source file
@@ -223,9 +238,9 @@ export async function createPiAdapter(config, emit, _coordinatorRequest, _boardR
     if (config.nano.guardExtension) commandArgs.push("-e", config.nano.guardExtension);
     if (nativeTools?.includes(windowsShell)) commandArgs.push("-e", join(bundledDir, "windows-powershell.ts"));
     if (nanoSidekick) commandArgs.push("-e", join(bundledDir, "nano-sidekick.ts"));
-  } else if (Array.isArray(effectiveAllowedTools)) {
-    if (effectiveAllowedTools.length === 0) commandArgs.push("--no-tools", "--no-extensions");
-    else commandArgs.push("--tools", effectiveAllowedTools.join(","), "--no-extensions");
+  } else if (Array.isArray(selectedAllowedTools)) {
+    if (selectedAllowedTools.length === 0) commandArgs.push("--no-tools", "--no-extensions");
+    else commandArgs.push("--tools", selectedAllowedTools.join(","), "--no-extensions");
   }
 
   // Nano starts Pi from a cleared environment: an OS allowlist plus the Nano
@@ -291,6 +306,15 @@ export async function createPiAdapter(config, emit, _coordinatorRequest, _boardR
       return { name: registered, command, args: [...args] };
     });
     await writeFile(extensionPath, sessionMcpExtension(servers), { mode: 0o600 });
+    commandArgs.push("-e", extensionPath);
+  }
+  // The board tool is a static extension written for this session only. It
+  // talks back through the bridge's extension-UI pipe, binding each reply to
+  // the native board tool call that started it.
+  if (boardEnabled) {
+    instructionDirectory ??= await mkdtemp(join(config.sessionDir, "instructions-"));
+    const extensionPath = join(instructionDirectory, "pi-board.ts");
+    await writeFile(extensionPath, piBoardExtension(boardInput), { mode: 0o600 });
     commandArgs.push("-e", extensionPath);
   }
   const child = spawn(config.runtimeProgram, commandArgs, {
@@ -730,8 +754,59 @@ export async function createPiAdapter(config, emit, _coordinatorRequest, _boardR
     return true;
   };
 
+  // Ordinary Pi's board tool uses the same private RPC pipe as the Nano
+  // sidekick. The operation comes from the native tool-start event; the
+  // extension's input frame carries only the tool call id. A frame whose id
+  // does not name an active, unused board call is refused and never reaches
+  // the host.
+  const boardCalls = new Map();
+  const clearBoardCalls = () => {
+    for (const call of boardCalls.values()) call.controller.abort();
+    boardCalls.clear();
+  };
+  const boardFailure = (error) => ({
+    ok: false,
+    code: typeof error?.bridgeCode === "string" ? error.bridgeCode : "board-failed",
+    message: typeof error?.safeMessage === "string" ? error.safeMessage : "The board could not complete this operation.",
+  });
+  const handleBoardInput = (frame) => {
+    if (typeof frame.title !== "string" || !frame.title.startsWith(boardInput)) return false;
+    if (typeof frame.id !== "string") return true;
+    const toolCallId = frame.title.slice(boardInput.length);
+    const call = boardCalls.get(toolCallId);
+    const respond = (reply) => {
+      try { writeNative({ type: "extension_ui_response", id: frame.id, ...reply }); return true; }
+      catch { return false; }
+    };
+    if (frame.method !== "input" || !call || call.used) {
+      respond({ cancelled: true });
+      return true;
+    }
+    call.used = true;
+    const { signal } = call.controller;
+    const replyValue = (value) => respond({ value: JSON.stringify(value) });
+    if (signal.aborted) {
+      replyValue({ ok: false, code: "board-cancelled", message: "The board request was cancelled." });
+      return true;
+    }
+    let pending;
+    try { pending = boardRequest(call.operation, { toolCallId, signal }); }
+    catch (error) {
+      replyValue(boardFailure(error));
+      return true;
+    }
+    void Promise.resolve(pending).then((result) => {
+      const valid = result && typeof result === "object" && !Array.isArray(result) && typeof result.ok === "boolean";
+      replyValue(valid ? result : { ok: false, code: "board-failed", message: "The board returned an invalid result." });
+    }, (error) => {
+      replyValue(boardFailure(error));
+    });
+    return true;
+  };
+
   const handleExtensionRequest = (frame) => {
     if (nano && handleSidekickInput(frame)) return;
+    if (handleBoardInput(frame)) return;
     if (!["select", "confirm", "input", "editor"].includes(frame.method) || typeof frame.id !== "string") {
       const known = SURFACE_METHODS.has(frame.method);
       // Unknown methods may wait for an answer; cancel them so the extension continues.
@@ -881,6 +956,7 @@ export async function createPiAdapter(config, emit, _coordinatorRequest, _boardR
   const completeSettled = () => {
     clearSettleTimer();
     clearNanoSidekickCalls();
+    clearBoardCalls();
     // A call that was written but never ran does not stay "running" after the turn.
     for (const id of preparingTools.keys()) updateBlock(id, { status: "interrupted" });
     preparingTools.clear();
@@ -1039,6 +1115,17 @@ export async function createPiAdapter(config, emit, _coordinatorRequest, _boardR
         // The execution names the tool; a streamed call may have shown a partial name.
         const toolName = typeof frame.toolName === "string" && frame.toolName ? safeToolName(frame.toolName) : existing?.toolName ?? "tool";
         const ended = frame.type === "tool_execution_end";
+        if (boardEnabled && frame.toolName === "board") {
+          const call = boardCalls.get(frame.toolCallId);
+          if (frame.type === "tool_execution_start" && !call && admittedTurns > 0
+            && frame.toolCallId.length > 0 && frame.toolCallId.length <= 128) {
+            boardCalls.set(frame.toolCallId, { operation: frame.args, controller: new AbortController(), used: false });
+          }
+          if (ended && call) {
+            call.controller.abort();
+            boardCalls.delete(frame.toolCallId);
+          }
+        }
         if (nanoSidekick && frame.toolName === "sidekick") {
           const call = nanoSidekickCalls.get(frame.toolCallId);
           if (frame.type === "tool_execution_start" && !call && admittedTurns > 0
@@ -1106,6 +1193,7 @@ export async function createPiAdapter(config, emit, _coordinatorRequest, _boardR
     closed = true;
     clearSettleTimer();
     clearNanoSidekickCalls();
+    clearBoardCalls();
     for (const slot of pending.values()) slot.reject(fail("runtime-exited", "The Pi runtime exited before responding."));
     pending.clear();
     // A call that was being written when the runtime exited never runs.
@@ -1302,7 +1390,7 @@ export async function createPiAdapter(config, emit, _coordinatorRequest, _boardR
       }
       return { accepted: true };
     },
-    async interrupt() { clearNanoSidekickCalls(); cancelApprovals(); await request("abort"); },
+    async interrupt() { clearNanoSidekickCalls(); clearBoardCalls(); cancelApprovals(); await request("abort"); },
     async catalogModels() {
       const models = (await this.models()).map(model => ({ ...model, supportsFast: false }));
       // Pi's registry order is arbitrary, and a new agent or template takes the
@@ -1355,6 +1443,7 @@ export async function createPiAdapter(config, emit, _coordinatorRequest, _boardR
       disposing = true;
       clearSettleTimer();
       clearNanoSidekickCalls();
+      clearBoardCalls();
       setStatus("stopping");
       cancelApprovals();
       if (!closed && state.isStreaming) await request("abort").catch(() => undefined);
@@ -1379,6 +1468,60 @@ function sessionMcpExtension(servers) {
 export default function piuiSessionMcp(pi) {
   if (typeof pi.registerMcpServer !== "function") throw new Error("Nano Desktop session tools need Pi 1.4.0 or newer.");
   for (const { name, command, args } of servers) pi.registerMcpServer(name, { command, args, exposure: "direct" });
+}
+`;
+}
+
+// A Pi extension that exposes the host's project board tool on an ordinary Pi
+// session. It uses only the private RPC extension-UI input pipe: the bridge
+// supplies the operation and host result, while this extension carries only
+// the native tool call id.
+function piBoardExtension(inputPrefix) {
+  return `export default function piuiBoard(pi) {
+  const statuses = ["backlog", "todo", "inProgress", "inReview", "blocked", "done", "cancelled"];
+  pi.registerTool({
+    name: "board",
+    label: "Project board",
+    description: "Manage this project's PiUI board: the cards the person tracks. Call op context before create and prefer updating, commenting on or moving the active or a similar card. Moving to done or cancelled only proposes it to the person. Do not retry ALREADY_CLAIMED or FORBIDDEN. The result is JSON.",
+    parameters: {
+      type: "object",
+      properties: {
+        op: { type: "string", enum: ["context", "search", "list", "get", "create", "update", "move", "comment", "claim", "release", "link", "roster", "assign", "handoff"] },
+        card: { type: "integer", minimum: 1 },
+        query: { type: "string", maxLength: 500 },
+        includeClosed: { type: "boolean" },
+        status: { type: "string", enum: statuses },
+        title: { type: "string", maxLength: 200 },
+        description: { type: "string" },
+        priority: { type: "string", enum: ["urgent", "high", "normal", "low"] },
+        labels: { type: "array", items: { type: "string" }, maxItems: 12 },
+        confirmNew: { type: "boolean" },
+        to: { type: "string", enum: statuses },
+        reason: { type: "string" },
+        body: { type: "string" },
+        handle: { type: "string" },
+      },
+      required: ["op"],
+      additionalProperties: false,
+    },
+    async execute(toolCallId, _args, signal, _onUpdate, ctx) {
+      if (typeof toolCallId !== "string" || !toolCallId || toolCallId.length > 128) {
+        throw new Error("The board request is invalid.");
+      }
+      const response = await ctx.ui.input(${JSON.stringify(inputPrefix)} + toolCallId, "", signal ? { signal } : undefined);
+      if (typeof response !== "string") throw new Error("The board request was cancelled.");
+      let result;
+      try { result = JSON.parse(response); } catch { result = undefined; }
+      if (!result || typeof result !== "object" || Array.isArray(result) || typeof result.ok !== "boolean") {
+        throw new Error("The board returned an invalid result.");
+      }
+      return {
+        content: [{ type: "text", text: JSON.stringify(result) }],
+        details: {},
+        ...(result.ok === false ? { isError: true } : {}),
+      };
+    },
+  });
 }
 `;
 }

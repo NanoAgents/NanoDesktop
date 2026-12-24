@@ -8,6 +8,7 @@
 //! folder and never evaluates card text.
 
 pub(crate) mod agent;
+pub(crate) mod cycle;
 pub(crate) mod model;
 pub(crate) mod ops;
 pub(crate) mod similarity;

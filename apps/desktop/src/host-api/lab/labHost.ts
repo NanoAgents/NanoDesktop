@@ -278,7 +278,7 @@ export function createLabHost(options: LabHostOptions = {}): LabHost {
     ...chatFiles,
     ...chatLinkHandlers(state),
     ...classicHandlers(runtime),
-    ...orchestrationHandlers(runtime, scheduler, bus),
+    ...orchestrationHandlers(runtime, scheduler, bus, team),
     ...scriptTestHandlers(runtime),
     ...piHistoryHandlers(runtime, seed.nativeHistory ?? EMPTY_NATIVE_HISTORY, bus),
     ...extensionHandlers(scenario === 'empty' ? [] : demoExtensions()),

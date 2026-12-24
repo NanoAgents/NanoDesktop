@@ -56,6 +56,30 @@ atomic application journal. They are deliberately not stored only in
 `piui-foundation.sqlite`, because that database is a rebuildable session index and
 UI metadata cache under ADR-023.
 
+## Board-linked automations (additive)
+
+A schedule may set `boardTarget: { teammateId, teammateRevision }`. For timed
+and event rules alike, the target must be an enabled assignable teammate of the
+same launch command and `overlapPolicy` must be `skip`. The target revision is
+rechecked on save, enable and each claim; a stale target records a failed
+occurrence (`launch-command-changed`), disables the rule and starts nothing.
+`inputs` are still mandatory and never synthesized. A started occurrence copies
+`boardTarget` into its occurrence record; ordinary schedules omit the field and
+behave as before.
+
+The first ready step of such a run creates/reuses one tracked root card on the
+enabled project board in automatic mode, assigned to the target and linked to
+the run. Its orchestrator receives the target's scoped board capabilities and
+can delegate direct child cards; child runs use the ordinary board trigger and
+return results to their cards. Child teammates need the board wake rule "Starts when assigned" (`always`) for unattended delegation; `ask` places a start request in the Inbox for the owner. The root is completed for person review only
+after its children finish, or blocked on failure/cancellation. A Pi lead also
+requires the board's explicit `piBoardTool` opt-in; unsupported leads or targets
+fail the ready step before native execution. A board-linked rule never creates
+a run when the board is unavailable, and a person can still manually move a
+successful root to done to auto-close safe child cards. Board state lives in
+the project board store, not the orchestration journal; root creation is
+idempotent by the deterministic `automation-<runId>` card id.
+
 ## Timing semantics
 
 - `once` stores an absolute UTC instant plus its IANA display time zone.

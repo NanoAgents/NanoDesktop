@@ -1,6 +1,8 @@
 //! Board tool setup of sessions and the agent identity from the binding.
 
-use super::{agent_identity, board_operation, chat_instruction_block, setup_for};
+use super::{
+    agent_identity, board_operation, chat_instruction_block, setup_for, setup_for_with_director,
+};
 use crate::board::BoardService;
 use crate::board::model::{BoardActor, CardDraft};
 use crate::board::ops::SessionRef;
@@ -41,15 +43,24 @@ fn a_disabled_board_adds_nothing() {
 #[test]
 fn harnesses_without_host_tools_get_a_notice_instead() {
     let board = enabled_service().get(PROJECT).unwrap();
-    let pi = setup_for(&board, &binding(HarnessKind::Pi, None));
-    assert!(pi.host_tools.is_empty());
-    assert_eq!(pi.notice, Some(NativeNoticeCode::UnsupportedBoardTool));
+    let nano = setup_for(&board, &binding(HarnessKind::Nano, None));
+    assert!(nano.host_tools.is_empty());
+    assert_eq!(nano.notice, Some(NativeNoticeCode::UnsupportedBoardTool));
     assert_eq!(
-        pi.instructions.as_deref(),
+        nano.instructions.as_deref(),
         Some(super::UNAVAILABLE_INSTRUCTIONS)
     );
-    let pi_run = setup_for(&board, &binding(HarnessKind::Pi, Some("run-1")));
-    assert!(pi_run.instructions.is_none());
+    let nano_run = setup_for(&board, &binding(HarnessKind::Nano, Some("run-1")));
+    assert!(nano_run.instructions.is_none());
+    // Pi has an adapter tool but the project must explicitly opt in.
+    let pi_off = setup_for(&board, &binding(HarnessKind::Pi, None));
+    assert!(pi_off.host_tools.is_empty());
+    assert_eq!(pi_off.notice, Some(NativeNoticeCode::UnsupportedBoardTool));
+    let mut opted_in = board.clone();
+    opted_in.settings.pi_board_tool = true;
+    let pi = setup_for(&opted_in, &binding(HarnessKind::Pi, None));
+    assert_eq!(pi.host_tools, [HostTool::Board]);
+    assert!(pi.notice.is_none());
     // Codex gets the tool on resume too: its adapter keeps it for a thread
     // started with it and reports `unsupported-board-tool-resume` otherwise.
     let codex = setup_for(&board, &binding(HarnessKind::Codex, None));
@@ -112,7 +123,7 @@ fn chats_get_the_instruction_block_with_their_active_card_as_quoted_data() {
 #[test]
 fn identity_comes_from_the_binding() {
     let board = enabled_service().get(PROJECT).unwrap();
-    let (actor, permissions, depth) =
+    let (actor, permissions, depth, director) =
         agent_identity(&binding(HarnessKind::Codex, None), &board, None);
     assert_eq!(
         actor,
@@ -123,8 +134,9 @@ fn identity_comes_from_the_binding() {
     );
     assert_eq!(permissions, board.settings.chat_agent_permissions);
     assert_eq!(depth, 0);
+    assert_eq!(director, None);
 
-    let (actor, permissions, _) =
+    let (actor, permissions, _, director) =
         agent_identity(&binding(HarnessKind::Codex, Some("run-1")), &board, None);
     assert!(
         matches!(actor, BoardActor::RunMember { ref run_id, teammate_id: None, .. } if run_id == "run-1")
@@ -134,6 +146,39 @@ fn identity_comes_from_the_binding() {
         BoardPermissions::READ_COMMENT,
         "runs not started for a teammate"
     );
+    assert_eq!(director, None);
+}
+
+#[test]
+fn scheduled_director_instructions_name_the_root_and_forbid_closing_cards() {
+    let service = enabled_service();
+    let (root, _) = service
+        .create_card(
+            PROJECT,
+            &BoardActor::Person,
+            CardDraft {
+                title: "Weekly growth plan".to_owned(),
+                description: None,
+                priority: None,
+                labels: None,
+                blocked_by: None,
+                parent_id: None,
+            },
+            None,
+            None,
+        )
+        .expect("root");
+    let board = enabled_service().get(PROJECT).unwrap();
+    let setup = setup_for_with_director(
+        &board,
+        &binding(HarnessKind::Codex, Some("schedule-run")),
+        Some(&root),
+    );
+    assert_eq!(setup.host_tools, [HostTool::Board]);
+    let text = setup.instructions.expect("director instructions");
+    assert!(text.contains("root card is #1"));
+    assert!(text.contains("never claim, release or link cards"));
+    assert!(text.contains("never close cards"));
 }
 
 #[test]

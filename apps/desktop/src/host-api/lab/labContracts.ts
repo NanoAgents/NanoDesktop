@@ -107,6 +107,7 @@ export type {
   SaveDefinitionRequest,
   SaveGraphRequest,
   SaveScheduleRequest,
+  ScheduleBoardTarget,
   ScheduleDefinition,
   ScheduleMutationRequest,
   ScheduleOccurrence,

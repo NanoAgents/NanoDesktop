@@ -2,23 +2,37 @@
   import { language, t } from '../../features/locale/language';
   import { localDateTimeToInstant, localDateTimeValue, positiveInteger } from '../../features/orchestration/scheduleForm';
   import type { DefinitionSummary, FinishedOutcome, MissedRunPolicy, OverlapPolicy, PipelineInput, ScheduleDefinition, ScheduleSnapshot, ScheduleTrigger } from '../../host-api/orchestrationClient';
+  import type { TeammateStatusV1, TeammateV1 } from '../../host-api/teammatesClient';
   import { calendarFirstAfter, daySet, sortDays, validTime, weekdayNames, WEEKDAYS, WORKDAYS, type CalendarTrigger } from '../../host-api/scheduleCalendar';
   import { Button, Checkbox, Dialog, Field, Input, Segmented, Spinner, Textarea } from '../../lib/ui';
   import InputFields, { formState, formValues, type InputFormState } from '../pipelines/inputs/InputFields.svelte';
   import { checkValues, initialValues } from '../pipelines/inputs/runInputs';
   import { eventPreview, FINISHED_OUTCOMES } from './cadence';
   import { eventDraftFrom, eventDraftProblem, eventTriggerOf, startsItself, type EventDraft } from './eventDraft';
+  import {
+    boardTargetAfterLaunchChange, boardTargetFor, boardTargetLabel, boardTargetProblem,
+    eligibleBoardTeammates,
+  } from './boardTarget';
 
   interface Props {
     open: boolean;
     schedule: ScheduleSnapshot | undefined;
     launchCommands: readonly DefinitionSummary[];
+    teammates?: readonly TeammateV1[];
+    teammateStatus?: readonly TeammateStatusV1[];
+    allowBoardTarget?: boolean;
     busy: boolean;
     error: string;
     loadInputs: (launchCommandId: string) => Promise<PipelineInput[]>;
     onSave: (value: ScheduleDefinition, enable: boolean) => Promise<boolean>;
   }
-  let { open = $bindable(false), schedule, launchCommands, busy, error, loadInputs, onSave }: Props = $props();
+  let {
+    open = $bindable(false), schedule, launchCommands, teammates = [], teammateStatus = [], allowBoardTarget = true,
+    busy, error, loadInputs, onSave,
+  }: Props = $props();
+
+  /** Placeholder value for a saved target that is no longer selectable; never a real teammate id. */
+  const UNAVAILABLE_BOARD_TARGET = '__saved_board_target__';
 
   let inputs = $state.raw<PipelineInput[]>([]);
   let inputsLoading = $state(false);
@@ -43,6 +57,8 @@
   let unit = $state<'minutes' | 'hours'>('hours');
   let missed = $state<MissedRunPolicy>('skip');
   let overlap = $state<OverlapPolicy>('skip');
+  let boardTargetId = $state('');
+  let boardTargetExplicit = $state(false);
   let problem = $state('');
   let timeZone = $state(zone);
   let draft = $state<EventDraft>(eventDraftFrom(undefined, ''));
@@ -73,7 +89,9 @@
     time = timed?.type === 'calendar' ? timed.time : '09:00';
     days = timed?.type === 'calendar' ? sortDays(timed.days) : [...WEEKDAYS];
     missed = value?.missedRunPolicy ?? 'skip';
-    overlap = value?.overlapPolicy ?? 'skip';
+    overlap = value?.boardTarget ? 'skip' : value?.overlapPolicy ?? 'skip';
+    boardTargetId = value?.boardTarget?.teammateId ?? '';
+    boardTargetExplicit = false;
     // A new rule waits for another pipeline than the one it starts. Reading
     // `launchCommandId` here would re-run this reset on every pipeline change.
     const other = launchCommands.find((command) => command.id !== target) ?? launchCommands[0];
@@ -119,6 +137,18 @@
   const longDays = $derived(weekdayNames(locale, 'long'));
   const preset = $derived(daySet(days));
   const pipelineIds = $derived(launchCommands.map((command) => command.id));
+  const eligibleTargets = $derived(eligibleBoardTeammates(teammates, teammateStatus, launchCommandId));
+  const boardTargetIssue = $derived(
+    allowBoardTarget ? boardTargetProblem(boardTargetId, eligibleTargets, schedule?.value.boardTarget, boardTargetExplicit) : '',
+  );
+  const boardTargetSelectable = $derived(boardTargetId !== '' && boardTargetIssue === '');
+  const boardLinked = $derived(boardTargetId !== '');
+  const selectedBoardTarget = $derived(eligibleTargets.find((target) => target.id === boardTargetId));
+  const boardTargetStaleLabel = $derived(boardTargetLabel(boardTargetId, teammates));
+  const boardTargetValue = $derived(
+    boardTargetId === '' ? '' : boardTargetSelectable ? boardTargetId : UNAVAILABLE_BOARD_TARGET,
+  );
+  const savedBoardTargetIssue = $derived(boardTargetIssue === 'saved-changed' || boardTargetIssue === 'saved-unavailable');
 
   function pipelineName(commandId: string): string {
     const command = launchCommands.find((item) => item.id === commandId);
@@ -167,6 +197,20 @@
   });
   const selfLoop = $derived(mode === 'event' && startsItself(draft, launchCommandId));
 
+  function changeLaunchCommand(next: string): void {
+    if (next === launchCommandId) return;
+    launchCommandId = next;
+    boardTargetId = boardTargetAfterLaunchChange(next, boardTargetId, teammates, teammateStatus);
+    boardTargetExplicit = false;
+  }
+
+  function changeBoardTarget(next: string): void {
+    if (next === UNAVAILABLE_BOARD_TARGET) return;
+    boardTargetId = next;
+    boardTargetExplicit = true;
+    if (next !== '') overlap = 'skip';
+  }
+
   function timingProblem(): string {
     if (mode === 'event') return eventDraftProblem(draft, pipelineIds, $t);
     if (kind === 'calendar') return !validTime(time) ? 'Choose a time.' : days.length === 0 ? 'Choose at least one day.' : '';
@@ -194,7 +238,11 @@
       ? 'Enter a schedule name.'
       : !launchCommands.some((command) => command.id === launchCommandId)
         ? 'Choose a pipeline.'
-        : timingProblem();
+        : savedBoardTargetIssue
+          ? 'Saved board target has changed or is no longer available. Choose a teammate or no board card.'
+          : boardTargetIssue === 'choose'
+            ? 'Choose an available board teammate or no board card.'
+            : timingProblem();
     const timing = problem ? undefined : trigger();
     if (!timing) return undefined;
     const checked = checkValues(inputs, formValues(inputs, form));
@@ -203,7 +251,10 @@
       problem = 'Fill in the pipeline inputs below.';
       return undefined;
     }
-    const { inputs: _previousInputs, ...previous } = schedule?.value ?? ({} as Partial<ScheduleDefinition>);
+    const boardTarget = allowBoardTarget
+      ? boardTargetFor(boardTargetId, eligibleTargets, boardTargetExplicit, schedule?.value.boardTarget)
+      : undefined;
+    const { inputs: _previousInputs, boardTarget: _previousBoardTarget, ...previous } = schedule?.value ?? ({} as Partial<ScheduleDefinition>);
     return {
       ...previous,
       id,
@@ -212,8 +263,9 @@
       trigger: timing,
       // Events are never replayed after a restart; the host requires "skip".
       missedRunPolicy: mode === 'event' ? 'skip' : missed,
-      overlapPolicy: overlap,
+      overlapPolicy: boardTarget ? 'skip' : overlap,
       ...(Object.keys(checked.values).length ? { inputs: checked.values } : {}),
+      ...(boardTarget ? { boardTarget } : {}),
     };
   }
 
@@ -227,13 +279,39 @@
 <Dialog bind:open title={schedule ? $t('Edit automation') : $t('New automation')} size="md">
   <form class="form" id="schedule-form" onsubmit={(event) => { event.preventDefault(); void submit(true); }} novalidate>
     <Field label={$t('Pipeline to run')} for="schedule-pipeline">
-      <select id="schedule-pipeline" class="select" bind:value={launchCommandId} disabled={busy}>
+      <select id="schedule-pipeline" class="select" value={launchCommandId} disabled={busy} onchange={(event) => changeLaunchCommand(event.currentTarget.value)}>
         {#if launchCommands.length === 0}<option value="">{$t('No saved pipelines')}</option>{/if}
         {#each launchCommands as command (command.id)}
           <option value={command.id}>{command.name || $t('Untitled pipeline')}</option>
         {/each}
       </select>
     </Field>
+    {#if allowBoardTarget}
+      <Field label={$t('Board card')} for="schedule-board-target" optionalLabel={$t('optional')}>
+        <select id="schedule-board-target" class="select" value={boardTargetValue} disabled={busy} onchange={(event) => changeBoardTarget(event.currentTarget.value)}>
+          <option value="">{$t('No board card (ordinary schedule)')}</option>
+          {#if boardTargetId !== '' && !boardTargetSelectable}
+            <option value={UNAVAILABLE_BOARD_TARGET} disabled>
+              {savedBoardTargetIssue
+                ? $t('Saved target {0} (unavailable)', [boardTargetStaleLabel])
+                : $t('Selected target {0} (unavailable)', [boardTargetStaleLabel])}
+            </option>
+          {/if}
+          {#each eligibleTargets as target (target.id)}
+            <option value={target.id}>@{target.handle} · {target.name}</option>
+          {/each}
+        </select>
+        {#if savedBoardTargetIssue}
+          <p class="note note--warn" role="status">{$t('Saved target {0} has changed or is no longer available for this pipeline. Choose a teammate or no board card.', [boardTargetStaleLabel])}</p>
+        {:else if boardTargetIssue === 'choose'}
+          <p class="note note--warn" role="status">{$t('Selected target {0} is no longer available. Choose a teammate or no board card.', [boardTargetStaleLabel])}</p>
+        {:else if boardLinked && selectedBoardTarget}
+          <p class="note">{$t('On time or event, Nano Desktop creates a tracked board card for {0}. Only the run’s orchestrator can use the teammate’s board capabilities. Child teammates must be set to start when assigned. The run starts only if the project board is enabled in automatic mode; ordinary schedules work as before.', [`@${selectedBoardTarget.handle}`])}</p>
+        {:else if eligibleTargets.length === 0}
+          <p class="note">{$t('No teammate runs this pipeline with board read, create and assign permissions. Enable them on the Team screen.')}</p>
+        {/if}
+      </Field>
+    {/if}
     <Field label={$t('Name')} for="schedule-name">
       <Input id="schedule-name" value={name} disabled={busy} oninput={(event) => { name = event.currentTarget.value; nameTouched = true; }} />
     </Field>
@@ -372,9 +450,10 @@
         bind:value={overlap}
         options={[
           { value: 'skip', label: $t('Skip this time') },
-          { value: 'allow', label: $t('Start another run') },
+          { value: 'allow', label: $t('Start another run'), disabled: boardLinked },
         ]}
       />
+      {#if boardLinked}<p class="note">{$t('Board-linked automations always skip a run while the previous run is still working.')}</p>{/if}
     </Field>
     {#if inputsLoading}
       <p class="note"><Spinner size={12} /> {$t('Loading pipeline inputs…')}</p>

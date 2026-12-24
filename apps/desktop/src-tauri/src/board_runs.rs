@@ -241,13 +241,28 @@ impl BoardRunCore {
         let mut finished = Vec::new();
         for workspace in snapshot.workspaces() {
             for run in &workspace.runs {
-                let Some(RunTrigger::Board {
-                    card_id,
-                    teammate_id,
-                    ..
-                }) = run.trigger()
-                else {
-                    continue;
+                let (card_id, teammate_id) = match run.trigger() {
+                    Some(RunTrigger::Board {
+                        card_id,
+                        teammate_id,
+                        ..
+                    }) => (card_id.clone(), teammate_id.clone()),
+                    Some(RunTrigger::Schedule { .. }) | Some(RunTrigger::Event { .. }) => {
+                        // Board-linked timed/event runs own a deterministic
+                        // automation root. Ordinary timed/event runs are
+                        // ignored by `needs_run_end` when no such card exists.
+                        if !(run.id().starts_with("schedule-") || run.id().starts_with("event-")) {
+                            continue;
+                        }
+                        let teammate_id =
+                            crate::orchestration_api::automation_board_root(workspace, run)
+                                .ok()
+                                .flatten()
+                                .map(|root| root.teammate_id)
+                                .unwrap_or_default();
+                        (format!("automation-{}", run.id()), teammate_id)
+                    }
+                    _ => continue,
                 };
                 let key = (workspace.workspace_id.clone(), run.id().to_owned());
                 let status = run.status();
@@ -258,8 +273,8 @@ impl BoardRunCore {
                 finished.push(FinishedBoardRun {
                     workspace_id: workspace.workspace_id.clone(),
                     run_id: run.id().to_owned(),
-                    card_id: card_id.clone(),
-                    teammate_id: teammate_id.clone(),
+                    card_id,
+                    teammate_id,
                     status,
                 });
             }

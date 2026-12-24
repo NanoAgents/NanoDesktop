@@ -48,11 +48,12 @@ describe('session notices', () => {
     expect(withNotice(result.snapshot, code)).toBe(result.snapshot);
   });
 
-  it('shows the board-tool notice for reported codes and for Pi and Nano chats', () => {
+  it('shows the board-tool notice for reported codes and Nano, but not an opted-in Pi chat', () => {
     expect(boardToolNotice('codex', [])).toBeUndefined();
     expect(boardToolNotice('claude-code', ['unsupported-board-tool'])).toBe('unsupported-board-tool');
     expect(boardToolNotice('codex', ['unsupported-board-tool', 'unsupported-board-tool-resume'])).toBe('unsupported-board-tool-resume');
-    expect(boardToolNotice('pi', [])).toBe('unsupported-board-tool');
+    expect(boardToolNotice('pi', [])).toBeUndefined();
+    expect(boardToolNotice('pi', ['unsupported-board-tool'])).toBe('unsupported-board-tool');
     expect(boardToolNotice('nano', [])).toBe('unsupported-board-tool');
     expect(boardToolNotice('codex', ['unsupported-sidekick-tool'])).toBeUndefined();
     expect(sidekickToolNotice(['unsupported-sidekick-tool', 'unsupported-sidekick-tool-resume'])).toBe('unsupported-sidekick-tool-resume');

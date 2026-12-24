@@ -524,6 +524,8 @@ impl OrchestrationApiState {
                     .map(|command| command.revision);
                 let launch_command_changed =
                     current.enabled_launch_command_revision != current_launch_command_revision;
+                let board_target_stale =
+                    !board_target_valid(&workspaces[workspace_index], &current.value);
 
                 let nominal_at = current
                     .value
@@ -548,10 +550,11 @@ impl OrchestrationApiState {
                     failure_code: None,
                     source_run_id: None,
                     chain_depth: None,
+                    board_target: None,
                 };
                 let mut run = None;
 
-                if launch_command_changed {
+                if launch_command_changed || board_target_stale {
                     occurrence.failure_code = Some("launch-command-changed".to_owned());
                 } else if let Some(code) = admission_failure {
                     occurrence.failure_code = Some(code.to_owned());
@@ -578,6 +581,7 @@ impl OrchestrationApiState {
                         Ok(created) => {
                             occurrence.outcome = ScheduleOccurrenceOutcome::Started;
                             occurrence.run_id = Some(created.id().to_owned());
+                            occurrence.board_target = current.value.board_target.clone();
                             run = Some(created);
                         }
                         Err(error) => {
@@ -595,7 +599,7 @@ impl OrchestrationApiState {
                     .checked_add(1)
                     .ok_or(StoreError::Invalid)?;
                 schedule.next_due_at = next;
-                if next.is_none() || launch_command_changed {
+                if next.is_none() || launch_command_changed || board_target_stale {
                     schedule.enabled = false;
                     schedule.enabled_launch_command_revision = None;
                 }
@@ -2047,6 +2051,7 @@ pub(crate) fn save_schedule(
                 .iter()
                 .any(|command| command.value.id == request.value.launch_command_id)
                 || !event_source_saved(workspace, &request.value)
+                || !board_target_valid(workspace, &request.value)
             {
                 return Err(StoreError::Invalid);
             }
@@ -2140,7 +2145,8 @@ pub(crate) fn set_schedule_enabled(
             if request.enabled
                 && (spent
                     || launch_command_revision.is_none()
-                    || !event_source_saved(workspace, &schedule.value))
+                    || !event_source_saved(workspace, &schedule.value)
+                    || !board_target_valid(workspace, &schedule.value))
             {
                 return Err(StoreError::Invalid);
             }
@@ -3111,6 +3117,7 @@ fn claim_event_in(
             .iter()
             .find(|command| command.value.id == current.value.launch_command_id)
             .map(|command| command.revision);
+    let board_target_stale = !board_target_valid(workspace, &current.value);
     let active_overlap = current.value.overlap_policy == OverlapPolicy::Skip
         && current.occurrences.iter().any(|occurrence| {
             occurrence
@@ -3135,13 +3142,14 @@ fn claim_event_in(
         failure_code: None,
         source_run_id: source_run_id.clone(),
         chain_depth: Some(firing.chain_depth),
+        board_target: None,
     };
     let mut run = None;
     if paused {
         occurrence.outcome = ScheduleOccurrenceOutcome::SkippedPaused;
     } else if firing.chain_depth > MAX_TRIGGER_CHAIN_DEPTH {
         occurrence.outcome = ScheduleOccurrenceOutcome::SkippedChainLimit;
-    } else if launch_command_changed {
+    } else if launch_command_changed || board_target_stale {
         occurrence.failure_code = Some("launch-command-changed".to_owned());
     } else if let Some(code) = admission_failure {
         occurrence.failure_code = Some(code.to_owned());
@@ -3168,6 +3176,7 @@ fn claim_event_in(
             Ok(created) => {
                 occurrence.outcome = ScheduleOccurrenceOutcome::Started;
                 occurrence.run_id = Some(created.id().to_owned());
+                occurrence.board_target = current.value.board_target.clone();
                 run = Some(created);
             }
             Err(error) => {
@@ -3182,7 +3191,10 @@ fn claim_event_in(
         .revision
         .checked_add(1)
         .ok_or(StoreError::Invalid)?;
-    if launch_command_changed && !paused && firing.chain_depth <= MAX_TRIGGER_CHAIN_DEPTH {
+    if (launch_command_changed || board_target_stale)
+        && !paused
+        && firing.chain_depth <= MAX_TRIGGER_CHAIN_DEPTH
+    {
         schedule.enabled = false;
         schedule.enabled_launch_command_revision = None;
     }
@@ -3193,6 +3205,107 @@ fn claim_event_in(
         schedule: schedule.snapshot(),
         run,
     })
+}
+
+/// The board root a board-linked automation run is allowed to operate.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct AutomationBoardRoot {
+    pub schedule_name: String,
+    pub teammate_id: String,
+}
+
+/// Resolve the board link of a timed/event run from its started occurrence.
+/// `Ok(None)` means this is not a board-linked automation; `Err` means the link
+/// was revoked or became stale and the caller must fail closed.
+pub(crate) fn automation_board_root(
+    workspace: &WorkspaceOrchestration,
+    run: &Run,
+) -> Result<Option<AutomationBoardRoot>, &'static str> {
+    let (schedule_id, occurrence_id) = match run.trigger() {
+        Some(RunTrigger::Schedule {
+            schedule_id,
+            occurrence_id,
+            ..
+        })
+        | Some(RunTrigger::Event {
+            schedule_id,
+            occurrence_id,
+            ..
+        }) => (schedule_id.as_str(), occurrence_id.as_str()),
+        _ => return Ok(None),
+    };
+    let Some(stored) = workspace
+        .schedules
+        .iter()
+        .find(|schedule| schedule.value.id == schedule_id)
+    else {
+        return Ok(None);
+    };
+    let Some(occurrence) = stored.occurrences.iter().find(|occurrence| {
+        occurrence.id == occurrence_id && occurrence.run_id.as_deref() == Some(run.id())
+    }) else {
+        return Ok(None);
+    };
+    let Some(target) = occurrence.board_target.as_ref() else {
+        return Ok(None);
+    };
+    if occurrence.outcome != ScheduleOccurrenceOutcome::Started {
+        return Ok(None);
+    }
+    if stored.value.board_target.as_ref() != Some(target) {
+        return Err("board-target-revoked");
+    }
+    if !board_target_valid(workspace, &stored.value) {
+        return Err("board-target-invalid");
+    }
+    let Some(teammate) = workspace.teammates.iter().find(|teammate| {
+        teammate.id == target.teammate_id && teammate.revision == target.teammate_revision
+    }) else {
+        return Err("board-target-invalid");
+    };
+    Ok(Some(AutomationBoardRoot {
+        schedule_name: stored.value.name.clone(),
+        teammate_id: teammate.id.clone(),
+    }))
+}
+
+/// Whether an opt-in board target still names the current enabled,
+/// assignable teammate revision, its launch command and valid schedule inputs.
+fn board_target_valid(workspace: &WorkspaceOrchestration, schedule: &ScheduleDefinition) -> bool {
+    let Some(target) = &schedule.board_target else {
+        return true;
+    };
+    if schedule.overlap_policy != OverlapPolicy::Skip {
+        return false;
+    }
+    let Some(teammate) = workspace
+        .teammates
+        .iter()
+        .find(|teammate| teammate.id == target.teammate_id)
+    else {
+        return false;
+    };
+    if !teammate.enabled
+        || teammate.revision != target.teammate_revision
+        || teammate.launch_command_id != schedule.launch_command_id
+    {
+        return false;
+    }
+    let pipeline = workspace
+        .launch_commands
+        .iter()
+        .find(|command| command.value.id == teammate.launch_command_id)
+        .and_then(|command| {
+            workspace
+                .pipelines
+                .iter()
+                .find(|pipeline| pipeline.value.id == command.value.pipeline_id)
+        });
+    let Some(pipeline) = pipeline else {
+        return false;
+    };
+    crate::teammates_api::resolve_card_input(&pipeline.value, &teammate.card_input).is_ok()
+        && schedule_run_inputs(workspace, schedule).is_ok()
 }
 
 fn schedule_run_request(
@@ -3807,6 +3920,7 @@ mod graph_tests {
                         missed_run_policy: MissedRunPolicy::Skip,
                         overlap_policy: OverlapPolicy::Skip,
                         inputs: BTreeMap::new(),
+                        board_target: None,
                     },
                 },
             )
@@ -3953,6 +4067,7 @@ mod graph_tests {
                     missed_run_policy: MissedRunPolicy::Coalesce,
                     overlap_policy: OverlapPolicy::Skip,
                     inputs: BTreeMap::new(),
+                    board_target: None,
                 },
             },
         )
@@ -4147,6 +4262,7 @@ mod graph_tests {
                     missed_run_policy: MissedRunPolicy::Coalesce,
                     overlap_policy: OverlapPolicy::Skip,
                     inputs: BTreeMap::new(),
+                    board_target: None,
                 },
             },
         )
@@ -4223,6 +4339,7 @@ mod graph_tests {
                     missed_run_policy: MissedRunPolicy::Skip,
                     overlap_policy: OverlapPolicy::Allow,
                     inputs: BTreeMap::new(),
+                    board_target: None,
                 },
             },
         )
@@ -4317,6 +4434,7 @@ mod graph_tests {
                     missed_run_policy: MissedRunPolicy::Coalesce,
                     overlap_policy: OverlapPolicy::Skip,
                     inputs: BTreeMap::new(),
+                    board_target: None,
                 },
             },
         )
@@ -4496,6 +4614,7 @@ mod run_input_tests {
             missed_run_policy: MissedRunPolicy::Coalesce,
             overlap_policy: OverlapPolicy::Skip,
             inputs: values(inputs),
+            board_target: None,
         }
     }
 
