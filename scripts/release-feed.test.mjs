@@ -6,7 +6,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { checksumLines, releaseFiles } from './prepare-release-artifacts.mjs';
-import { changelogSection, feedNotes, plainNotes, platformKeys, readChangelog, releaseNotes, updaterFeed } from './release-feed.mjs';
+import { changelogSection, feedNotes, plainNotes, platformFeeds, platformKeys, readChangelog, releaseNotes, updaterFeed } from './release-feed.mjs';
 
 function bundle(files) {
   const root = mkdtempSync(join(tmpdir(), 'piui-release-bundle-'));
@@ -16,6 +16,13 @@ function bundle(files) {
   }
   return root;
 }
+
+test('each platform gets a feed with only its own entries', () => {
+  const feed = { version: '0.2.0', notes: 'n', platforms: { 'windows-x86_64': { url: 'w' }, 'linux-x86_64-deb': { url: 'l' }, 'darwin-aarch64': { url: 'm' } } };
+  assert.deepEqual(platformFeeds(feed)['latest-macos.json'], { version: '0.2.0', notes: 'n', platforms: { 'darwin-aarch64': { url: 'm' } } });
+  assert.deepEqual(Object.keys(platformFeeds(feed)), ['latest-windows.json', 'latest-linux.json', 'latest-macos.json']);
+  assert.deepEqual(Object.keys(platformFeeds({ ...feed, platforms: { 'windows-x86_64': {} } })), ['latest-windows.json']);
+});
 
 test('collects Linux packages with their update signatures', () => {
   const root = bundle(['deb/Nano Desktop_0.2.0_amd64.deb', 'appimage/Nano Desktop_0.2.0_amd64.AppImage', 'appimage/Nano Desktop_0.2.0_amd64.AppImage.sig', 'appimage/Nano Desktop_0.1.1_amd64.AppImage']);
@@ -275,6 +282,6 @@ test('release notes describe every platform, signing and the update feed honestl
     changelog: '',
   });
   assert.match(signed, /Authenticode-signed\./);
-  assert.match(signed, /\| macOS \(Apple Silicon and Intel\) \| — \| Not built for this release\. \|/);
+  assert.match(signed, /\| macOS \(Apple Silicon and Intel\) \| — \| Not available for this release yet\. \|/);
   assert.match(signed, /publishes a signed update feed/);
 });

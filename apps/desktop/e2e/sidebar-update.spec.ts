@@ -10,8 +10,11 @@ test('an offered update shows a button left of Settings that asks before install
   const update = lab.sidebar.getByRole('button', { name: 'Update to Nano Desktop 0.2.1' });
   await expect(update).toBeVisible({ timeout: 15_000 });
   const settings = lab.nav('Settings');
-  const [updateBox, settingsBox] = [await update.boundingBox(), await settings.boundingBox()];
-  expect(updateBox && settingsBox && updateBox.x < settingsBox.x && Math.abs(updateBox.y - settingsBox.y) < 8).toBe(true);
+  // The sidebar still settles while its lists load, so both boxes are read again until they agree.
+  await expect(async () => {
+    const [updateBox, settingsBox] = [await update.boundingBox(), await settings.boundingBox()];
+    expect(updateBox && settingsBox && updateBox.x < settingsBox.x && Math.abs(updateBox.y - settingsBox.y) < 8).toBe(true);
+  }).toPass({ timeout: 10_000 });
   await update.focus();
   await page.keyboard.press('Enter');
   const dialog = page.getByRole('dialog', { name: 'Install Nano Desktop 0.2.1?' });
@@ -37,8 +40,10 @@ test('the Nano Cloud sidebar ends with the same row', async ({ lab, page }) => {
   const account = lab.sidebar.getByRole('button', { name: /^Synthetic Person/ });
   const update = lab.sidebar.getByRole('button', { name: 'Update to Nano Desktop 0.2.1' });
   await expect(update).toBeVisible({ timeout: 15_000 });
-  const boxes = [await account.boundingBox(), await update.boundingBox(), await lab.nav('Settings').boundingBox()];
-  expect(boxes[0]!.x < boxes[1]!.x && boxes[1]!.x < boxes[2]!.x && Math.abs(boxes[0]!.y - boxes[2]!.y) < 8).toBe(true);
+  await expect(async () => {
+    const boxes = [await account.boundingBox(), await update.boundingBox(), await lab.nav('Settings').boundingBox()];
+    expect(boxes[0]!.x < boxes[1]!.x && boxes[1]!.x < boxes[2]!.x && Math.abs(boxes[0]!.y - boxes[2]!.y) < 8).toBe(true);
+  }).toPass({ timeout: 10_000 });
   await account.press('Enter');
   await expect(page.getByRole('navigation', { name: 'Settings sections' })).toBeVisible();
 });

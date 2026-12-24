@@ -1,0 +1,33 @@
+name: Offer the update to installed copies
+description: Puts the named feeds of release/ on the rolling update channel. Needs GH_TOKEN and UPDATER_CHANNEL.
+inputs:
+  feeds:
+    description: Feed file names, in order
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        FEEDS: ${{ inputs.feeds }}
+      run: |
+        set -euo pipefail
+        for feed in $FEEDS; do
+          if [ ! -f "release/$feed" ]; then
+            echo "::notice::No update signatures for $feed; it is unchanged."
+            continue
+          fi
+          action="$(node scripts/check-update-channel.mjs "$feed")"
+          case "$action" in
+            replace) gh release upload "$UPDATER_CHANNEL" "release/$feed" --clobber ;;
+            upload) gh release upload "$UPDATER_CHANNEL" "release/$feed" ;;
+            create)
+              gh release create "$UPDATER_CHANNEL" "release/$feed" \
+                --prerelease \
+                --target "$GITHUB_SHA" \
+                --title "Nano Desktop update feed" \
+                --notes "Update feeds for installed Nano Desktop builds. Download Nano Desktop from the versioned releases, not from here."
+              ;;
+            *) echo "::error::Update channel could not be verified." >&2; exit 1 ;;
+          esac
+        done

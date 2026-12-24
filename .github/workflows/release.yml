@@ -204,8 +204,7 @@ jobs:
 
       - name: Install the Tauri system packages
         run: |
-          sudo apt-get update
-          sudo apt-get install -y \
+          bash tools/ci-apt.sh \
             libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
             libxdo-dev libssl-dev patchelf file squashfs-tools \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-alsa
@@ -227,20 +226,19 @@ jobs:
           path: artifacts/*
           if-no-files-found: error
 
-  # Without macOS nothing is published, and neither runner pool can be relied on: a job that gets
-  # no Apple Silicon runner within 15 minutes is cancelled, and Intel runners are slow. Both pools
-  # build both executables; `macos` takes whichever is ready first and does not wait for the rest.
-  macos-executable:
-    name: macOS ${{ matrix.target }} on ${{ matrix.runner }}
+  # GitHub's macOS runners are unreliable: a job that gets no Apple Silicon runner within 15 minutes
+  # is cancelled, and Intel runners are slow. Both build the same package and `publish-macos` takes
+  # the first one. No other platform waits for it.
+  macos:
+    name: macOS universal on ${{ matrix.runner }} (experimental)
     needs: verify
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
         runner: [macos-latest, macos-26-intel]
-        target: [aarch64-apple-darwin, x86_64-apple-darwin]
     steps:
       - uses: actions/checkout@v4
 
@@ -255,86 +253,31 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@1.94.1
         with:
-          targets: ${{ matrix.target }}
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - uses: Swatinem/rust-cache@v2
         with:
-          shared-key: release-${{ matrix.target }}
+          shared-key: release-macos
           save-if: false
 
       - run: pnpm install --frozen-lockfile
 
-      - name: Build the executable
+      - name: Build the universal app and .dmg (ad-hoc signed, not notarized)
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: pnpm release:macos --arch=${{ matrix.target }}
+        run: pnpm release:macos
 
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-executable-${{ matrix.target }}-${{ matrix.runner }}
-          overwrite: true
-          path: target/${{ matrix.target }}/release/nano-desktop
-          if-no-files-found: error
-
-  macos:
-    name: macOS universal (experimental)
-    needs: verify
-    runs-on: macos-26-intel
-    timeout-minutes: 75
-    permissions:
-      actions: read
-      contents: read
-    # Best effort. Publication still requires every platform already served by the updater.
-    continue-on-error: true
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: pnpm/action-setup@v4
-        with:
-          version: 10.23.0
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: pnpm
-
-      - run: pnpm install --frozen-lockfile
-
-      - name: Take the first finished executable of each architecture
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          for target in aarch64-apple-darwin x86_64-apple-darwin; do
-            name=""
-            for _ in $(seq 180); do
-              name="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
-                --jq "[.artifacts[].name | select(startswith(\"macos-executable-$target-\"))][0] // \"\"" || true)"
-              if [ -n "$name" ]; then break; fi
-              sleep 20
-            done
-            if [ -z "$name" ]; then echo "::error::No $target executable was built in time." >&2; exit 1; fi
-            echo "$target: $name"
-            gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$name" --dir "$RUNNER_TEMP/executables/$target"
-          done
-
-      - name: Package the universal app and .dmg (ad-hoc signed, not notarized)
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: pnpm release:macos --binaries="$RUNNER_TEMP/executables"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: NanoDesktop-${{ github.ref_name }}-macos-universal
+          name: macos-package-${{ matrix.runner }}
           path: artifacts/*
           if-no-files-found: error
+          overwrite: true
 
   publish:
-    name: Publish the GitHub pre-release
-    needs: [verify, quality, windows, linux, macos]
-    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.quality.result == 'success' && needs.windows.result == 'success' && needs.linux.result == 'success' }}
+    name: Publish Windows and Linux
+    needs: [verify, quality, windows, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -353,77 +296,83 @@ jobs:
           pattern: NanoDesktop-${{ github.ref_name }}-*
           path: downloads
 
-      - name: Verify each platform's checksums and collect the release files
-        run: |
-          set -euo pipefail
-          mkdir release
-          for platform in downloads/*/; do
-            echo "Verifying $platform"
-            (cd "$platform" && sha256sum --check --strict SHA256SUMS.txt)
-            for file in "$platform"*; do
-              name="$(basename "$file")"
-              [ "$name" = "SHA256SUMS.txt" ] && continue
-              if [ -e "release/$name" ]; then echo "Duplicate release file $name" >&2; exit 1; fi
-              cp "$file" "release/$name"
-            done
-          done
-          ls -la release
-
-      - name: Write the update feed when the builds signed update artifacts
-        run: node scripts/release-feed.mjs feed --dir release --tag "$GITHUB_REF_NAME" --repository "$GITHUB_REPOSITORY" --out release/latest.json
-
-      - name: Checksums for every release file
-        run: |
-          set -euo pipefail
-          export LC_ALL=C
-          cd release
-          sha256sum -- * > "$RUNNER_TEMP/SHA256SUMS.txt"
-          mv "$RUNNER_TEMP/SHA256SUMS.txt" SHA256SUMS.txt
-          cat SHA256SUMS.txt
-
-      - name: Release notes
-        env:
-          WINDOWS_SIGNING: ${{ needs.windows.outputs.authenticode }}
-        run: node scripts/release-feed.mjs release-notes --dir release --tag "$GITHUB_REF_NAME" --windows-signing "$WINDOWS_SIGNING" --out "$RUNNER_TEMP/release-notes.md"
-
-      - name: Check existing update platforms before publishing
-        run: |
-          set -euo pipefail
-          if [ -f release/latest.json ]; then
-            node scripts/check-update-channel.mjs
-          fi
+      - uses: ./.github/actions/collect-release
+        with:
+          windows-signing: ${{ needs.windows.outputs.authenticode }}
 
       - name: Publish the pre-release
         run: |
           set -euo pipefail
+          files=(release/NanoDesktop_* release/SHA256SUMS.txt)
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release upload "$GITHUB_REF_NAME" release/* --clobber
+            gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
           else
-            gh release create "$GITHUB_REF_NAME" release/* \
+            gh release create "$GITHUB_REF_NAME" "${files[@]}" \
               --verify-tag \
               --prerelease \
               --notes-file "$RUNNER_TEMP/release-notes.md" \
               --title "Nano Desktop $GITHUB_REF_NAME — developer preview"
           fi
 
-      - name: Point the update channel at this release
+      - uses: ./.github/actions/offer-update
+        with:
+          feeds: latest-windows.json latest-linux.json
+
+  # Adds macOS to the published release and refreshes latest.json, the feed of every platform that
+  # versions up to 0.3.46 read.
+  publish-macos:
+    name: Add macOS to the release
+    needs: [windows, publish]
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    permissions:
+      actions: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      UPDATER_CHANNEL: ${{ vars.PIUI_UPDATER_CHANNEL_TAG || 'updater' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Take the first finished macOS package
         run: |
           set -euo pipefail
-          if [ ! -f release/latest.json ]; then
-            echo "::notice::No update signatures in this release; the update channel is unchanged."
-            exit 0
-          fi
-          # The channel may have changed during the versioned uploads.
-          action="$(node scripts/check-update-channel.mjs)"
-          case "$action" in
-            replace) gh release upload "$UPDATER_CHANNEL" release/latest.json --clobber ;;
-            upload) gh release upload "$UPDATER_CHANNEL" release/latest.json ;;
-            create)
-              gh release create "$UPDATER_CHANNEL" release/latest.json \
-                --prerelease \
-                --target "$GITHUB_SHA" \
-                --title "Nano Desktop update feed" \
-                --notes "latest.json for installed Nano Desktop builds. Download Nano Desktop from the versioned releases, not from here."
-              ;;
-            *) echo "::error::Update channel could not be verified." >&2; exit 1 ;;
-          esac
+          run="repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          while true; do
+            left="$(gh api "$run/jobs?per_page=100" --jq '[.jobs[] | select((.name | startswith("macOS universal")) and .status != "completed")] | length' || echo unknown)"
+            name="$(gh api "$run/artifacts?per_page=100" --jq '[.artifacts[].name | select(startswith("macos-package-"))][0] // ""' || true)"
+            if [ -n "$name" ]; then break; fi
+            if [ "$left" = 0 ]; then
+              echo "::error::No macOS runner finished the package. Rerun the failed jobs of this run." >&2
+              exit 1
+            fi
+            sleep 20
+          done
+          gh run download "$GITHUB_RUN_ID" --name "$name" --dir downloads/macos
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: NanoDesktop-${{ github.ref_name }}-*
+          path: downloads
+
+      - uses: ./.github/actions/collect-release
+        with:
+          windows-signing: ${{ needs.windows.outputs.authenticode }}
+          complete: 'true'
+
+      - name: Add the package to the pre-release
+        run: |
+          set -euo pipefail
+          files=(release/NanoDesktop_*_universal.* release/SHA256SUMS.txt)
+          if [ -f release/latest.json ]; then files+=(release/latest.json); fi
+          gh release upload "$GITHUB_REF_NAME" "${files[@]}" --clobber
+          gh release edit "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-notes.md"
+
+      - uses: ./.github/actions/offer-update
+        with:
+          feeds: latest-macos.json latest.json

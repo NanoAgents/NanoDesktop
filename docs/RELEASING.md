@@ -25,9 +25,14 @@ the Windows build is code-signed.
 | `quality` | Ubuntu | Waits for a green `ci.yml` run on the tagged commit (`scripts/wait-ci.mjs`) while the packages build. |
 | `windows` | Windows | The release smoke test of the bundled Nano engine, then `NanoDesktop_X.Y.Z_x64-setup.exe` (NSIS, per-user install) and `NanoDesktop_X.Y.Z_windows_x86_64.exe` (portable). Authenticode-signed when a certificate is configured; `…-setup.exe.sig` when update signing is configured. |
 | `linux` | Ubuntu 22.04 | `NanoDesktop_X.Y.Z_amd64.deb` and `NanoDesktop_X.Y.Z_amd64.AppImage`, plus `.sig` files when update signing is configured. |
-| `macos-executable` | macOS (Apple Silicon and Intel) | One executable per architecture, built on both runner pools at once. |
-| `macos` | macOS (Intel) | Joins both executables into the experimental `NanoDesktop_X.Y.Z_universal.dmg` (Apple Silicon and Intel), plus `NanoDesktop_X.Y.Z_universal.app.tar.gz` and its `.sig` when update signing is configured. If the update channel serves macOS, a signed update must retain its macOS builds. |
-| `publish` | Ubuntu | Verifies each job's checksums, writes one `SHA256SUMS.txt` for all files, writes `latest.json` when update signatures exist, and creates the pre-release with generated notes (`scripts/release-feed.mjs`). With `latest.json` it also refreshes the rolling update-channel release (tag `updater` by default). |
+| `macos` | macOS (Apple Silicon and Intel) | Experimental `NanoDesktop_X.Y.Z_universal.dmg` (both architectures), plus `NanoDesktop_X.Y.Z_universal.app.tar.gz` and its `.sig` when update signing is configured. Both runners build the same package. |
+| `publish` | Ubuntu | Verifies the checksums, creates the pre-release with the Windows and Linux files, `SHA256SUMS.txt` and generated notes (`scripts/release-feed.mjs`), and offers the update to installed copies on both systems. |
+| `publish-macos` | Ubuntu | Adds the first finished macOS package to the same release, then refreshes `latest-macos.json` and `latest.json`. |
+
+The update channel is a rolling release (tag `updater` by default). A build reads
+its own platform's feed (`latest-windows.json`, `latest-linux.json`,
+`latest-macos.json`) and falls back to `latest.json`; versions up to 0.3.46 read
+only `latest.json`, which waits for macOS (ADR-106).
 
 Names (ADR-046): `productName` is "Nano Desktop" and `mainBinaryName` is
 `nano-desktop`, so the Windows executable is `nano-desktop.exe`. Tauri names its
@@ -173,14 +178,12 @@ stop being pre-releases: remove `--prerelease` from the publish step.
 
 ### macOS (experimental)
 
-Neither of GitHub's macOS runner pools is reliable: a job that gets no Apple
-Silicon runner within 15 minutes is cancelled, which stopped the whole
-publication of 0.3.26, 0.3.43 and 0.3.46, and Intel runners are slow. Both
-pools therefore compile both architectures, and the packaging job joins the
-first finished executable of each into one universal app. A cancelled or slow
-duplicate does not hold the release. With signed updates enabled, Tauri signs the
-universal `.app.tar.gz` archive and writes a detached `.sig` for it. The `.dmg`
-has a SHA-256 checksum.
+GitHub's macOS runners are unreliable: a job that gets no Apple Silicon runner
+within 15 minutes is cancelled, and Intel runners are slow. The workflow builds
+the package on both and adds the first finished one to the release; Windows and
+Linux do not wait for it. If neither finishes, rerun the failed jobs. With
+signed updates enabled, Tauri signs the universal `.app.tar.gz` archive and
+writes a detached `.sig` for it.
 
 The app is ad-hoc signed (`tauri.macos.conf.json`) and not notarized, so users
 open it with right-click → **Open** the first time. Developer ID signing and
@@ -201,9 +204,8 @@ notarization are not wired into the workflow yet.
 4. Commit and merge into `master`. Do not wait for CI there.
 5. Tag that `master` commit, push the tag and start the workflow:
    `git tag vX.Y.Z <commit> && git push origin vX.Y.Z && gh workflow run release.yml --ref vX.Y.Z`.
-   The packages build while CI checks the same commit; the release and
-   `…/releases/download/updater/latest.json` are published only after that CI
-   run is green. Installed copies then offer the update in Settings → About.
+   The packages build while CI checks the same commit; nothing is published
+   before that CI run is green. Installed copies then offer the update.
 
 If only CI failed for a passing reason, rerun it, then
 `gh run rerun <release run> --failed`: the built packages are reused. A code fix
@@ -358,9 +360,9 @@ in [AGENTS.md](../AGENTS.md).
 
 ## Rollback
 
-- **Stop a bad update from spreading first.** Upload the previous release's
-  `latest.json` to the update channel:
-  `gh release upload updater latest.json --clobber` (or delete the asset, which
+- **Stop a bad update from spreading first.** Upload the previous feeds
+  (`latest.json` and every `latest-<platform>.json`) to the update channel:
+  `gh release upload updater <files> --clobber` (or delete all of them, which
   makes checks fail harmlessly). Installed builds never downgrade on their own:
   the updater only installs newer versions, so fix forward with `X.Y.Z+1`.
 - **Hide the release.** `gh release edit vX.Y.Z --draft` or delete its assets.

@@ -2,7 +2,7 @@ name: Release cache
 
 # Release runs start from tags, and a tag can read only the caches of the
 # default branch. This keeps the compiled release dependencies there, so a
-# release compiles nothing but this repository's own crates. The cache key
+# release compiles only this repository's own crates. The cache key
 # ignores version bumps; an unchanged key ends the job right after the lookup.
 on:
   push:
@@ -31,16 +31,14 @@ jobs:
         include:
           - { key: release-windows, os: windows-latest }
           - { key: release-linux, os: ubuntu-22.04 }
-          - { key: release-aarch64-apple-darwin, os: macos-26-intel, target: aarch64-apple-darwin }
-          - { key: release-x86_64-apple-darwin, os: macos-26-intel, target: x86_64-apple-darwin }
-          - { key: release-aarch64-apple-darwin, os: macos-latest, target: aarch64-apple-darwin }
-          - { key: release-x86_64-apple-darwin, os: macos-latest, target: x86_64-apple-darwin }
+          - { key: release-macos, os: macos-latest, target: universal-apple-darwin }
+          - { key: release-macos, os: macos-26-intel, target: universal-apple-darwin }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@1.94.1
         with:
-          targets: ${{ matrix.target }}
+          targets: ${{ matrix.target && 'aarch64-apple-darwin,x86_64-apple-darwin' }}
       - uses: Swatinem/rust-cache@v2
         id: cache
         with:
@@ -56,8 +54,7 @@ jobs:
           cache: pnpm
       - if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf file
+          bash tools/ci-apt.sh libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf file
       - if: steps.cache.outputs.cache-hit != 'true'
         run: pnpm install --frozen-lockfile
       - if: steps.cache.outputs.cache-hit != 'true'

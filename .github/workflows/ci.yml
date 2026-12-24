@@ -142,8 +142,7 @@ jobs:
       - name: Tauri system packages
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
+          bash tools/ci-apt.sh \
             build-essential file libayatana-appindicator3-dev librsvg2-dev \
             libssl-dev libwebkit2gtk-4.1-dev libxdo-dev
       - if: matrix.lint

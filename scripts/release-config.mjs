@@ -89,7 +89,12 @@ function endpoints(text) {
   return urls;
 }
 
-function updaterSection(env, notices) {
+/** The feed of one platform, then the feed of all: the updater takes the first address that answers. */
+function defaultEndpoints(platform) {
+  return `${DEFAULT_UPDATER_ENDPOINT.replace(/latest\.json$/, `latest-${platform}.json`)} ${DEFAULT_UPDATER_ENDPOINT}`;
+}
+
+function updaterSection(env, platform, notices) {
   const pubkey = value(env, 'PIUI_UPDATER_PUBKEY');
   const endpoint = value(env, 'PIUI_UPDATER_ENDPOINT');
   const privateKey = value(env, 'TAURI_SIGNING_PRIVATE_KEY') ?? value(env, 'TAURI_SIGNING_PRIVATE_KEY_PATH');
@@ -102,7 +107,7 @@ function updaterSection(env, notices) {
     throw new ReleaseConfigError('PIUI_UPDATER_PUBKEY is not the contents of a `tauri signer generate` .key.pub file.');
   }
   // The endpoint is public and fixed by where releases are published; only the key pair is a choice.
-  const urls = endpoints(endpoint ?? DEFAULT_UPDATER_ENDPOINT);
+  const urls = endpoints(endpoint ?? defaultEndpoints(platform));
   const missing = [
     pubkey === undefined && 'PIUI_UPDATER_PUBKEY',
     privateKey === undefined && 'TAURI_SIGNING_PRIVATE_KEY',
@@ -165,7 +170,7 @@ function windowsSigning(env, notices) {
 export function releaseConfig(env, platform) {
   if (!PLATFORMS.includes(platform)) throw new ReleaseConfigError(`Unknown platform "${platform}".`);
   const notices = [];
-  const updater = updaterSection(env, notices);
+  const updater = updaterSection(env, platform, notices);
   const signing = platform === 'windows' ? windowsSigning(env, notices) : undefined;
   const config = {};
   if (updater) {
