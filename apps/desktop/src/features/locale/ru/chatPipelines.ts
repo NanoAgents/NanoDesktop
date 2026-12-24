@@ -99,11 +99,11 @@ export const chatPipelinesRu: Readonly<Record<string, string>> = {
   'This template could not be opened': 'Не удалось открыть шаблон',
   'Opened a template as a new pipeline': 'Шаблон открыт как новый конвейер',
   // Pipeline library host errors
-  'Safe mode is on: Nano Desktop does not change pipelines or chats.': 'Включён безопасный режим: Nano Desktop не меняет конвейеры и чаты.',
+  'Safe mode is on: Nano Desktop does not change pipelines or chats.': 'Включён безопасный режим: приложение Нано не меняет конвейеры и чаты.',
   'Check the template or chat details and try again.': 'Проверьте данные шаблона или чата и попробуйте снова.',
   'This template or chat is no longer available. Refresh and try again.': 'Этот шаблон или чат больше недоступен. Обновите и попробуйте снова.',
   'The pipeline library is full. Delete a template, then try again.': 'Библиотека конвейеров заполнена. Удалите шаблон и попробуйте снова.',
-  'Nano Desktop could not save the pipeline library. Nothing was lost.': 'Nano Desktop не удалось сохранить библиотеку конвейеров. Ничего не потеряно.',
+  'Nano Desktop could not save the pipeline library. Nothing was lost.': 'Не удалось сохранить библиотеку конвейеров. Ничего не потеряно.',
   'The operation could not be completed.': 'Не удалось выполнить операцию.',
   'Wait for the run to finish before continuing it in a chat.': 'Дождитесь окончания запуска, чтобы продолжить его в чате.',
   'The chat was created, but it could not remember this run. Paste the result into it yourself.':

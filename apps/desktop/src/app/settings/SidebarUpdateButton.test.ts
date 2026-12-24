@@ -33,6 +33,6 @@ describe('sidebar update button', () => {
 
   it('speaks the interface language', async () => {
     setLanguage('ru');
-    expect(await body('available')).toContain('aria-label="Обновить до Nano Desktop 0.2.1"');
+    expect(await body('available')).toContain('aria-label="Обновить приложение Нано до 0.2.1"');
   });
 });
