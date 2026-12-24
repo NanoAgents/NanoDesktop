@@ -178,6 +178,17 @@ test('the release build plan adds the fragment and the signature check only when
     prune,
   ]);
   assert.equal(releasePlan(root, 'linux', { tauriCli: 'tauri.js' })[0].cwd, join(root, 'apps', 'desktop'));
+  // macOS in parts: each architecture on its own machine, then one package from both.
+  assert.deepEqual(plan('macos', { configPath: 'fragment.json', arch: 'x86_64-apple-darwin' }), [
+    'node tauri.js build --ci --no-bundle --target x86_64-apple-darwin --config fragment.json',
+  ]);
+  const universal = join(root, 'target', 'universal-apple-darwin', 'release', 'nano-desktop');
+  assert.deepEqual(plan('macos', { configPath: 'fragment.json', binaries: 'bins' }), [
+    `lipo -create -output ${universal} ${join('bins', 'aarch64-apple-darwin', 'nano-desktop')} ${join('bins', 'x86_64-apple-darwin', 'nano-desktop')}`,
+    `chmod 755 ${universal}`,
+    'node tauri.js bundle --ci --bundles app,dmg --target universal-apple-darwin --config fragment.json',
+    `node ${join(root, 'scripts', 'prepare-release-artifacts.mjs')} macos`,
+  ]);
 });
 
 test('the Nano bundle lock pins Pi and each npm registry package', () => {

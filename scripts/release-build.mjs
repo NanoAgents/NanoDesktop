@@ -5,6 +5,8 @@
 //   node scripts/release-build.mjs linux     .deb + AppImage
 //   node scripts/release-build.mjs macos     universal .app (update archive) + .dmg (experimental)
 //   node scripts/release-build.mjs windows --portable   portable executable only: the quick local update
+//   node scripts/release-build.mjs macos --arch=<target>       one architecture's executable, for a separate machine
+//   node scripts/release-build.mjs macos --binaries=<folder>   join both into the universal package without compiling
 //
 // Code signing and signed update artifacts are added only when their
 // environment variables are present (see scripts/release-config.mjs and
@@ -13,7 +15,7 @@
 // pruning the Cargo cache (scripts/build-cache.mjs): target/ stays, so the next
 // build is incremental, but only within its size budget.
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
@@ -24,15 +26,32 @@ import { PLATFORMS, ReleaseConfigError, localUpdaterKey, releaseConfig, writeRel
 
 const BUNDLES = { windows: 'nsis', linux: 'deb,appimage', macos: 'app,dmg' };
 const MACOS_TARGET = 'universal-apple-darwin';
+export const MACOS_ARCHITECTURES = ['aarch64-apple-darwin', 'x86_64-apple-darwin'];
+const EXECUTABLE = 'nano-desktop';
 
 /**
  * The commands for one platform; `configPath` is the optional Tauri fragment.
  * `portable` skips the installer and collects only the Windows executable.
+ * `arch` compiles one macOS executable; `binaries` holds one folder per macOS
+ * architecture with such an executable and packages them.
  */
-export function releasePlan(root, platform, { configPath, windowsSigning, tauriCli, node = process.execPath, portable = false }) {
+export function releasePlan(root, platform, { configPath, windowsSigning, tauriCli, node = process.execPath, portable = false, arch, binaries }) {
+  const desktop = join(root, 'apps', 'desktop');
+  const config = configPath ? ['--config', configPath] : [];
+  if (arch) return [{ cwd: desktop, command: [node, tauriCli, 'build', '--ci', '--no-bundle', '--target', arch, ...config] }];
+  if (binaries) {
+    const output = join(root, 'target', MACOS_TARGET, 'release', EXECUTABLE);
+    return [
+      { cwd: root, command: ['lipo', '-create', '-output', output, ...MACOS_ARCHITECTURES.map((name) => join(binaries, name, EXECUTABLE))] },
+      // The download of a workflow artifact drops the executable bit.
+      { cwd: root, command: ['chmod', '755', output] },
+      { cwd: desktop, command: [node, tauriCli, 'bundle', '--ci', '--bundles', BUNDLES.macos, '--target', MACOS_TARGET, ...config] },
+      { cwd: root, command: [node, join(root, 'scripts', 'prepare-release-artifacts.mjs'), platform] },
+    ];
+  }
   const build = [node, tauriCli, 'build', '--ci', ...(portable ? ['--no-bundle'] : ['--bundles', BUNDLES[platform]])];
   if (platform === 'macos') build.push('--target', MACOS_TARGET);
-  if (configPath) build.push('--config', configPath);
+  build.push(...config);
   let collect = [node, join(root, 'scripts', 'prepare-release-artifacts.mjs'), platform];
   if (portable) {
     collect = [node, join(root, 'scripts', 'collect-portable.mjs')];
@@ -48,7 +67,7 @@ export function releasePlan(root, platform, { configPath, windowsSigning, tauriC
     ];
   }
   return [
-    { cwd: join(root, 'apps', 'desktop'), command: build },
+    { cwd: desktop, command: build },
     { cwd: root, command: collect },
     { cwd: root, command: [node, join(root, 'scripts', 'build-cache.mjs'), 'prune'] },
   ];
@@ -65,8 +84,21 @@ async function main(argv) {
   const platform = argv.find((argument) => !argument.startsWith('--'));
   const dryRun = argv.includes('--dry-run');
   const portable = argv.includes('--portable');
-  if (!PLATFORMS.includes(platform) || (portable && platform !== 'windows')) {
-    console.error(`Usage: node scripts/release-build.mjs <${PLATFORMS.join('|')}> [--portable (windows only)] [--dry-run]`);
+  const option = (name) => argv.find((argument) => argument.startsWith(`--${name}=`))?.slice(name.length + 3);
+  const arch = option('arch');
+  const binaries = option('binaries');
+  const macosPart = arch !== undefined || binaries !== undefined;
+  if (
+    !PLATFORMS.includes(platform) ||
+    (portable && platform !== 'windows') ||
+    (macosPart && platform !== 'macos') ||
+    (arch !== undefined && (binaries !== undefined || !MACOS_ARCHITECTURES.includes(arch))) ||
+    binaries === ''
+  ) {
+    console.error(
+      `Usage: node scripts/release-build.mjs <${PLATFORMS.join('|')}> [--portable (windows only)] ` +
+        `[--arch=<${MACOS_ARCHITECTURES.join('|')}> | --binaries=<folder> (macos only)] [--dry-run]`,
+    );
     process.exitCode = 2;
     return;
   }
@@ -102,7 +134,10 @@ async function main(argv) {
     windowsSigning: result.windowsSigning !== null,
     tauriCli,
     portable,
+    arch,
+    binaries: binaries && resolve(binaries),
   });
+  if (binaries && !dryRun) mkdirSync(join(root, 'target', MACOS_TARGET, 'release'), { recursive: true });
   for (const [index, step] of plan.entries()) {
     const bundlesNano = index === 0 && platform === 'windows';
     if (bundlesNano) console.log('Stage the pinned Nano runtime for Windows x64.');

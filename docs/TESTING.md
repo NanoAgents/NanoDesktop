@@ -177,12 +177,17 @@ only) for native-window screenshots.
 - **Frontend quality** (Ubuntu): repository audit, spec and runtime-evidence
   validators, svelte-check, e2e spec types, Vitest, contract tests, example
   system files, bridge tests, agent API tests, build, static smoke, asset budget.
-- **UI Lab E2E** (Ubuntu): installs Playwright Chromium, runs `pnpm test:lab`
-  (lab + prod-csp). On failure it uploads `lab-e2e-report` (HTML report,
-  traces, screenshots).
+- **Frontend tests** (Windows): repository audit and Vitest.
+- **UI Lab E2E** (Ubuntu, six shards): installs Playwright Chromium, runs
+  `pnpm test:lab --shard=N/6` (lab + prod-csp). On failure a shard uploads
+  `lab-e2e-report-N` (HTML report, traces, screenshots).
 - **Rust** (Ubuntu and Windows): fmt, clippy with `-D warnings`, and tests for
-  the whole workspace; Ubuntu installs the Tauri system packages; the cargo
-  cache is shared per OS.
-- **Tauri WebView2 E2E and no-bundle build** (Windows): Prime static spike,
-  E2E Job runner lint and containment tests, `pnpm test:e2e` (new shell),
-  `tauri build --no-bundle`.
+  the whole workspace; Ubuntu installs the Tauri system packages. Windows runs
+  lint, the desktop crate's tests and the other crates' tests as separate jobs.
+  Only `master` saves cargo caches.
+- **Tauri WebView2 E2E** (Windows): Prime static spike, E2E Job runner
+  containment tests, `pnpm test:e2e` (new shell, debug build). The optimized
+  build runs only in `release.yml`.
+
+The jobs do not wait for each other. A release is published only after this
+workflow is green on the tagged commit (`docs/RELEASING.md`).

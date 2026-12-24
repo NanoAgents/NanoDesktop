@@ -1,11 +1,10 @@
 # Releasing Nano Desktop
 
-This guide is for the repository owner. Releases are built on the release
-computer and published to GitHub with `scripts/publish-update.mjs` (see
-[Cutting a release](#cutting-a-release)), which creates the tag `vX.Y.Z`, a
-GitHub **pre-release** and the update feed installed copies read. The
-[Release workflow](../.github/workflows/release.yml), which builds every
-platform in CI, runs only on request (`gh workflow run release.yml --ref vX.Y.Z`).
+This guide is for the repository owner. The
+[Release workflow](../.github/workflows/release.yml) builds every platform from
+a tag `vX.Y.Z` and publishes a GitHub **pre-release** and the update feed
+installed copies read (see [Cutting a release](#cutting-a-release)). It runs
+only on request (`gh workflow run release.yml --ref vX.Y.Z`).
 Code signing and signed automatic updates are optional: they switch on only
 when their keys exist. Without them the build is unsigned and never checks for
 updates.
@@ -23,9 +22,11 @@ the Windows build is code-signed.
 | Job | Runner | Produces |
 | --- | --- | --- |
 | `verify` | Ubuntu | Fails unless the tag equals every declared version (`scripts/check-version.mjs --tag`) and `CHANGELOG.md` and `CHANGELOG.ru.md` have a section for it. |
-| `windows` | Windows | All quality gates (repo audit, spec, `pnpm check`, tests, contract tests, rustfmt, clippy, `cargo test --workspace`), then `NanoDesktop_X.Y.Z_x64-setup.exe` (NSIS, per-user install) and `NanoDesktop_X.Y.Z_windows_x86_64.exe` (portable). Authenticode-signed when a certificate is configured; `…-setup.exe.sig` when update signing is configured. |
+| `quality` | Ubuntu | Waits for a green `ci.yml` run on the tagged commit (`scripts/wait-ci.mjs`) while the packages build. |
+| `windows` | Windows | The release smoke test of the bundled Nano engine, then `NanoDesktop_X.Y.Z_x64-setup.exe` (NSIS, per-user install) and `NanoDesktop_X.Y.Z_windows_x86_64.exe` (portable). Authenticode-signed when a certificate is configured; `…-setup.exe.sig` when update signing is configured. |
 | `linux` | Ubuntu 22.04 | `NanoDesktop_X.Y.Z_amd64.deb` and `NanoDesktop_X.Y.Z_amd64.AppImage`, plus `.sig` files when update signing is configured. |
-| `macos` | macOS | Experimental `NanoDesktop_X.Y.Z_universal.dmg` (Apple Silicon and Intel), plus `NanoDesktop_X.Y.Z_universal.app.tar.gz` and its `.sig` when update signing is configured. If the update channel serves macOS, a signed update must retain its macOS builds. |
+| `macos-executable` | macOS (Intel) | One executable per architecture, side by side. |
+| `macos` | macOS (Intel) | Joins both executables into the experimental `NanoDesktop_X.Y.Z_universal.dmg` (Apple Silicon and Intel), plus `NanoDesktop_X.Y.Z_universal.app.tar.gz` and its `.sig` when update signing is configured. If the update channel serves macOS, a signed update must retain its macOS builds. |
 | `publish` | Ubuntu | Verifies each job's checksums, writes one `SHA256SUMS.txt` for all files, writes `latest.json` when update signatures exist, and creates the pre-release with generated notes (`scripts/release-feed.mjs`). With `latest.json` it also refreshes the rolling update-channel release (tag `updater` by default). |
 
 Names (ADR-046): `productName` is "Nano Desktop" and `mainBinaryName` is
@@ -172,16 +173,13 @@ stop being pre-releases: remove `--prerelease` from the publish step.
 
 ### macOS (experimental)
 
-The Release workflow defaults to `macos-latest`. If Apple Silicon runners are
-unavailable, start a new run on a tag containing this workflow and select
-**Build the universal macOS package on an Intel runner**. From the CLI, use
-`gh workflow run release.yml --ref vX.Y.Z -f macos_intel=true`.
-
-This selects [GitHub’s `macos-26-intel` runner](https://github.com/actions/runner-images/blob/main/README.md#available-images).
-Both choices build one universal app for Apple Silicon and Intel. With signed
-updates enabled, Tauri signs the universal `.app.tar.gz` archive and writes
-a detached `.sig` for it. The `.dmg` has a SHA-256 checksum. Both runner
-choices keep the same publication checks.
+The Release workflow uses GitHub's `macos-26-intel` runners. Apple Silicon
+runners are short of capacity: GitHub cancels a job that got none within 15
+minutes, which stopped the whole publication (0.3.26, 0.3.43, 0.3.46). Each
+architecture compiles on its own runner; a third job joins the two executables
+and packages one universal app. With signed updates enabled, Tauri signs the
+universal `.app.tar.gz` archive and writes a detached `.sig` for it. The `.dmg`
+has a SHA-256 checksum.
 
 The app is ad-hoc signed (`tauri.macos.conf.json`) and not notarized, so users
 open it with right-click → **Open** the first time. Developer ID signing and
@@ -199,15 +197,19 @@ notarization are not wired into the workflow yet.
    (the release notes and the in-app notes come from these sections) and
    update the compare links.
 3. Run `pnpm repo:check`; it names every declaration that disagrees.
-4. Commit, push to `master` and wait for CI to pass.
-5. On the release computer, from that commit: `node scripts/release-build.mjs windows`,
-   then `node scripts/publish-update.mjs --publish`. It tags the commit, creates
-   the pre-release with the files and notes, and refreshes
-   `…/releases/download/updater/latest.json`; installed copies then offer the
-   update in Settings → About.
-6. To build Linux and macOS as well, run the **Release** workflow on the tag
-   (`gh workflow run release.yml --ref vX.Y.Z`); it needs the updater key as the
-   `TAURI_SIGNING_PRIVATE_KEY` secret to keep their updates on.
+4. Commit and merge into `master`. Do not wait for CI there.
+5. Tag that `master` commit, push the tag and start the workflow:
+   `git tag vX.Y.Z <commit> && git push origin vX.Y.Z && gh workflow run release.yml --ref vX.Y.Z`.
+   The packages build while CI checks the same commit; the release and
+   `…/releases/download/updater/latest.json` are published only after that CI
+   run is green. Installed copies then offer the update in Settings → About.
+
+If only CI failed for a passing reason, rerun it, then
+`gh run rerun <release run> --failed`: the built packages are reused. A code fix
+needs a new version.
+
+`release-cache.yml` compiles the release dependencies on `master` whenever they
+change; without that cache a release still works, only slower.
 
 ## Building a release locally
 
