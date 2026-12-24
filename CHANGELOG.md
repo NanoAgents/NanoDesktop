@@ -6,6 +6,10 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
+No changes yet.
+
+## [0.3.47] - 2026-12-25
+
 ### Agent Swarm
 
 - New mode beside Fusion: many agents work through independent tasks at once. Add any harnesses and models to the list and set each one's share with a slider; one is enough.
@@ -19,6 +23,15 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 - A chat stopped by a usage limit shows when it resets and can continue by itself.
 - A Fusion lead learns which limit stopped its sidekick and when it resets.
 - Parallel pipeline steps wait for free memory, and one Codex step that fails to start no longer stops the others.
+
+### Board
+
+- A scheduled or event automation can keep a card on the project board: its lead assigns child cards to the teammates you allow, and one read-only check moves the finished card to review.
+- Pi can use the project board: turn it on in the board settings, off by default.
+
+### Dictation
+
+- Settings → Dictation lets you choose the microphone.
 
 ## [0.3.46] - 2026-12-24
 
