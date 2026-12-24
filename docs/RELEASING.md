@@ -25,7 +25,7 @@ the Windows build is code-signed.
 | `quality` | Ubuntu | Waits for a green `ci.yml` run on the tagged commit (`scripts/wait-ci.mjs`) while the packages build. |
 | `windows` | Windows | The release smoke test of the bundled Nano engine, then `NanoDesktop_X.Y.Z_x64-setup.exe` (NSIS, per-user install) and `NanoDesktop_X.Y.Z_windows_x86_64.exe` (portable). Authenticode-signed when a certificate is configured; `…-setup.exe.sig` when update signing is configured. |
 | `linux` | Ubuntu 22.04 | `NanoDesktop_X.Y.Z_amd64.deb` and `NanoDesktop_X.Y.Z_amd64.AppImage`, plus `.sig` files when update signing is configured. |
-| `macos-executable` | macOS (Intel) | One executable per architecture, side by side. |
+| `macos-executable` | macOS (Apple Silicon and Intel) | One executable per architecture, built on both runner pools at once. |
 | `macos` | macOS (Intel) | Joins both executables into the experimental `NanoDesktop_X.Y.Z_universal.dmg` (Apple Silicon and Intel), plus `NanoDesktop_X.Y.Z_universal.app.tar.gz` and its `.sig` when update signing is configured. If the update channel serves macOS, a signed update must retain its macOS builds. |
 | `publish` | Ubuntu | Verifies each job's checksums, writes one `SHA256SUMS.txt` for all files, writes `latest.json` when update signatures exist, and creates the pre-release with generated notes (`scripts/release-feed.mjs`). With `latest.json` it also refreshes the rolling update-channel release (tag `updater` by default). |
 
@@ -173,11 +173,12 @@ stop being pre-releases: remove `--prerelease` from the publish step.
 
 ### macOS (experimental)
 
-The Release workflow uses GitHub's `macos-26-intel` runners. Apple Silicon
-runners are short of capacity: GitHub cancels a job that got none within 15
-minutes, which stopped the whole publication (0.3.26, 0.3.43, 0.3.46). Each
-architecture compiles on its own runner; a third job joins the two executables
-and packages one universal app. With signed updates enabled, Tauri signs the
+Neither of GitHub's macOS runner pools is reliable: a job that gets no Apple
+Silicon runner within 15 minutes is cancelled, which stopped the whole
+publication of 0.3.26, 0.3.43 and 0.3.46, and Intel runners are slow. Both
+pools therefore compile both architectures, and the packaging job joins the
+first finished executable of each into one universal app. A cancelled or slow
+duplicate does not hold the release. With signed updates enabled, Tauri signs the
 universal `.app.tar.gz` archive and writes a detached `.sig` for it. The `.dmg`
 has a SHA-256 checksum.
 

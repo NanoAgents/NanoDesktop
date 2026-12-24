@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   dependencies:
-    name: ${{ matrix.key }}
+    name: ${{ matrix.key }} (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
@@ -33,6 +33,8 @@ jobs:
           - { key: release-linux, os: ubuntu-22.04 }
           - { key: release-aarch64-apple-darwin, os: macos-26-intel, target: aarch64-apple-darwin }
           - { key: release-x86_64-apple-darwin, os: macos-26-intel, target: x86_64-apple-darwin }
+          - { key: release-aarch64-apple-darwin, os: macos-latest, target: aarch64-apple-darwin }
+          - { key: release-x86_64-apple-darwin, os: macos-latest, target: x86_64-apple-darwin }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4

@@ -227,16 +227,19 @@ jobs:
           path: artifacts/*
           if-no-files-found: error
 
-  # Apple Silicon runners are short of capacity: a job that gets none within 15 minutes is
-  # cancelled, and without macOS nothing is published. Intel runners start at once.
+  # Without macOS nothing is published, and neither runner pool can be relied on: a job that gets
+  # no Apple Silicon runner within 15 minutes is cancelled, and Intel runners are slow. Both pools
+  # build both executables; `macos` takes whichever is ready first and does not wait for the rest.
   macos-executable:
-    name: macOS ${{ matrix.target }}
+    name: macOS ${{ matrix.target }} on ${{ matrix.runner }}
     needs: verify
-    runs-on: macos-26-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
     continue-on-error: true
     strategy:
       fail-fast: false
       matrix:
+        runner: [macos-latest, macos-26-intel]
         target: [aarch64-apple-darwin, x86_64-apple-darwin]
     steps:
       - uses: actions/checkout@v4
@@ -269,14 +272,19 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-executable-${{ matrix.target }}
+          name: macos-executable-${{ matrix.target }}-${{ matrix.runner }}
+          overwrite: true
           path: target/${{ matrix.target }}/release/nano-desktop
           if-no-files-found: error
 
   macos:
     name: macOS universal (experimental)
-    needs: macos-executable
+    needs: verify
     runs-on: macos-26-intel
+    timeout-minutes: 75
+    permissions:
+      actions: read
+      contents: read
     # Best effort. Publication still requires every platform already served by the updater.
     continue-on-error: true
     steps:
@@ -293,15 +301,23 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - uses: actions/download-artifact@v4
-        with:
-          name: macos-executable-aarch64-apple-darwin
-          path: ${{ runner.temp }}/executables/aarch64-apple-darwin
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: macos-executable-x86_64-apple-darwin
-          path: ${{ runner.temp }}/executables/x86_64-apple-darwin
+      - name: Take the first finished executable of each architecture
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            name=""
+            for _ in $(seq 180); do
+              name="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+                --jq "[.artifacts[].name | select(startswith(\"macos-executable-$target-\"))][0] // \"\"" || true)"
+              if [ -n "$name" ]; then break; fi
+              sleep 20
+            done
+            if [ -z "$name" ]; then echo "::error::No $target executable was built in time." >&2; exit 1; fi
+            echo "$target: $name"
+            gh run download "$GITHUB_RUN_ID" --repo "$GITHUB_REPOSITORY" --name "$name" --dir "$RUNNER_TEMP/executables/$target"
+          done
 
       - name: Package the universal app and .dmg (ad-hoc signed, not notarized)
         env:
