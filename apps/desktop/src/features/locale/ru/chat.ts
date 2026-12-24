@@ -7,6 +7,7 @@ export const chatRu: Readonly<Record<string, string>> = {
   'The agent reads this at its next step': 'Агент прочитает это на ближайшем шаге',
   'Add to queue': 'Добавить в очередь',
   'Send now': 'Отправить сейчас',
+  'Send now, skipping the queue': 'Отправить сразу, минуя очередь',
   'A {0} extension reported an error.': 'Расширение {0} сообщило об ошибке.',
   'Ask the agent': 'Спросить агента',
   'The {0} extension reported an error:': 'Расширение {0} сообщило об ошибке:',
@@ -33,9 +34,9 @@ export const chatRu: Readonly<Record<string, string>> = {
   'Remove the images to send this message.': 'Уберите изображения, чтобы отправить сообщение.',
   'See the attached image.': 'Посмотри приложенное изображение.',
   'See the attached images.': 'Посмотри приложенные изображения.',
-  'This harness does not accept images in Nano Desktop.': 'Этот агент не принимает изображения в Nano Desktop.',
+  'This harness does not accept images in Nano Desktop.': 'Этот агент не принимает изображения в приложении Нано.',
   'The current model does not accept images.': 'Текущая модель не принимает изображения.',
-  'Prime Agent accepts text only in Nano Desktop.': 'Prime Agent принимает в Nano Desktop только текст.',
+  'Prime Agent accepts text only in Nano Desktop.': 'Prime Agent принимает в приложении Нано только текст.',
   // What happened to files that were not attached.
   '{0} was not attached. {1}': '{0}: не прикреплено. {1}',
   '{0} was not attached. A message can carry at most {1} images.':

@@ -523,6 +523,30 @@ test.describe('queue and steer', () => {
     await expect(page.getByRole('button', { name: 'Stop turn', exact: true })).toBeVisible();
   });
 
+  test('Ctrl+Enter skips the queue: the typed message, then the one queued last', async ({ lab, page }) => {
+    await lab.open();
+    const transcript = await startChat(lab, 'Install the tools, then walk through the event bus batching');
+    await expect(page.getByRole('article', { name: 'Permission request' })).toBeVisible({ timeout: 15_000 });
+    const message = page.getByRole('textbox', { name: 'Message' });
+    const queue = page.getByRole('region', { name: 'Message queue' });
+
+    await message.fill('Also cover backpressure');
+    await message.press('Enter');
+    await expect(queue.getByText('Also cover backpressure')).toBeVisible();
+
+    await message.fill('Keep the answer short');
+    await message.press('ControlOrMeta+Enter');
+    await expect(transcript.getByText('Keep the answer short', { exact: true })).toBeVisible();
+    await expect(queue.getByText('Keep the answer short')).toHaveCount(0);
+    await expect(queue.getByText('Also cover backpressure')).toBeVisible();
+
+    await expect(message).toHaveValue('');
+    await message.press('ControlOrMeta+Enter');
+    await expect(queue).toBeHidden();
+    await expect(transcript.getByText('Also cover backpressure', { exact: true })).toBeVisible();
+    lab.expectNoErrors();
+  });
+
   test('an uncertain delivery blocks the queue until it is checked', async ({ lab, page }) => {
     await lab.open();
     await lab.showMoreChats('piui');

@@ -5,7 +5,9 @@
 //       prints the CHANGELOG.md (or, with --lang ru, CHANGELOG.ru.md) section of a version
 //   node scripts/release-feed.mjs feed --dir release --tag v0.2.0 --repository owner/name --out release/latest.json
 //       writes the Tauri updater feed when update signatures (*.sig) exist:
-//       `notes` from CHANGELOG.md and `notes_ru` from CHANGELOG.ru.md
+//       `notes` from CHANGELOG.md and `notes_ru` from CHANGELOG.ru.md.
+//       --split <dir> also writes, and without --out only writes, one feed per
+//       platform there (latest-windows.json, latest-linux.json, latest-macos.json)
 //   node scripts/release-feed.mjs release-notes --dir release --tag v0.2.0 --windows-signing signed|unsigned --out notes.md
 //       writes the GitHub release description
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -87,6 +89,19 @@ export function updaterFeed({ files, signature, version, tag, repository, notes,
   return { version, notes, ...(notesRu ? { notes_ru: notesRu } : {}), pub_date: pubDate, platforms };
 }
 
+const FEED_SYSTEMS = { windows: 'windows-', linux: 'linux-', macos: 'darwin-' };
+const FEED_FILE = /^latest(-[a-z]+)?\.json$/;
+
+/** File name → feed with only that platform's entries, for each platform the feed serves. */
+export function platformFeeds(feed) {
+  const feeds = {};
+  for (const [system, prefix] of Object.entries(FEED_SYSTEMS)) {
+    const platforms = Object.fromEntries(Object.entries(feed.platforms).filter(([key]) => key.startsWith(prefix)));
+    if (Object.keys(platforms).length > 0) feeds[`latest-${system}.json`] = { ...feed, platforms };
+  }
+  return feeds;
+}
+
 const PLATFORM_ROWS = [
   {
     system: 'Windows 10/11 x64',
@@ -112,7 +127,7 @@ export function releaseNotes({ files, tag, version, windowsSigning, feed, change
   const rows = PLATFORM_ROWS.map((row) => {
     const names = files.filter((name) => row.pattern.test(name)).sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
     return names.length === 0
-      ? `| ${row.system} | — | Not built for this release. |`
+      ? `| ${row.system} | — | Not available for this release yet. |`
       : `| ${row.system} | ${names.map((name) => `\`${name}\``).join('<br>')} | ${row.note({ windowsSigning })} |`;
   });
   return `Nano Desktop ${tag} — a desktop workbench for native agent harnesses (Codex, Claude Code, Pi, Hermes, Prime Agent) and multi-agent pipelines. Developer preview.
@@ -170,8 +185,11 @@ function main(argv) {
   const tag = option(rest, 'tag');
   if (!/^v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(tag)) throw new Error(`"${tag}" is not a release tag.`);
   const version = tag.slice(1);
-  const files = readdirSync(directory).filter((name) => name !== 'latest.json');
+  const files = readdirSync(directory).filter((name) => !FEED_FILE.test(name));
   if (command === 'feed') {
+    const out = optionalOption(rest, 'out');
+    const split = optionalOption(rest, 'split');
+    if (out === undefined && split === undefined) throw new Error('--out or --split is required.');
     const { notes, notesRu } = feedNotes({ changelog: changelog(), changelogRu: readChangelog(root, CHANGELOG_RU_FILE), version });
     const feed = updaterFeed({
       files,
@@ -187,7 +205,11 @@ function main(argv) {
       console.log('No update signatures (*.sig) in this release: the update feed is skipped.');
       return;
     }
-    writeFileSync(resolve(option(rest, 'out')), `${JSON.stringify(feed, null, 2)}\n`);
+    const write = (path, content) => writeFileSync(path, `${JSON.stringify(content, null, 2)}\n`);
+    if (out !== undefined) write(resolve(out), feed);
+    if (split !== undefined) {
+      for (const [name, content] of Object.entries(platformFeeds(feed))) write(join(resolve(split), name), content);
+    }
     console.log(`Update feed for ${version}: ${Object.keys(feed.platforms).sort().join(', ')}`);
     return;
   }
@@ -199,7 +221,7 @@ function main(argv) {
       tag,
       version,
       windowsSigning,
-      feed: existsSync(join(directory, 'latest.json')),
+      feed: readdirSync(directory).some((name) => FEED_FILE.test(name)),
       changelog: changelogSection(changelog(), version),
     });
     writeFileSync(resolve(option(rest, 'out')), notes);

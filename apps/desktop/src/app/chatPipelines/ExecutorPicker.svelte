@@ -31,6 +31,7 @@
   import TeammateAvatar from '../team/TeammateAvatar.svelte';
   import { remoteMode } from '../nano/remoteMode';
   import { interfaceMode } from '../shell/interfaceMode.svelte';
+  import { harnessUpdates } from './harnessUpdates.svelte';
 
   interface Props {
     workspaceId: string;
@@ -76,6 +77,11 @@
     open = true;
   }
 
+  // Asked only once the picker is used: first paint never waits for the network.
+  $effect(() => {
+    if (open && !remoteMode) untrack(() => void harnessUpdates.check());
+  });
+
   // The picker opens on the tab of the current executor.
   $effect.pre(() => {
     if (open) {
@@ -108,10 +114,18 @@
     const list: Row[] = [];
     for (const item of harnesses) {
       if (!item.available) continue;
+      const update = harnessUpdates.of(item.kind);
       list.push({
         section: 'direct',
         value: `direct:${item.kind}`,
         label: item.name,
+        action: update && {
+          label: $t('Update'),
+          title: $t('Update {0}: {1} → {2}', [item.name, update.installed, update.latest]),
+          busy: harnessUpdates.busy === item.kind,
+          disabled: harnessUpdates.busy !== '',
+          run: () => void harnessUpdates.install(item.kind),
+        },
       });
     }
     if (agentsOnly) return list;
@@ -203,7 +217,7 @@
           : `pipeline:${value.commandId}`
         : `direct:${value.harness}`,
   );
-  const showFooter = $derived(tab === 'pipelines' && (loading || Boolean(chatPipelines.commandErrors[workspaceId]) || Boolean(onManage)));
+  const showFooter = $derived(tab === 'pipelines' ? loading || Boolean(chatPipelines.commandErrors[workspaceId]) || Boolean(onManage) : harnessUpdates.error !== '');
   const waiting = $derived(loading && (tab === 'pipelines' || searching));
 
   function select(next: string): void {
@@ -281,6 +295,9 @@
 
 {#snippet footerContent()}
   <div class="footer">
+    {#if tab === 'direct'}
+      <span class="footer__error" role="alert">{$t(harnessUpdates.error)}</span>
+    {:else}
     {#if loading}<Spinner size={12} />{/if}
     {#if chatPipelines.commandErrors[workspaceId]}<span class="footer__error">{$t(chatPipelines.commandErrors[workspaceId] ?? '')}</span>{/if}
     {#if onManage}
@@ -288,6 +305,7 @@
         <Workflow size={13} />
         {$t('Manage pipelines')}
       </button>
+    {/if}
     {/if}
   </div>
 {/snippet}

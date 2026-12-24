@@ -25,6 +25,7 @@ import { demoExtensions, extensionHandlers } from './extensionsFake';
 import { codexSandboxFromSearch, createLabFusion, fusionHandlers, type LabFusion } from './fusionFake';
 import { createLabSwarm } from './swarmFake';
 import { harnessConnectHandlers } from './harnessConnectFake';
+import { harnessUpdateHandlers } from './harnessUpdateFake';
 import { LabEventBus } from './labBus';
 import { browserTimers, LabClock, LAB_BASE_TIME, labIso, type LabTimers } from './labClock';
 import { LabDecodeFailure, tauriArgumentError } from './labErrors';
@@ -294,6 +295,7 @@ export function createLabHost(options: LabHostOptions = {}): LabHost {
     ...acpHandlers(runtime, bus),
     ...sessionTasksHandlers(runtime),
     ...harnessConnectHandlers(state),
+    ...harnessUpdateHandlers(state, bus),
     ...runDebuggingHandlers(runtime),
     ...appUpdateHandlers(
       options.updates ?? (typeof window === 'undefined' ? 'off' : updateScenarioFromSearch(window.location.search)),

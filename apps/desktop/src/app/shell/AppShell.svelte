@@ -549,7 +549,7 @@
         {#if narrow && !remotePhone?.current}
           <div class="narrow-bar">
             <IconButton label={$t('Open navigation')} onclick={() => (drawerOpen = true)}><Menu /></IconButton>
-            <strong>{remoteMode || cloudShown ? mobileTitle : 'Nano Desktop'}</strong>
+            <strong>{remoteMode || cloudShown ? mobileTitle : $t('Nano Desktop')}</strong>
             {#if remoteShell.Indicator}
               <remoteShell.Indicator placement="bar" onOpen={() => store.navigate({ name: 'settings', section: 'nano' })} />
             {/if}

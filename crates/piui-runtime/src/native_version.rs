@@ -43,6 +43,12 @@ pub(crate) struct NativeVersion {
 }
 
 impl NativeVersion {
+    /// A stable release above `installed`; a pre-release is never offered.
+    pub(crate) fn is_release_after(self, installed: Self) -> bool {
+        !self.prerelease
+            && (self.core > installed.core || (self.core == installed.core && installed.prerelease))
+    }
+
     pub(crate) fn parse(text: &str) -> Option<Self> {
         let text = text.trim();
         let text = text.strip_prefix('v').unwrap_or(text);

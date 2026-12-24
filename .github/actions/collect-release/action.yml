@@ -1,0 +1,48 @@
+name: Collect the release files
+description: Verifies the downloaded packages and writes release/ with the feeds, checksums and notes.
+inputs:
+  windows-signing:
+    description: signed or unsigned
+    required: true
+  complete:
+    description: Also write latest.json, the feed of every platform
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - name: Verify each platform's checksums and collect the release files
+      shell: bash
+      run: |
+        set -euo pipefail
+        mkdir release
+        for platform in downloads/*/; do
+          echo "Verifying $platform"
+          (cd "$platform" && sha256sum --check --strict SHA256SUMS.txt)
+          for file in "$platform"*; do
+            name="$(basename "$file")"
+            [ "$name" = "SHA256SUMS.txt" ] && continue
+            if [ -e "release/$name" ]; then echo "Duplicate release file $name" >&2; exit 1; fi
+            cp "$file" "release/$name"
+          done
+        done
+
+    - name: Write the update feeds when the builds signed update artifacts
+      shell: bash
+      env:
+        FULL_FEED: ${{ inputs.complete == 'true' && '--out release/latest.json' || '' }}
+      run: node scripts/release-feed.mjs feed --dir release --tag "$GITHUB_REF_NAME" --repository "$GITHUB_REPOSITORY" --split release $FULL_FEED
+
+    - name: Checksums for every package
+      shell: bash
+      run: |
+        set -euo pipefail
+        export LC_ALL=C
+        cd release
+        sha256sum -- NanoDesktop_* > SHA256SUMS.txt
+        cat SHA256SUMS.txt
+
+    - name: Release notes
+      shell: bash
+      env:
+        WINDOWS_SIGNING: ${{ inputs.windows-signing }}
+      run: node scripts/release-feed.mjs release-notes --dir release --tag "$GITHUB_REF_NAME" --windows-signing "$WINDOWS_SIGNING" --out "$RUNNER_TEMP/release-notes.md"

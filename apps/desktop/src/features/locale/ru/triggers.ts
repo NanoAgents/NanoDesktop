@@ -11,9 +11,9 @@ export const triggersRu: Readonly<Record<string, string>> = {
   'When files change': 'Когда меняются файлы',
   'When {0} and {1} more change': 'Когда меняются {0} и ещё {1}',
   'When {0} changes': 'Когда меняется {0}',
-  '{0}, Nano Desktop starts {1}.': '{0}, Nano Desktop запустит «{1}».',
-  'Nano Desktop starts {0} {1} s after matching files stop changing.': 'Nano Desktop запустит «{0}» через {1} с после того, как подходящие файлы перестанут меняться.',
-  'Skipped: Nano Desktop was closed or paused': 'Пропущено: Nano Desktop был закрыт или на паузе',
+  '{0}, Nano Desktop starts {1}.': '{0}, приложение Нано запустит «{1}».',
+  'Nano Desktop starts {0} {1} s after matching files stop changing.': 'Приложение Нано запустит «{0}» через {1} с после того, как подходящие файлы перестанут меняться.',
+  'Skipped: Nano Desktop was closed or paused': 'Пропущено: приложение Нано было закрыто или на паузе',
   'Skipped: too many chained automations': 'Пропущено: слишком длинная цепочка автоматизаций',
   'Skipped: ran moments ago': 'Пропущено: запуск был только что',
   'Skipped: automations paused': 'Пропущено: автоматизации на паузе',
@@ -59,7 +59,7 @@ export const triggersRu: Readonly<Record<string, string>> = {
   Ignore: 'Не учитывать',
   'Wait until files are quiet for': 'Ждать, пока файлы не меняются',
   seconds: 'секунд',
-  'If Nano Desktop was closed or paused at that time': 'Если Nano Desktop был закрыт или на паузе в это время',
+  'If Nano Desktop was closed or paused at that time': 'Если приложение Нано было закрыто или на паузе в это время',
   'the pipeline': 'конвейер',
 
   // Run trigger label
@@ -88,8 +88,8 @@ export const triggersRu: Readonly<Record<string, string>> = {
   Background: 'Фоновый режим',
   'Safe mode keeps background settings read-only.': 'В безопасном режиме настройки фонового режима доступны только для чтения.',
   'Keep running in the tray when the window is closed': 'Оставаться в трее после закрытия окна',
-  'Start Nano Desktop when I sign in to Windows': 'Запускать Nano Desktop при входе в Windows',
-  'Start Nano Desktop when I sign in': 'Запускать Nano Desktop при входе в систему',
+  'Start Nano Desktop when I sign in to Windows': 'Запускать приложение Нано при входе в Windows',
+  'Start Nano Desktop when I sign in': 'Запускать приложение Нано при входе в систему',
   'Not available in this build.': 'Недоступно в этой сборке.',
   'Pause all automations': 'Приостановить все автоматизации',
   'This change could not be applied. Nothing was changed.': 'Не удалось применить изменение. Ничего не изменено.',
@@ -98,7 +98,7 @@ export const triggersRu: Readonly<Record<string, string>> = {
   'The setting could not be changed. Nothing was changed.': 'Не удалось изменить настройку. Ничего не изменено.',
 
   // Tray menu
-  'Open Nano Desktop': 'Открыть Nano Desktop',
-  'Quit Nano Desktop': 'Выйти из Nano Desktop',
-  'Nano Desktop (automations paused)': 'Nano Desktop (автоматизации на паузе)',
+  'Open Nano Desktop': 'Открыть Нано',
+  'Quit Nano Desktop': 'Выйти из Нано',
+  'Nano Desktop (automations paused)': 'Нано для компьютера (автоматизации на паузе)',
 };

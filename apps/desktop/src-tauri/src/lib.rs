@@ -33,6 +33,7 @@ mod fusion;
 mod harness_configuration;
 mod harness_connect_api;
 mod harness_registry_api;
+mod harness_update_api;
 mod interactive_answers;
 mod limit_wait;
 mod linux_media_permission;
@@ -1174,6 +1175,7 @@ pub fn run() -> Result<(), tauri::Error> {
             teammates_api::teammates_command_v1,
             harness_registry_api::harness_registry_v1,
             harness_connect_api::harness_connect_v1,
+            harness_update_api::harness_update_v1,
             app_update::app_update_status_v1,
             app_update::app_update_check_v1,
             app_update::app_update_install_v1,

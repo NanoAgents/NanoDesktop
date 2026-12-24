@@ -10,7 +10,7 @@ export const fusionRu: Readonly<Record<string, string>> = {
   'Show sidekick chats': 'Показать чаты напарника',
   'Hide sidekick chats': 'Скрыть чаты напарника',
   'Sign in to Nano or use Claude Code or Codex to lead a Fusion chat.':
-    'Войдите в Nano или используйте Claude Code или Codex как ведущего Fusion.',
+    'Войдите в Нано или используйте Claude Code или Codex как ведущего Fusion.',
   'Checking the pair…': 'Проверяем пару…',
   'This pair cannot start yet.': 'Эта пара пока не может начать работу.',
   'Pair options': 'Параметры пары',
@@ -24,7 +24,7 @@ export const fusionRu: Readonly<Record<string, string>> = {
 
   // Refusals of a pair
   'This harness cannot lead a Fusion chat.': 'Этот агент не может вести чат Fusion.',
-  'Choose Nano, Claude Code or Codex as the lead.': 'Выберите ведущим Nano, Claude Code или Codex.',
+  'Choose Nano, Claude Code or Codex as the lead.': 'Выберите ведущим Нано, Claude Code или Codex.',
   'This harness cannot be the sidekick.': 'Этот агент не может быть напарником.',
   'Choose Claude Code, Codex or Pi as the sidekick.': 'Выберите напарником Claude Code, Codex или Pi.',
   'Both roles need a concrete permission mode.': 'Обеим ролям нужен конкретный режим прав.',
@@ -44,7 +44,7 @@ export const fusionRu: Readonly<Record<string, string>> = {
   'Every mode of this sidekick keeps MCP servers the lead cannot use.': 'В любом режиме у напарника остаются MCP-серверы, недоступные ведущему.',
   'Raise the lead permissions or choose another sidekick.': 'Повысьте права ведущего или выберите другого напарника.',
   'Pi runs only with full access, and Nano has no edit-only mode. Use Full access or Read only, or choose another sidekick.':
-    'Pi работает только с полным доступом, а у Nano нет режима только правки. Выберите «Полный доступ» или «Только чтение» либо другого напарника.',
+    'Pi работает только с полным доступом, а у Нано нет режима только правки. Выберите «Полный доступ» или «Только чтение» либо другого напарника.',
   'Sidekick allowance': 'Права напарника',
   'The sidekick is waiting for your approval in its conversation.': 'Напарник ждёт вашего одобрения в своём разговоре.',
   'Open the sidekick conversation': 'Открыть разговор напарника',
@@ -78,7 +78,7 @@ export const fusionRu: Readonly<Record<string, string>> = {
 
   // Errors
   'Safe mode is on, so Fusion cannot change anything. Restart Nano Desktop without safe mode.':
-    'Включён безопасный режим, поэтому Fusion ничего не может менять. Перезапустите Nano Desktop без безопасного режима.',
+    'Включён безопасный режим, поэтому Fusion ничего не может менять. Перезапустите приложение Нано без безопасного режима.',
   'The host did not accept this request.': 'Хост не принял этот запрос.',
   'This Fusion chat or round no longer exists.': 'Этого чата Fusion или раунда больше нет.',
   'The state changed meanwhile. Try again.': 'Состояние изменилось. Повторите попытку.',
@@ -147,7 +147,7 @@ export const fusionRu: Readonly<Record<string, string>> = {
   Brief: 'Поручение',
   'Follow-up': 'Уточнение',
   'Nano Desktop could not tell how this round ended. Check the sidekick conversation, then reconcile it or abandon it.':
-    'Nano Desktop не смог определить, чем закончился этот раунд. Проверьте беседу напарника, затем сверьте раунд или откажитесь от него.',
+    'Не удалось определить, чем закончился этот раунд. Проверьте беседу напарника, затем сверьте раунд или откажитесь от него.',
   Reconcile: 'Сверить',
   'Abandon…': 'Отказаться…',
   'Show fewer briefs': 'Показать меньше поручений',

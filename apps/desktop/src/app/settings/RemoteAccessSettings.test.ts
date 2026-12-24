@@ -134,11 +134,11 @@ describe('Settings → remote access', () => {
   it('is in Russian when the language is', async () => {
     setLanguage('ru');
     const body = html(await started('viewer'));
-    for (const text of ['Разрешить удалённый доступ из Nano Web', 'Подключены сейчас', 'Разрешённые браузеры', 'Отключить', 'Убрать Chrome · Android']) {
+    for (const text of ['Разрешить удалённый доступ из браузерной версии Нано', 'Подключены сейчас', 'Разрешённые браузеры', 'Отключить', 'Убрать Chrome · Android']) {
       expect(body, text).toContain(text);
     }
     expect(html(await started('on'))).toContain('Ожидание подключений');
-    expect(html(await started('unsupported'))).toContain('Этот сервер Nano пока не поддерживает удалённый доступ.');
+    expect(html(await started('unsupported'))).toContain('Этот сервер Нано пока не поддерживает удалённый доступ.');
     expect(html(await started('off', 'signed-out'))).toContain('Войдите в аккаунт, чтобы включить удалённый доступ.');
     expect(html(await started('off', 'signed-in', 'safe'), true)).toContain('Недоступно в безопасном режиме.');
   });

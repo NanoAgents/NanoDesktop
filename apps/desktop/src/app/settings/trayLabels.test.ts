@@ -15,8 +15,8 @@ describe('tray menu copy', () => {
       tooltip: 'Nano Desktop', pausedTooltip: 'Nano Desktop (automations paused)',
     });
     const labels = trayLabels(russian);
-    for (const key of ['open', 'pause', 'resume', 'quit', 'pausedTooltip'] as const) expect(labels[key]).toMatch(/[а-яё]/i);
-    expect(labels.tooltip).toBe('Nano Desktop');
+    for (const key of ['open', 'pause', 'resume', 'quit', 'tooltip', 'pausedTooltip'] as const) expect(labels[key]).toMatch(/[а-яё]/i);
+    expect(labels.tooltip).toBe('Нано для компьютера');
   });
 
   it('is sent to the host and a refusal is harmless', async () => {
@@ -28,7 +28,7 @@ describe('tray menu copy', () => {
     syncTrayLabels(english, createBackgroundClient(async () => { throw { code: 'unavailable' }; }));
     await Promise.resolve();
     expect(sent).toHaveLength(1);
-    expect(sent[0]?.quit).toBe('Выйти из Nano Desktop');
+    expect(sent[0]?.quit).toBe('Выйти из Нано');
   });
 
   it('translates every background error and pattern explanation', () => {

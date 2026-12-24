@@ -49,7 +49,7 @@
     const title = view.title;
     if (!title) return;
     const previous = document.title;
-    document.title = `${title} — Nano Desktop`;
+    document.title = `${title} — ${$t('Nano Desktop')}`;
     return () => {
       document.title = previous;
     };

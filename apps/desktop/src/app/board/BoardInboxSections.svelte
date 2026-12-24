@@ -57,7 +57,7 @@
       case 'runMember':
         return actor.teammateId ? handleOf(workspaceId, actor.teammateId) : $t('A pipeline run');
       case 'host':
-        return 'Nano Desktop';
+        return $t('Nano Desktop');
       default: {
         const exhaustive: never = actor;
         return exhaustive;

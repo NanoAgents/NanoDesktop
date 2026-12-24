@@ -69,7 +69,9 @@ test('a partial updater setup skips updater artifacts and names what is missing'
 test('the key pair alone turns updates on with the rolling updater release as the feed', () => {
   const result = releaseConfig({ ...UPDATER, PIUI_UPDATER_ENDPOINT: '' }, 'windows');
   assert.equal(result.updater, true);
-  assert.deepEqual(result.config.plugins.updater.endpoints, [DEFAULT_UPDATER_ENDPOINT]);
+  // Its own feed first, so a platform updates without waiting for the others.
+  const own = DEFAULT_UPDATER_ENDPOINT.replace(/latest\.json$/, 'latest-windows.json');
+  assert.deepEqual(result.config.plugins.updater.endpoints, [own, DEFAULT_UPDATER_ENDPOINT]);
   assert.ok(DEFAULT_UPDATER_ENDPOINT.endsWith('/releases/download/updater/latest.json'));
 });
 

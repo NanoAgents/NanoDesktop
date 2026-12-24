@@ -18,7 +18,7 @@ exclude = ["spikes/webview-baseline/src-tauri"]
 resolver = "2"
 
 [workspace.package]
-version = "0.3.45"
+version = "0.3.46"
 edition = "2024"
 rust-version = "1.88"
 license = "MIT"
@@ -45,6 +45,12 @@ uuid = { version = "1.18.1", features = ["v4", "serde"] }
 codegen-units = 16
 lto = "thin"
 strip = "symbols"
+
+# The host crate is the longest step of a release: 10 of 15 minutes on a CI
+# runner at level 3, 6 at "s", with a 21% smaller executable. Its work is
+# commands and I/O; the engine, index and dependency crates keep level 3.
+[profile.release.package.piui-desktop]
+opt-level = "s"
 
 # Tests and the dev app need line numbers in backtraces, not full debug info:
 # it only inflates target/ and slows every link.

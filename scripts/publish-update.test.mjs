@@ -119,6 +119,22 @@ test('the plan tags new releases at this commit and always refreshes the update 
   const again = publishPlan({ version: '0.3.6', files, repository: 'o/r', channel: 'updater', notesFile: 'notes.md', commit: COMMIT, releaseExists: true, channelExists: true, replaceFeed: true });
   assert.deepEqual(again.at(-1).slice(-2), ['--clobber', 'latest.json']);
   assert.deepEqual(again.map((command) => command[1]), ['upload', 'upload']);
+  const split = publishPlan({ version: '0.3.6', files, repository: 'o/r', channel: 'updater', notesFile: 'notes.md', commit: COMMIT, releaseExists: true, channelExists: true, replaceFeed: true, platformFiles: ['latest-windows.json'] });
+  assert.deepEqual(split.slice(-2).map((command) => command.at(-1)), ['latest-windows.json', 'latest.json']);
+});
+
+test('an older release never replaces a newer feed, and a platform feed is checked by its own file', () => {
+  const platforms = { 'windows-x86_64': {} };
+  const read = (args) => {
+    if (args[0] === 'api') return JSON.stringify([{ tag: 'updater', assets: ['latest-windows.json'] }]);
+    assert.ok(args.includes('latest-windows.json'));
+    return JSON.stringify({ version: '0.3.10', platforms });
+  };
+  const check = (version, file) => checkUpdateChannel({ repository: 'o/r', channel: 'updater', next: { version, platforms }, file }, read).channelAction;
+  assert.equal(check('0.3.10', 'latest-windows.json'), 'replace');
+  assert.equal(check('0.4.0', 'latest-windows.json'), 'replace');
+  assert.throws(() => check('0.3.9', 'latest-windows.json'), /already offers 0\.3\.10/);
+  assert.equal(check('0.3.9', 'latest-linux.json'), 'upload');
 });
 
 function publishRoot({ english = '# Changelog\n\n## [0.3.6] - 2026-12-01\n\n- Faster runs.\n', russian = '# Журнал изменений\n\n## [0.3.6] - 2026-12-01\n\n- Запуски быстрее.\n' } = {}) {

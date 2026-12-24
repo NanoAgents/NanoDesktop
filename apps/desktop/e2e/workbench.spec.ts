@@ -228,6 +228,21 @@ test.describe('chat tabs', () => {
     lab.expectNoErrors();
   });
 
+  test('a new chat gets its own tab and the previous one stays behind it', async ({ lab, page }) => {
+    await lab.open();
+    await openChats(lab, [LISBON]);
+    const tabs = page.getByRole('tablist', { name: 'Open chats' });
+    await page.keyboard.press('ControlOrMeta+n');
+    await expect(tab(lab, 'New chat')).toHaveAttribute('aria-selected', 'true');
+    await expect(tab(lab, LISBON)).toHaveAttribute('aria-selected', 'false');
+    await expect(tabs.getByRole('tab')).toHaveCount(2);
+
+    await tab(lab, 'New chat').press('Delete');
+    await expect(tab(lab, LISBON)).toHaveAttribute('aria-selected', 'true');
+    await expect(tabs.getByRole('tab')).toHaveCount(1);
+    lab.expectNoErrors();
+  });
+
   test('closing a tab removes it and the chat that was shown gives way to its neighbour', async ({ lab }) => {
     await lab.open();
     await openChats(lab, [LISBON, CACHE]);

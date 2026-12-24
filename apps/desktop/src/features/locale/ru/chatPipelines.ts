@@ -3,6 +3,13 @@ export const chatPipelinesRu: Readonly<Record<string, string>> = {
   // Who answers: composer executor picker
   'Pipelines could not be loaded. Try again.': 'Не удалось загрузить конвейеры. Повторить.',
   'Who answers': 'Кто отвечает',
+  'Update': 'Обновить',
+  'Update {0}: {1} → {2}': 'Обновить {0}: {1} → {2}',
+  'The update failed.': 'Не удалось обновить.',
+  'The program is in use. Close its chats and try again.': 'Программа занята. Закройте её чаты и повторите.',
+  'Node.js with npm was not found.': 'Не найдены Node.js и npm.',
+  'Nano Desktop cannot update this harness.': 'Нано не может обновить эту среду.',
+  'Safe mode is on: nothing is installed.': 'Включён безопасный режим: ничего не устанавливается.',
   'Agent chooses a pipeline': 'Агент выбирает конвейер',
   'Choose and run one saved pipeline for this message.': 'Выбрать и запустить один сохранённый конвейер для этого сообщения.',
   'No saved pipeline can run with this message alone.': 'Сохранённые конвейеры требуют дополнительных данных.',
@@ -92,11 +99,11 @@ export const chatPipelinesRu: Readonly<Record<string, string>> = {
   'This template could not be opened': 'Не удалось открыть шаблон',
   'Opened a template as a new pipeline': 'Шаблон открыт как новый конвейер',
   // Pipeline library host errors
-  'Safe mode is on: Nano Desktop does not change pipelines or chats.': 'Включён безопасный режим: Nano Desktop не меняет конвейеры и чаты.',
+  'Safe mode is on: Nano Desktop does not change pipelines or chats.': 'Включён безопасный режим: приложение Нано не меняет конвейеры и чаты.',
   'Check the template or chat details and try again.': 'Проверьте данные шаблона или чата и попробуйте снова.',
   'This template or chat is no longer available. Refresh and try again.': 'Этот шаблон или чат больше недоступен. Обновите и попробуйте снова.',
   'The pipeline library is full. Delete a template, then try again.': 'Библиотека конвейеров заполнена. Удалите шаблон и попробуйте снова.',
-  'Nano Desktop could not save the pipeline library. Nothing was lost.': 'Nano Desktop не удалось сохранить библиотеку конвейеров. Ничего не потеряно.',
+  'Nano Desktop could not save the pipeline library. Nothing was lost.': 'Не удалось сохранить библиотеку конвейеров. Ничего не потеряно.',
   'The operation could not be completed.': 'Не удалось выполнить операцию.',
   'Wait for the run to finish before continuing it in a chat.': 'Дождитесь окончания запуска, чтобы продолжить его в чате.',
   'The chat was created, but it could not remember this run. Paste the result into it yourself.':

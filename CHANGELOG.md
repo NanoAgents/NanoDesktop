@@ -20,6 +20,22 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 - A Fusion lead learns which limit stopped its sidekick and when it resets.
 - Parallel pipeline steps wait for free memory, and one Codex step that fails to start no longer stops the others.
 
+## [0.3.46] - 2026-12-24
+
+### Harnesses
+
+- The harness list shows Update when a newer Claude Code, Codex, Pi or OpenCode is published; new models appear after it.
+
+### Chats
+
+- A new chat opens in its own tab, so the previous chat no longer looks selected.
+- Ctrl+Enter (Cmd+Enter) during a turn sends the message right away instead of queueing it; with nothing typed, it sends the message queued last.
+
+### Interface
+
+- The Russian interface names the app «Нано для компьютера», including the window title and the tray.
+- Russian text writes the brand as «Нано»: «Войти в Нано», «облако Нано».
+
 ## [0.3.45] - 2026-12-23
 
 ### Chats
