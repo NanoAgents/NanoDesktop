@@ -2241,3 +2241,9 @@ Sidebar rows lose chevrons, bold project names and right-edge status, so titles 
 becomes an icon beside the account, and a download button appears left of it while an update is
 offered (still confirmed before installing). Automatic update checks are on until the person turns
 them off, amending ADR-039. See [the decision](adr/103-calm-sidebar-and-update-button.md).
+
+## ADR-106 — Platforms release independently
+
+Each platform reads its own update feed first and `latest.json` second. Windows and Linux are published
+as soon as they are built and CI is green; macOS joins the same release later. A feed never goes back to
+an older version. Amends ADR-039. See [the decision](adr/106-platforms-release-independently.md).

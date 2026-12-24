@@ -21,7 +21,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
-import { CHANGELOG_FILE, CHANGELOG_RU_FILE, changelogSection, feedNotes, readChangelog, updaterFeed } from './release-feed.mjs';
+import { CHANGELOG_FILE, CHANGELOG_RU_FILE, changelogSection, feedNotes, platformFeeds, readChangelog, updaterFeed } from './release-feed.mjs';
 
 const DEFAULT_REPOSITORY = 'CrazyAngelm/PiUI';
 const REPOSITORY = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/;
@@ -134,14 +134,25 @@ export function checkFeedPlatforms(current, next, dropPlatforms) {
   }
 }
 
+/** A late or repeated run of an older release must not hide a newer one from installed copies. */
+function checkFeedVersion(current, next) {
+  const parts = (version) => /^(\d+)\.(\d+)\.(\d+)/.exec(String(version ?? ''))?.slice(1).map(Number);
+  const [now, then] = [parts(current.version), parts(next.version)];
+  if (!now || !then) return;
+  const index = now.findIndex((part, position) => part !== then[position]);
+  if (index !== -1 && now[index] > then[index]) {
+    throw new PublishError(`The update feed already offers ${current.version}, newer than ${next.version}. The update channel was not changed.`);
+  }
+}
+
 function readGithub(args) {
   return execFileSync(findGh(), args, { env: ghEnvironment(), encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
-function requirePlatforms(feed, source) {
+function requirePlatforms(feed, source, file) {
   const platforms = feed?.platforms;
   if (!platforms || typeof platforms !== 'object' || Array.isArray(platforms) || !Object.keys(platforms).length) {
-    throw new PublishError(`Invalid ${source} latest.json: expected a non-empty platform map.`);
+    throw new PublishError(`Invalid ${source} ${file}: expected a non-empty platform map.`);
   }
 }
 
@@ -150,9 +161,9 @@ function requirePlatforms(feed, source) {
  * without a feed and a replacement. A failed lookup is never proof of absence.
  * gh prints one compact JSON array per page, including [] for a first release.
  */
-export function checkUpdateChannel({ repository, channel, tag, next, dropPlatforms = false }, read = readGithub) {
+export function checkUpdateChannel({ repository, channel, tag, next, dropPlatforms = false, file = 'latest.json' }, read = readGithub) {
   checkDestination(repository, channel);
-  requirePlatforms(next, 'candidate');
+  requirePlatforms(next, 'candidate', file);
   const releases = new Map();
   try {
     const pages = read(['api', '--paginate', `repos/${repository}/releases`, '--jq', 'map({tag: .tag_name, assets: [.assets[].name]}) | @json']);
@@ -172,21 +183,22 @@ export function checkUpdateChannel({ repository, channel, tag, next, dropPlatfor
   const releaseExists = releases.has(tag);
   const assets = releases.get(channel);
   if (!assets) return { releaseExists, channelAction: 'create' };
-  if (!assets.includes('latest.json')) return { releaseExists, channelAction: 'upload' };
+  if (!assets.includes(file)) return { releaseExists, channelAction: 'upload' };
 
   let current;
   try {
-    current = JSON.parse(read(['release', 'download', channel, '--repo', repository, '--pattern', 'latest.json', '--output', '-']));
+    current = JSON.parse(read(['release', 'download', channel, '--repo', repository, '--pattern', file, '--output', '-']));
   } catch {
-    throw new PublishError(`Could not read ${channel}/latest.json. The update channel was not changed.`);
+    throw new PublishError(`Could not read ${channel}/${file}. The update channel was not changed.`);
   }
-  requirePlatforms(current, 'current');
+  requirePlatforms(current, 'current', file);
+  checkFeedVersion(current, next);
   checkFeedPlatforms(current, next, dropPlatforms);
   return { releaseExists, channelAction: 'replace' };
 }
 
 /** The `gh` commands that publish the release and refresh the update channel, in order. */
-export function publishPlan({ version, files, repository, channel, notesFile, commit, releaseExists, channelExists, replaceFeed = false }) {
+export function publishPlan({ version, files, repository, channel, notesFile, commit, releaseExists, channelExists, replaceFeed = false, platformFiles = [] }) {
   const tag = `v${version}`;
   const repo = ['--repo', repository];
   const plan = [];
@@ -197,6 +209,8 @@ export function publishPlan({ version, files, repository, channel, notesFile, co
   if (!channelExists) {
     plan.push(['release', 'create', channel, ...repo, '--target', commit, '--prerelease', '--title', 'Update channel', '--notes', 'Update feed for installed Nano Desktop builds. Download releases from their own pages.']);
   }
+  // Installed copies read their own platform's feed before latest.json.
+  if (platformFiles.length) plan.push(['release', 'upload', channel, ...repo, '--clobber', ...platformFiles]);
   // A first upload must not overwrite a feed that appeared after inspection.
   plan.push(['release', 'upload', channel, ...repo, ...(replaceFeed ? ['--clobber'] : []), 'latest.json']);
   return plan;
@@ -242,6 +256,11 @@ function main(argv) {
     pubDate: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
   });
   writeFileSync(join(directory, 'latest.json'), `${JSON.stringify(feed, null, 2)}\n`);
+  const platformFiles = [];
+  for (const [name, content] of Object.entries(platformFeeds(feed))) {
+    writeFileSync(join(directory, name), `${JSON.stringify(content, null, 2)}\n`);
+    platformFiles.push(name);
+  }
   const notesFile = join(directory, 'release-notes.md');
   writeFileSync(notesFile, `${changelog}\n`);
   console.log(`Update feed for ${version}: ${Object.keys(feed.platforms).sort().join(', ')}`);
@@ -264,7 +283,7 @@ function main(argv) {
 
   const plan = publishPlan({
     version, files, repository: options.repository, channel: options.channel, notesFile, commit, releaseExists,
-    channelExists: channelAction !== 'create', replaceFeed: channelAction === 'replace',
+    channelExists: channelAction !== 'create', replaceFeed: channelAction === 'replace', platformFiles,
   });
   for (const command of plan) {
     // Uploading the versioned artifacts may take long enough for the channel to change.

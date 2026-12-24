@@ -1,0 +1,61 @@
+name: Release cache
+
+# Release runs start from tags, and a tag can read only the caches of the
+# default branch. This keeps the compiled release dependencies there, so a
+# release compiles only this repository's own crates. The cache key
+# ignores version bumps; an unchanged key ends the job right after the lookup.
+on:
+  push:
+    branches: [master]
+    paths:
+      - Cargo.lock
+      - '**/Cargo.toml'
+      - rust-toolchain.toml
+      - .github/workflows/release-cache.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-cache
+  cancel-in-progress: true
+
+jobs:
+  dependencies:
+    name: ${{ matrix.key }} (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # Runner and target must match the release job that restores the key.
+        include:
+          - { key: release-windows, os: windows-latest }
+          - { key: release-linux, os: ubuntu-22.04 }
+          - { key: release-macos, os: macos-latest, target: universal-apple-darwin }
+          - { key: release-macos, os: macos-26-intel, target: universal-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.94.1
+        with:
+          targets: ${{ matrix.target && 'aarch64-apple-darwin,x86_64-apple-darwin' }}
+      - uses: Swatinem/rust-cache@v2
+        id: cache
+        with:
+          shared-key: ${{ matrix.key }}
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10.23.0
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
+        run: |
+          bash tools/ci-apt.sh libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf file
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: pnpm install --frozen-lockfile
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: pnpm --filter @piui/desktop tauri build --ci --no-bundle ${{ matrix.target && format('--target {0}', matrix.target) }}
