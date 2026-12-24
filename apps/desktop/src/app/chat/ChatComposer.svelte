@@ -137,7 +137,11 @@
   let dictate = $state<{ stopAndSend: () => void } | null | undefined>();
   let dictationActive = $state(false);
   const dictating = $derived(dictationActive && Boolean(dictate));
-  const submit = (): void => (dictating ? dictate?.stopAndSend() : void send());
+  const submit = (event?: Event): void => {
+    if (dictating) dictate?.stopAndSend();
+    else if (event instanceof KeyboardEvent && (event.ctrlKey || event.metaKey)) sendNow();
+    else void send();
+  };
   const commands = $derived([
     ...(composer?.capabilities.compact
       ? [{ name: 'compact', description: 'Compact conversation context', enabled: snapshot.session.status === 'idle' && !composer.queue.items.length }]
@@ -599,7 +603,7 @@
     return exact ? { name: exact.name } : undefined;
   }
 
-  async function send(messageText = text): Promise<void> {
+  async function send(messageText = text, now = false): Promise<void> {
     const target = sessionId;
     const requestKey = identityKey;
     const current = store.snapshots[target] ?? snapshot;
@@ -632,7 +636,7 @@
     const displayText = onlyImages ? imageOnlyText : expandMacros(messageText, macros.list, skillSyntax);
     const imageIds = currentImages.map((image) => image.id);
     const acknowledge = store.captureDraftAcknowledgement(target, imageIds);
-    const effectiveMode = turnRunning ? 'follow-up' : 'prompt';
+    const effectiveMode = !turnRunning ? 'prompt' : now && canSteer ? 'steer' : 'follow-up';
     const id = crypto.randomUUID();
     const known = userBlockIds(current.blocks);
     steerEchoes.beginSubmission(target, { id, text: displayText, images: imageIds.length, known, submission: 'preparing', ...(turnRunning ? {} : { startsTurn: true }) });
@@ -710,6 +714,15 @@
     if (sent && !composer?.queue.items.some((queued) => queued.id === item.id)) {
       steerEchoes.add(sessionId, { id: item.id, text: item.text, images: item.attachments?.length ?? 0, known });
     }
+  }
+
+  const lastQueued = $derived(queue.filter((item) => item.status === 'queued').at(-1));
+
+  /** Ctrl/Cmd+Enter skips the queue. With nothing typed, it sends the message queued last. */
+  function sendNow(): void {
+    if (running && canSteer && lastQueued && !text.trim() && !attachments.images.length) {
+      if (!busy) void promote(lastQueued);
+    } else void send(text, true);
   }
 
   function keydown(event: KeyboardEvent): void {
@@ -851,7 +864,7 @@
             <div class="queue__actions">
               {#if item.status === 'queued'}
                 {#if running && canSteer}
-                  <IconButton size="sm" label={$t('Send now')} onclick={() => void promote(item)}><ArrowUp /></IconButton>
+                  <IconButton size="sm" label={$t('Send now')} shortcut={item.id === lastQueued?.id ? 'Mod+Enter' : undefined} onclick={() => void promote(item)}><ArrowUp /></IconButton>
                 {/if}
                 <IconButton
                   size="sm"
