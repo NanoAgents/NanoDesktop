@@ -5,7 +5,7 @@
  * length limit). The recording itself lives in `dictationSession.svelte.ts`.
  */
 
-/** The recording format the host sends on as is; WAV (Web Audio) only where MediaRecorder records none of the others. */
+/** Recording formats in preference order, restricted to WAV on native Linux. */
 export const DICTATION_MIME_PREFERENCE: readonly string[] = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4', 'audio/wav'];
 /**
  * A recording has no length limit. It is cut into segments, each a complete
@@ -44,7 +44,7 @@ const DICTATION_LEVEL_STEPS = 16;
 /** Meter readings that make a pause: 0.4 s at the reading rate. */
 const DICTATION_PAUSE_READINGS = 5;
 
-export type DictationErrorKind = 'unsupported' | 'denied' | 'no-device' | 'failed' | 'too-large' | 'empty';
+export type DictationErrorKind = 'unsupported' | 'denied' | 'no-device' | 'selected-device-unavailable' | 'failed' | 'too-large' | 'empty';
 
 /** English source strings of the locale catalog: what a recording says besides an error. */
 export const DICTATION_NOTICE_COPY = {
@@ -60,6 +60,7 @@ export const DICTATION_ERROR_COPY: Readonly<Record<DictationErrorKind, string>> 
   unsupported: 'Dictation is not available in this window.',
   denied: 'Allow microphone access to dictate.',
   'no-device': 'No microphone was found.',
+  'selected-device-unavailable': 'The selected microphone is unavailable. Reconnect it or choose another in Settings → Dictation.',
   failed: 'Could not record. Try again.',
   'too-large': 'The recording was too large to send.',
   empty: 'No speech was recognized. Try again.',
@@ -106,7 +107,7 @@ function bytesPerSlice(limit: number): number {
 }
 
 /** A finished clip may be sent: it holds audio and fits the limit. */
-export function dictationClipError(size: number, maxBytes: number | undefined): DictationErrorKind | undefined {
+export function dictationClipError(size: number, maxBytes: number | undefined): 'failed' | 'too-large' | undefined {
   if (size <= 0) return 'failed';
   return size > dictationByteLimit(maxBytes) ? 'too-large' : undefined;
 }
@@ -114,6 +115,7 @@ export function dictationClipError(size: number, maxBytes: number | undefined): 
 /** Maps what `getUserMedia` or a recorder threw to the error to show. */
 export function dictationFailure(cause: unknown): DictationErrorKind {
   const name = typeof cause === 'object' && cause !== null && 'name' in cause ? String((cause as { name: unknown }).name) : '';
+  if (name === 'DictationMicrophoneUnavailable') return 'selected-device-unavailable';
   if (name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError') return 'denied';
   if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') return 'no-device';
   return 'failed';
