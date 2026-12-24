@@ -48,21 +48,21 @@ export const harnessesRu: Readonly<Record<string, string>> = {
 
   // Nano harness (adapter limitations, start refusal, static profile checks).
   'Needs a Nano account: without a sign-in a step fails before it starts.':
-    'Нужен аккаунт Nano: без входа шаг завершается ошибкой до запуска.',
+    'Нужен аккаунт Нано: без входа шаг завершается ошибкой до запуска.',
   'Native permissions ask before shell commands and file changes. This is an approval prompt, not a sandbox.':
     'Обычные права спрашивают перед командами оболочки и изменением файлов. Это запрос одобрения, а не песочница.',
   'No workspace-write mode: choose native, read-only or full access.':
     'Нет режима «запись в проект»: выберите обычные права, «только чтение» или «полный доступ».',
   'Tools, skills, MCP servers, reasoning and speed cannot be set per agent.':
     'Инструменты, навыки, MCP-серверы, рассуждение и скорость для агента не настраиваются.',
-  'Sign in to your Nano account to use Nano.': 'Войдите в аккаунт Nano, чтобы пользоваться Nano.',
+  'Sign in to your Nano account to use Nano.': 'Войдите в аккаунт Нано, чтобы пользоваться Нано.',
   // The static profile checks of harness-adapters/validation.ts (shown without their "<id>: " prefix).
   'Nano has no workspace-write mode; use native, read-only or full access.':
-    'У Nano нет режима «запись в проект»: выберите обычные права, «только чтение» или «полный доступ».',
-  'Nano does not support tool rules.': 'Nano не поддерживает правила инструментов.',
-  'Nano model must be one of auto, free, fast, smart.': 'Модель Nano должна быть одной из: auto, free, fast, smart.',
-  'Nano runs only Nano models.': 'Nano запускает только модели Nano.',
-  'Nano has no reasoning levels.': 'У Nano нет уровней рассуждения.',
+    'У Нано нет режима «запись в проект»: выберите обычные права, «только чтение» или «полный доступ».',
+  'Nano does not support tool rules.': 'Нано не поддерживает правила инструментов.',
+  'Nano model must be one of auto, free, fast, smart.': 'Модель Нано должна быть одной из: auto, free, fast, smart.',
+  'Nano runs only Nano models.': 'Нано запускает только модели Нано.',
+  'Nano has no reasoning levels.': 'У Нано нет уровней рассуждения.',
   'Uses its own permission settings; Nano Desktop cannot make it read-only.':
     'Использует свои настройки прав; приложение Нано не может сделать его «только для чтения».',
   'Its approval prompts are not shown in Nano Desktop.': 'Его запросы одобрения не показываются в приложении Нано.',
