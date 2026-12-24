@@ -14,11 +14,11 @@ use std::process::{Command, Stdio};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use piui_platform::{ProcessContainment, ProcessId};
+use piui_platform::ProcessContainment;
 #[cfg(unix)]
 use piui_platform::{ProcessGroupId, UnixProcessGroup};
 #[cfg(windows)]
-use piui_platform::{SuspendedProcess, WindowsJob};
+use piui_platform::{ProcessId, SuspendedProcess, WindowsJob};
 
 use crate::native_version::NativeVersion;
 use crate::workspace_runtime::{HarnessKind, native_sign_in_environment};
