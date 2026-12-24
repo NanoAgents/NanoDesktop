@@ -599,8 +599,13 @@ pub async fn background_tray_labels_v1(
 ) -> Result<(), BackgroundError> {
     let labels = sanitized_labels(request)?;
     // The window title speaks the interface language too: the tooltip is the
-    // product name. A title that cannot be set keeps the configured one.
-    if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
+    // product name. A build that titles its window otherwise (the WebView2
+    // harness does) keeps that title, and so does a title that cannot be set.
+    let config = app.config();
+    let titled_by_product = config.app.windows.iter().any(|window| {
+        window.label == MAIN_WINDOW && config.product_name.as_ref() == Some(&window.title)
+    });
+    if titled_by_product && let Some(window) = app.get_webview_window(MAIN_WINDOW) {
         let _ = window.set_title(&labels.tooltip);
     }
     let state = app
