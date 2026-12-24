@@ -7,6 +7,7 @@
  * this store adds per-frame event batching so streaming no longer re-renders
  * the whole transcript for every token.
  */
+import { SWARM_RUN_PREFIX } from '../../../../contracts/swarm-v1';
 import { projectsHost as host } from '../host-api/projectsClient';
 import { SvelteMap } from 'svelte/reactivity';
 import type { Preferences, ProjectSummary } from '../host-api/types';
@@ -68,7 +69,8 @@ export type Route =
   /** Project board (ADR-041); `cardId` opens its drawer. */
   | { name: 'board'; workspaceId: string; cardId?: string }
   /** Project teammates (ADR-041); `teammateId` selects one. */
-  | { name: 'team'; workspaceId: string; teammateId?: string };
+  | { name: 'team'; workspaceId: string; teammateId?: string }
+  | { name: 'swarm'; runId?: string };
 
 export interface InboxApproval {
   approval: WorkspaceApproval;
@@ -184,6 +186,10 @@ function isRoute(value: unknown): value is Route {
     case 'team': {
       const { workspaceId, teammateId } = value as { workspaceId?: unknown; teammateId?: unknown };
       return typeof workspaceId === 'string' && (teammateId === undefined || typeof teammateId === 'string');
+    }
+    case 'swarm': {
+      const { runId } = value as { runId?: unknown };
+      return runId === undefined || typeof runId === 'string';
     }
     default:
       return false;
@@ -504,6 +510,7 @@ export class WorkspaceStore {
 
   /** Open a pipeline run in its own project, e.g. from a run's chat. */
   openRun(workspaceId: string, runId: string | undefined): void {
+    if (runId?.startsWith(SWARM_RUN_PREFIX)) return this.navigate({ name: 'swarm', runId: runId.slice(SWARM_RUN_PREFIX.length) });
     this.guard(() => {
       const route: Route = runId ? { name: 'pipelines', section: 'runs', runId } : { name: 'pipelines', section: 'runs' };
       if (this.handledElsewhere(route)) return;
@@ -933,6 +940,11 @@ export class WorkspaceStore {
     } finally {
       if (!this.disposed && request === this.sessionRequest) this.sessionLoading = false;
     }
+  }
+
+  /** An agent of a swarm. The host lists it once its chat is read, and starts nothing. */
+  async openSwarmSession(sessionId: string): Promise<void> {
+    if (await this.reconcileSnapshot(sessionId, false)) await this.openSession(sessionId);
   }
 
   /** A chat whose agent did not start still shows its saved messages; the open error stays the one reported. */

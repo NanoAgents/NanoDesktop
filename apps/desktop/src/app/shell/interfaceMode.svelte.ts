@@ -13,6 +13,7 @@ export const SIMPLE_HIDDEN = [
   'history',
   'board',
   'fusion',
+  'swarm',
   'worktrees',
   'macros',
   'marks',

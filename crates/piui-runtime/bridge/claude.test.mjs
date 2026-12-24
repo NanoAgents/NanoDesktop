@@ -1386,6 +1386,21 @@ test("provider failures become safe error blocks and failed turns", async () => 
   } finally { await adapter.dispose(); }
 });
 
+test("each turn a usage limit stops says when that limit resets", async () => {
+  const { config } = setup();
+  const log = recorder();
+  const adapter = await createClaudeAdapter(config, log.emit);
+  try {
+    await runTurn(adapter, log, "hello");
+    await runTurn(adapter, log, "limit");
+    await runTurn(adapter, log, "limit");
+    const limits = (await adapter.snapshot()).blocks.filter((block) => block.label === "Usage limit");
+    assert.deepEqual(limits.map((block) => [block.status, block.text]), [1, 2].map((turn) =>
+      ["failed", `Your Claude subscription usage limit was reached. It resets at ${new Date((1790000000 + 3600 * turn) * 1000).toISOString()}.`]));
+    assert.deepEqual(log.of("turnCompleted").slice(-2).map((event) => event.outcome), ["failed", "failed"]);
+  } finally { await adapter.dispose(); }
+});
+
 test("native notices, usage limits, compaction and unknown events map to safe blocks", async () => {
   const { config } = setup();
   const log = recorder();

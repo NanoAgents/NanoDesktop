@@ -41,6 +41,7 @@ piui-plugins = { path = "../../../crates/piui-plugins" }
 piui-platform = { path = "../../../crates/piui-platform" }
 piui-remote-host = { path = "../../../crates/piui-remote-host" }
 piui-runtime = { path = "../../../crates/piui-runtime" }
+piui-swarm = { path = "../../../crates/piui-swarm" }
 rusqlite = { version = "0.32.1", features = ["bundled"] }
 serde.workspace = true
 serde_json.workspace = true

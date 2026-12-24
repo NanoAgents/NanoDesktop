@@ -143,6 +143,22 @@ impl GitRunner {
     }
 }
 
+impl GitRunner {
+    /// [`Self::run`] on another index file than the repository's own.
+    pub(super) async fn run_with_index(
+        &self,
+        request: GitRequest<'_>,
+        index: &Path,
+    ) -> Result<GitOutput, GitRunError> {
+        let mut args = self.global_args();
+        args.extend(request.args);
+        let mut environment =
+            git_environment(&crate::search_path::host_environment(), request.access);
+        environment.push(("GIT_INDEX_FILE".into(), plain_path(index).into_os_string()));
+        run_contained(&self.program, GitRequest { args, ..request }, &environment).await
+    }
+}
+
 /// Captures a fixed host command under the same process-tree containment
 /// used by Git. The caller owns the executable and allowed environment.
 pub(crate) async fn run_contained(
@@ -150,8 +166,18 @@ pub(crate) async fn run_contained(
     request: GitRequest<'_>,
     environment: &[(OsString, OsString)],
 ) -> Result<GitOutput, GitRunError> {
-    let (mut child, mut containment) =
-        spawn_contained(program, &request.args, request.cwd, environment).await?;
+    let mut command = std::process::Command::new(program);
+    command.args(&request.args);
+    run_command(command, request, environment).await
+}
+
+/// [`run_contained`] for a command whose arguments are already in place.
+pub(super) async fn run_command(
+    command: std::process::Command,
+    request: GitRequest<'_>,
+    environment: &[(OsString, OsString)],
+) -> Result<GitOutput, GitRunError> {
+    let (mut child, mut containment) = spawn_contained(command, request.cwd, environment).await?;
     let stdin = child.stdin.take();
     let input = request.stdin.to_vec();
     let writer = tokio::spawn(async move {
@@ -298,16 +324,13 @@ impl Drop for GitContainment {
 }
 
 async fn spawn_contained(
-    program: &Path,
-    args: &[OsString],
+    mut standard: std::process::Command,
     cwd: &Path,
     environment: &[(OsString, OsString)],
 ) -> Result<(tokio::process::Child, GitContainment), GitRunError> {
     #[cfg(windows)]
     let mut job = WindowsJob::new().map_err(|_| GitRunError::NotStarted)?;
-    let mut standard = std::process::Command::new(program);
     standard
-        .args(args)
         .current_dir(plain_path(cwd))
         .env_clear()
         .envs(environment.iter().map(|(name, value)| (name, value)))

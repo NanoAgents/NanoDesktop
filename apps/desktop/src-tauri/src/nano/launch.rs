@@ -616,6 +616,7 @@ mod tests {
             agent_dir: None,
             kernel_python: None,
             coordination: false,
+            swarm: false,
             plugin_mcp_servers: Vec::new(),
             host_tools: Vec::new(),
             nano: None,

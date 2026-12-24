@@ -1052,6 +1052,8 @@ export async function createClaudeAdapter(config, emit, coordinatorRequest, boar
     }
     runTurns.clear();
     runErrorCategory = undefined;
+    // A turn sent after the reset can meet the next limit: that one is told too.
+    if (rateLimitStatus === "rejected") rateLimitStatus = "allowed";
     completeReadyTurns();
     updateStatus();
   };
@@ -2229,6 +2231,8 @@ export async function createClaudeAdapter(config, emit, coordinatorRequest, boar
       if (server && hostTools.length) args.push("--allowed-tools", hostTools.join(","));
     }
     if (toolAllowlist) args.push("--tools", toolAllowlist.join(","), "--strict-mcp-config");
+    // The person's MCP servers would start once per agent of a swarm.
+    else if (config.swarm === true) args.push("--strict-mcp-config");
     if (restrictedSidekick) args.push("--setting-sources", "project");
     // With an allowlist, `--strict-mcp-config` already limits MCP to this
     // session's own server; `mcp__*` is denied only when no host tool uses it.

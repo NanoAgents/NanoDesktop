@@ -5,6 +5,7 @@ import type HistoryView from '../history/HistoryView.svelte';
 import type InboxView from './InboxView.svelte';
 import type PipelinesView from './PipelinesView.svelte';
 import type SettingsView from './SettingsView.svelte';
+import type SwarmView from '../swarm/SwarmView.svelte';
 import type TabStrip from './panes/TabStrip.svelte';
 import type TeamView from '../team/TeamView.svelte';
 
@@ -23,6 +24,7 @@ interface Views {
   history: typeof HistoryView;
   board: typeof BoardView;
   team: typeof TeamView;
+  swarm: typeof SwarmView;
 }
 
 export type LazyView = keyof Views;
@@ -37,6 +39,7 @@ const loaders: { [K in LazyView]: () => Promise<{ default: Views[K] }> } = {
   history: () => import('../history/HistoryView.svelte'),
   board: () => import('../board/BoardView.svelte'),
   team: () => import('../team/TeamView.svelte'),
+  swarm: () => import('../swarm/SwarmView.svelte'),
 };
 
 class LazyViews {

@@ -181,6 +181,9 @@ impl WorkspaceHost {
         session_id: &str,
         directory: &ProjectDirectory,
     ) -> Result<PathBuf, WorkspaceError> {
+        if let Some(folder) = self.swarm_folder(session_id) {
+            return Ok(folder);
+        }
         let project = directory.canonical_path().to_path_buf();
         let Some(placement) = self.inner.tools.placement(session_id)? else {
             return Ok(project);
@@ -197,6 +200,9 @@ impl WorkspaceHost {
     /// its own worktree, else the project folder. `None` when its worktree was
     /// removed or is gone, so nothing is then served from "the working folder".
     pub(crate) fn session_cwd(&self, session_id: &str, project: &Path) -> Option<PathBuf> {
+        if let Some(folder) = self.swarm_folder(session_id) {
+            return Some(folder);
+        }
         match self.inner.tools.placement(session_id) {
             Ok(Some(SessionPlacement {
                 worktree: Some(binding),
@@ -224,6 +230,9 @@ impl WorkspaceHost {
         session_id: &str,
         project: ProjectDirectory,
     ) -> Result<ProjectDirectory, WorkspaceError> {
+        if let Some(folder) = self.swarm_folder(session_id) {
+            return ProjectDirectory::resolve(&folder).map_err(|_| worktree_missing());
+        }
         match self.inner.tools.placement(session_id)? {
             Some(SessionPlacement {
                 worktree: Some(binding),

@@ -56,6 +56,8 @@ export interface LabLiveState {
 
 /** The host registry row plus the native history the fake harness owns. */
 export interface LabSessionRecord {
+  /** A swarm's agent opened as a chat; the others stay out of the catalog. */
+  shown?: boolean;
   id: string;
   workspaceId: string;
   harness: HarnessKind;

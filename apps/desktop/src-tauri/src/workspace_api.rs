@@ -27,6 +27,9 @@ pub(crate) mod work_transfer;
 #[path = "workspace_turn_stop.rs"]
 pub mod turn_stop;
 
+#[path = "workspace_swarm.rs"]
+pub(crate) mod swarm_sessions;
+
 use crate::acp_agents::{AcpAgents, AcpRefusal};
 #[path = "workspace_attachments.rs"]
 pub(crate) mod attachments;
@@ -67,7 +70,7 @@ pub use piui_runtime::workspace_runtime::{
 use remembered_settings::{RememberedSettings, RememberedSettingsStore};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -1016,6 +1019,10 @@ struct LiveState {
 struct TurnCause {
     pending: Option<String>,
     failed: Option<String>,
+    /// The usage limit reported during the running turn, and the one that
+    /// stopped the last turn.
+    pending_limit: Option<String>,
+    limit: Option<String>,
 }
 
 impl TurnCause {
@@ -1025,10 +1032,11 @@ impl TurnCause {
 
     fn turn_ended(&mut self, outcome: TurnOutcome) {
         let said = self.pending.take();
-        self.failed = if outcome == TurnOutcome::Failed {
-            said
+        let limit = self.pending_limit.take();
+        (self.failed, self.limit) = if outcome == TurnOutcome::Failed {
+            (said, limit)
         } else {
-            None
+            (None, None)
         };
     }
 }
@@ -1098,6 +1106,18 @@ impl WorkspaceRuntimeHandle {
             .lock()
             .ok()
             .and_then(|cause| cause.failed.clone())
+    }
+
+    /// When the usage limit that stopped the last turn resets, if its work
+    /// should wait for that.
+    pub fn limit_wait(&self) -> Option<chrono::DateTime<chrono::Utc>> {
+        let limit = self.host.usage_limit(&self.session_id)?;
+        crate::limit_wait::worth_waiting(&limit, chrono::Utc::now())
+    }
+
+    /// One more message in the same chat, without the task's inputs.
+    pub async fn send(&self, text: String, mode: PromptMode) -> Result<(), WorkspaceError> {
+        self.host.send(&self.session_id, text, mode).await
     }
 
     pub async fn final_result(
@@ -1465,6 +1485,10 @@ struct WorkspaceHostInner {
     /// Settings a person confirmed for a chat; re-applied when it reopens.
     settings: RememberedSettingsStore,
     transfers: work_transfer::Bindings,
+    /// Live sessions of swarms (ADR-104) and whether a person reads each.
+    swarm: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// Swarm sessions a person opened as a chat since the start.
+    swarm_shown: Mutex<HashSet<String>>,
     /// Test builds only: replaces native harness resolution with a test
     /// adapter that still runs the production bridge runner and transport.
     #[cfg(test)]
@@ -1517,6 +1541,8 @@ impl WorkspaceHost {
                 tools: crate::session_placement::SessionTools::open(app_data_dir)?,
                 settings: RememberedSettingsStore::open(app_data_dir)?,
                 transfers: work_transfer::Bindings::new(app_data_dir),
+                swarm: Mutex::new(HashMap::new()),
+                swarm_shown: Mutex::new(HashSet::new()),
                 #[cfg(test)]
                 test_spawner: Mutex::new(None),
             }),
@@ -2418,7 +2444,10 @@ impl WorkspaceHost {
             && record.permission_mode == PermissionMode::Native)
             .then(|| self.inner.browser_forms.lock().ok()?.clone())
             .flatten();
-        let sidekick = fusion.as_ref().is_some_and(|setup| setup.sidekick);
+        // Both run unattended on their own (ADR-043, ADR-104): no board, no
+        // plugin or person's MCP servers, no work past the turn.
+        let swarm = self.in_swarm(&record.id);
+        let sidekick = swarm || fusion.as_ref().is_some_and(|setup| setup.sidekick);
         // A shell-less Claude Code sidekick gets an enforced built-in tool set
         // (no shell, no MCP), new and reopened alike (ADR-076).
         let allowed_tools = match (sidekick, record.harness) {
@@ -2594,6 +2623,8 @@ impl WorkspaceHost {
                 },
                 background_tasks: (sidekick || plain_transferred_claude).then_some(false),
                 coordination: coordinator.is_some(),
+                // The Nano source needs a process of its own.
+                swarm: swarm && !nano_source,
                 plugin_mcp_servers,
                 daemon_socket: isolated_daemon_socket(
                     record.harness,
@@ -2936,6 +2967,9 @@ impl WorkspaceHost {
         let live = lock(&self.inner.live)?;
         let mut sessions = Vec::with_capacity(records.len());
         for record in records {
+            if !self.swarm_listed(&record) {
+                continue;
+            }
             let status = live
                 .get(&record.id)
                 .and_then(|slot| lock(&slot.state.status).ok().map(|value| *value))
@@ -3006,6 +3040,13 @@ impl WorkspaceHost {
         self.send_outcome(session_id, text, mode)
             .await
             .map_err(SendFailure::into_error)
+    }
+
+    /// The usage limit that stopped the last turn, in the bridge's own words.
+    pub(crate) fn usage_limit(&self, session_id: &str) -> Option<String> {
+        let (_, state) = self.live_runtime(session_id).ok().flatten()?;
+        let cause = state.turn_cause.lock().ok()?;
+        cause.limit.clone()
     }
 
     /// [`Self::send`] with the outcome the Fusion broker needs (ADR-076): a
@@ -3620,6 +3661,7 @@ impl WorkspaceHost {
             native_subagents: None,
             background_tasks: None,
             coordination: false,
+            swarm: false,
             plugin_mcp_servers: Vec::new(),
             daemon_socket: None,
             package_root: None,
@@ -5252,6 +5294,7 @@ pub(crate) fn catalog_probe_config(
         native_subagents: None,
         background_tasks: None,
         coordination: false,
+        swarm: false,
         plugin_mcp_servers: Vec::new(),
         daemon_socket,
         package_root: None,
@@ -5506,6 +5549,8 @@ pub(crate) async fn dispatch_workspace_command(
         host.workspace.wait_for_pending_start(session_id).await;
         let _operation = host.live_runtime_operation_gate.lock().await;
         let record = host.workspace.record(session_id)?;
+        // Before the snapshot, so no event falls between the two.
+        host.workspace.swarm_viewed(&record);
         let snapshot = if !host.safe_mode && host.workspace.live_runtime(session_id)?.is_some() {
             verified_project_directory(host, &record.workspace_id, true)?;
             host.workspace.snapshot(session_id).await?
@@ -5846,6 +5891,11 @@ fn spawn_event_forwarder(forwarding: EventForwarding) -> JoinHandle<()> {
                 },
                 NativeEvent::Block { block } => {
                     mark_materialized(&inner, &state, &session_id);
+                    if let Some(limit) = crate::limit_wait::usage_limit(&block)
+                        && let Ok(mut cause) = state.turn_cause.lock()
+                    {
+                        cause.pending_limit = Some(limit.to_owned());
+                    }
                     WorkspaceEventPayload::Block { block }
                 }
                 NativeEvent::HistoryPage { blocks } => {
@@ -5906,9 +5956,7 @@ fn spawn_event_forwarder(forwarding: EventForwarding) -> JoinHandle<()> {
                     // outcome; it is recorded with this turn before observers
                     // see the outcome, and a turn that ended any other way
                     // owns no error.
-                    if state.reports_turn_cause
-                        && let Ok(mut cause) = state.turn_cause.lock()
-                    {
+                    if let Ok(mut cause) = state.turn_cause.lock() {
                         cause.turn_ended(outcome);
                     }
                     // A finished turn's usage is durable before any observer

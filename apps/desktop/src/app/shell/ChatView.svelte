@@ -18,6 +18,7 @@
   import { statusLabel } from '../../features/workspace/workspaceState';
   import { Badge, Button, EmptyState, IconButton, Menu, Skeleton, matchesShortcut, toasts } from '../../lib/ui';
   import type { ConversationMessageAction } from '../../../../../contracts/conversation-presentation-v1';
+  import { SWARM_RUN_PREFIX } from '../../../../../contracts/swarm-v1';
   import { WORK_TRANSFER_STATUS_COMMAND } from '../../../../../contracts/work-transfer-status-v1';
   import { HISTORY_MISSING_TEXT } from '../../host-api/workspaceClient';
   import { readWorkspaceHistory } from '../../host-api/workspaceHistory';
@@ -27,6 +28,8 @@
   import { remotePhone } from '../nano/remotePhone.svelte';
   import ChatDetails from './ChatDetails.svelte';
   import ChatComposer from '../chat/ChatComposer.svelte';
+  import LimitNotice from '../chat/LimitNotice.svelte';
+  import { limitContinue } from '../chat/limitContinue.svelte';
   import { macros } from '../macros/macros.svelte';
   import { echoBlocks, steerEchoes, visibleEchoes } from '../chat/steerEcho.svelte';
   import ExtensionSurface from '../chat/extensions/ExtensionSurface.svelte';
@@ -37,6 +40,7 @@
   import { ChatFilesStore } from '../chat/files/chatFiles.svelte';
   import { createChatFilePlacer } from '../chat/files/placeChatFiles';
   import { errorMessage } from '../workspaceStore.svelte';
+  import { limitReset } from '../../shared/conversation/usageLimit';
   import { piProviderError } from '../chat/piProviderError';
   import { hasActiveComputerUseRequest, sessionActivity } from '../chat/activity/sessionActivity';
   import SearchIcon from '@lucide/svelte/icons/search';
@@ -144,6 +148,13 @@
   // The selected chat reports through the store's single fields, a chat in a pane through its own.
   const loadingNow = $derived(store.loadingFor(sessionId));
   const loadError = $derived(store.errorFor(sessionId));
+  // A run continues its own agents, a lead its sidekick, and a page that is
+  // only watching from elsewhere may be closed by then.
+  const limit = $derived.by(() => {
+    if (!snapshot || snapshot.session.runId || store.safeMode || remoteMode || fusion?.role === 'sidekick') return undefined;
+    const reset = limitReset(snapshot);
+    return reset !== undefined && (reset > Date.now() || limitContinue.waiting[sessionId] === reset) ? reset : undefined;
+  });
   const workStatus = $derived(sessionWorkStatus(session, snapshot,
     loadingNow || !!loadError || store.safeMode || store.hasEventGap(sessionId),
     canReadWorkRecovery ? nanoWorkRecovery.confirmed(sessionId) : null, remoteMode, $pairedDeviceName,
@@ -652,6 +663,9 @@
             {#each snapshot.approvals as approval (approval.id)}
               <ApprovalCard {approval} session={snapshot.session} />
             {/each}
+            {#if limit !== undefined}
+              <LimitNotice sessionId={snapshot.session.id} reset={limit} snapshot={() => store.snapshots[sessionId]} />
+            {/if}
             <FusionNotice code={sidekickToolNotice(notices)} />
             <SettingsNotice {notices} />
             {#if boardProject}
@@ -674,6 +688,11 @@
                   {@const leadId = fusion.leadSessionId}
                   <Button size="sm" variant="ghost" onclick={() => void store.openSession(leadId)}>{$t('Open lead chat')}</Button>
                 {/if}
+              </p>
+            {:else if session.runId?.startsWith(SWARM_RUN_PREFIX)}
+              <p class="notice">
+                {$t('This agent works for a swarm.')}
+                <Button size="sm" variant="ghost" onclick={() => store.openRun(session.workspaceId, session.runId)}>{$t('Open swarm')}</Button>
               </p>
             {:else if snapshot.session.status === 'closed' && placements.get(session.id)?.worktree?.state === 'removed'}
               <p class="notice">{$t("This chat's worktree was removed. Its history stays readable; start a new chat to keep working.")}</p>

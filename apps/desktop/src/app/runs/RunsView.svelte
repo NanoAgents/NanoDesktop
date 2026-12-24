@@ -8,9 +8,10 @@
   import { onMount, untrack } from 'svelte';
   import { hostSupports, pipelineSectionAvailable, remoteMode } from '../nano/remoteMode';
   import { remoteRunSupported } from '../pipelines/remotePolicy';
-  import { t } from '../../features/locale/language';
+  import { language, t } from '../../features/locale/language';
   import type { OrchestrationClient, OrchestrationRunV6 } from '../../host-api/orchestrationClient';
   import { Badge, Button, Dialog, EmptyState, IconButton, Popover, Segmented, Skeleton, Spinner, StatusDot } from '../../lib/ui';
+  import { limitReset, resetTime } from '../../shared/conversation/usageLimit';
   import FileInput from '@lucide/svelte/icons/file-input';
   import RunInputsView from './RunInputsView.svelte';
   import { useWorkspace } from '../shell/context';
@@ -109,6 +110,8 @@
     const snapshot = store.snapshots[sessionId];
     if (!snapshot) return '';
     if (snapshot.approvals.length) return $t('Waiting for your approval');
+    const reset = limitReset(snapshot);
+    if (reset !== undefined) return $t('Waits until {0}', [resetTime(reset, Date.now(), $language)]);
     let live: (typeof snapshot.blocks)[number] | undefined;
     for (let index = snapshot.blocks.length - 1; index >= 0 && !live; index -= 1) {
       if (snapshot.blocks[index]?.status === 'streaming') live = snapshot.blocks[index];

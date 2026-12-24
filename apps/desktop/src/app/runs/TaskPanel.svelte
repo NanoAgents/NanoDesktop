@@ -11,7 +11,7 @@
   import ScriptEditor from '../pipelines/code/ScriptEditor.svelte';
   import { hostSupports, remoteMode } from '../nano/remoteMode';
   import { remoteRunSupported } from '../pipelines/remotePolicy';
-  import { t } from '../../features/locale/language';
+  import { language, t } from '../../features/locale/language';
   import { reasoningLabel } from '../../features/locale/reasoningLabel';
   import { onDestroy } from 'svelte';
   import { readWorkspaceHistory } from '../../host-api/workspaceHistory';
@@ -22,6 +22,7 @@
   import type { SessionSnapshot } from '../../host-api/workspaceClient';
   import { usageTotal } from '../../features/orchestration/runUsage';
   import { Badge, Button, Checkbox, Dialog, EmptyState, IconButton, Spinner, Tabs } from '../../lib/ui';
+  import { limitReset, resetTime } from '../../shared/conversation/usageLimit';
   import Transcript from '../chat/transcript/Transcript.svelte';
   import Blocks from '@lucide/svelte/icons/blocks';
   import Workflow from '@lucide/svelte/icons/workflow';
@@ -92,6 +93,8 @@
   const mappings = $derived(subpipeline ? Object.entries(subpipeline.inputs) : []);
   const sessionId = $derived(script || pluginNode || subpipeline ? undefined : record?.execution?.id);
   const snapshot = $derived(sessionId ? snapshotFor(sessionId) : undefined);
+  const reset = $derived(snapshot ? limitReset(snapshot) : undefined);
+  const waits = $derived(reset === undefined ? '' : resetTime(reset, Date.now(), $language));
   // A run's agent history is read-only here: messages can be copied, nothing more.
   const copied = new CopyFeedback();
   onDestroy(() => copied.dispose());
@@ -182,7 +185,7 @@
   <div class="summary">
     <Badge tone={STEP_TONE[shown] === 'accent' ? 'accent' : STEP_TONE[shown]}>
       {#if shown === 'running'}<Spinner size={10} />{/if}
-      {$t(STEP_LABEL[shown])}
+      {waits && shown === 'running' ? $t('Waits until {0}', [waits]) : $t(STEP_LABEL[shown])}
     </Badge>
     {#if view.attempts.length}
       <div class="attempts" role="group" aria-label={$t('Attempts')}>

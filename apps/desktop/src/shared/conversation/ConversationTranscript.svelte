@@ -3,6 +3,7 @@
   import { answerText, setAnswerSource } from './answerSource';
   import { stripServiceMarkup } from './serviceMarkup';
   import CompactionNote from './CompactionNote.svelte';
+  import { isUsageLimit, limitText } from './usageLimit';
   import FullAnswerNotice from './FullAnswerNotice.svelte';
   import { onDestroy, tick, untrack, type Snippet } from 'svelte';
   import Route from '@lucide/svelte/icons/route';
@@ -1056,6 +1057,11 @@
               <div class="notice notice--error" role="note">
                 <TriangleAlert size={15} />
                 <div><strong>{block.label || $t('Runtime notice')}</strong>{#if block.text || block.safeSummary}<p>{block.text ?? block.safeSummary}</p>{/if}</div>
+              </div>
+            {:else if isUsageLimit(block) && block.text}
+              <div class="notice" class:notice--error={block.status === 'failed'} role="note">
+                <TriangleAlert size={15} />
+                <div><p>{limitText(block.text, language, $t)}</p></div>
               </div>
             {:else if block.kind === 'compaction'}
               <CompactionNote {block} />

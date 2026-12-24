@@ -34,6 +34,7 @@ mod harness_configuration;
 mod harness_connect_api;
 mod harness_registry_api;
 mod interactive_answers;
+mod limit_wait;
 mod linux_media_permission;
 mod nano;
 mod navigation_guard;
@@ -62,6 +63,7 @@ mod session_tools_contract_tests;
 mod session_tools_test_support;
 mod state;
 mod subpipelines;
+mod swarm;
 mod teammates_api;
 mod terminal;
 mod workspace_api;
@@ -1017,6 +1019,10 @@ pub fn run() -> Result<(), tauri::Error> {
                 .map_err(|_| std::io::Error::other("Could not open the Fusion pairs"))?;
             state.workspace.set_fusion_hooks(fusion_service.hooks());
             app.manage(fusion_service.clone());
+            app.manage(
+                swarm::open(app.handle(), &app_data_dir)
+                    .map_err(|_| std::io::Error::other("Could not open the agent swarms"))?,
+            );
             let session_links_service =
                 session_links::SessionLinksService::open(app.handle(), &app_data_dir)
                     .map_err(|_| std::io::Error::other("Could not open the linked chats"))?;
@@ -1163,6 +1169,7 @@ pub fn run() -> Result<(), tauri::Error> {
             pipeline_library::pipeline_library_v1,
             board::board_command_v1,
             fusion::fusion_command_v1,
+            swarm::swarm_command_v1,
             session_links::session_links_command_v1,
             teammates_api::teammates_command_v1,
             harness_registry_api::harness_registry_v1,

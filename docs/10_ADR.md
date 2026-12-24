@@ -2233,3 +2233,10 @@ Sidebar rows lose chevrons, bold project names and right-edge status, so titles 
 becomes an icon beside the account, and a download button appears left of it while an update is
 offered (still confirmed before installing). Automatic update checks are on until the person turns
 them off, amending ADR-039. See [the decision](adr/103-calm-sidebar-and-update-button.md).
+
+## ADR-104 — Agent Swarm
+
+A swarm runs many independent tasks on a list of rows, each a harness, a model and a share; one row is enough. The
+host owns the queue, shares, limits, copies and merge, a lead model is optional, and every attempt is an ordinary
+native session. Pipelines, chats and Fusion gain the same handling of usage limits, and pipelines the memory check.
+See [the decision](adr/104-agent-swarm.md).

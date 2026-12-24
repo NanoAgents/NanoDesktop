@@ -1734,6 +1734,28 @@ test("maps the 0.153+ and 0.163+ turn errors to fixed summaries", async () => {
   }
 });
 
+test("a usage limit names when it resets, before the turn ends and only when Codex knows", async () => {
+  const reset = Math.floor(Date.now() / 1000) + 3600;
+  for (const [args, text] of [
+    [[`--limit-reset=${reset}`], `A Codex usage limit prevents this turn. It resets at ${new Date(reset * 1000).toISOString()}.`],
+    [["--limit-reset=1000"], undefined],
+    [[], undefined],
+  ]) {
+    const events = [];
+    const adapter = await createCodexAdapter({ ...config, runtimeArgs: [fixture, ...args] }, (event) => events.push(event));
+    try {
+      await adapter.prompt({ text: "rate limit fixture", mode: "prompt" });
+      await waitFor(() => events.some((event) => event.type === "turnCompleted") && adapter.snapshot().status === "idle");
+      const limits = adapter.snapshot().blocks.filter((block) => block.label === "Usage limit");
+      assert.deepEqual(limits.map((block) => [block.kind, block.status, block.text]), text ? [["custom", "failed", text]] : []);
+      if (text) {
+        const block = events.findIndex((event) => event.type === "block" && event.block.label === "Usage limit");
+        assert.ok(block >= 0 && block < events.findIndex((event) => event.type === "turnCompleted"), "known before the turn ends");
+      }
+    } finally { await adapter.dispose(); }
+  }
+});
+
 test("a turn Codex retries itself reports no error, and a failed one reports its cause once and stays usable", async () => {
   for (const [text, errors, outcome] of [
     ["retry fixture", [], "succeeded"],

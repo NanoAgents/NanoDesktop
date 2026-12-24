@@ -4018,6 +4018,7 @@ dependencies = [
  "piui-plugins",
  "piui-remote-host",
  "piui-runtime",
+ "piui-swarm",
  "png 0.18.1",
  "rfd",
  "rusqlite",
@@ -4208,6 +4209,20 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tar",
+ "tempfile",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "piui-swarm"
+version = "0.3.45"
+dependencies = [
+ "chrono",
+ "rusqlite",
+ "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",

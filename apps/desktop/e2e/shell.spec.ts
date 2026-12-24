@@ -138,7 +138,7 @@ test.describe('shell navigation', () => {
     await more.focus();
     await page.keyboard.press('Enter');
     const menu = page.getByRole('menu');
-    await expect(menu.getByRole('menuitem')).toHaveText(['Agents', 'Teams', 'Step lists', 'Session history']);
+    await expect(menu.getByRole('menuitem')).toHaveText(['Agents', 'Teams', 'Step lists', 'Swarms', 'Session history']);
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
     await expect(more).toBeFocused();

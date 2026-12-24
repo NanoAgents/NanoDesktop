@@ -6,7 +6,19 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
-No changes yet.
+### Agent Swarm
+
+- New mode beside Fusion: many agents work through independent tasks at once. Add any harnesses and models to the list and set each one's share with a slider; one is enough.
+- A lead model can split the goal and write the result, or you give the task list. Failed tasks can go to stronger models, finished ones to a reviewer.
+- Agents edit their own copies of the project, up to 100 at a time; the merged result reaches the project folder when you apply it.
+- A subscription that meets its limit pauses until it resets, or its work goes to the other models.
+
+### Pipelines, chats and Fusion
+
+- A pipeline step stopped by a usage limit waits for the reset, up to six hours, and goes on in the same chat.
+- A chat stopped by a usage limit shows when it resets and can continue by itself.
+- A Fusion lead learns which limit stopped its sidekick and when it resets.
+- Parallel pipeline steps wait for free memory, and one Codex step that fails to start no longer stops the others.
 
 ## [0.3.45] - 2026-12-23
 

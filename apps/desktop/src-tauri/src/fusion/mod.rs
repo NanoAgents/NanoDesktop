@@ -71,7 +71,7 @@ impl FusionService {
         let broker = FusionBroker::new(
             Arc::new(TauriFusionHost { app: app.clone() }),
             Arc::new(store),
-            codex_sandbox_configured(),
+            logic::codex_sandbox_configured(),
         );
         let events = app.clone();
         broker.set_notifier(Arc::new(move |lead: &str, revision: u64| {
@@ -99,20 +99,6 @@ impl FusionService {
         let broker = self.broker.clone();
         tauri::async_runtime::spawn(async move { broker.resume_deliveries().await });
     }
-}
-
-/// Whether a Codex sidekick may write: on Windows only with the native
-/// sandbox configured (`[windows] sandbox`, Fusion spike S6). Read-only;
-/// PiUI never writes the person's Codex configuration.
-fn codex_sandbox_configured() -> bool {
-    if !cfg!(windows) {
-        return true;
-    }
-    let home = std::env::var_os("CODEX_HOME")
-        .map(std::path::PathBuf::from)
-        .or_else(|| std::env::var_os("USERPROFILE").map(|home| Path::new(&home).join(".codex")));
-    home.and_then(|home| std::fs::read_to_string(home.join("config.toml")).ok())
-        .is_some_and(|toml| logic::codex_windows_sandbox_configured(&toml))
 }
 
 struct FusionSessions {
@@ -527,6 +513,13 @@ impl FusionHost for TauriFusionHost {
                 .find(|block| block.kind == BlockKind::Assistant && block.text.is_some())
                 .and_then(|block| block.text.map(|text| (block.id, text))))
         })
+    }
+
+    fn usage_limit(&self, session_id: &str) -> Option<String> {
+        self.app
+            .state::<HostState>()
+            .workspace
+            .usage_limit(session_id)
     }
 
     fn answer(

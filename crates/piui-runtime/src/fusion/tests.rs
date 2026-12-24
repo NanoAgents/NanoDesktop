@@ -431,6 +431,7 @@ fn report(body: &str) -> SidekickReport {
                 output: None,
                 cache_read: None,
             },
+            limit: None,
         },
     }
 }
@@ -1151,6 +1152,8 @@ struct FakeHost {
     commands: Mutex<Option<Vec<FactCommand>>>,
     /// The `(session, brief, round)` of every `round_commands` call.
     commands_calls: Mutex<Vec<(String, String, String)>>,
+    /// What `usage_limit` reports for every session.
+    limit: Mutex<Option<String>>,
 }
 
 impl FakeHost {
@@ -1243,6 +1246,10 @@ fn ready<T: Send + 'static>(value: T) -> HostFuture<T> {
 }
 
 impl FusionHost for Arc<FakeHost> {
+    fn usage_limit(&self, _session_id: &str) -> Option<String> {
+        self.limit.lock().unwrap().clone()
+    }
+
     fn launch_sidekick(&self, launch: SidekickLaunch) -> HostFuture<Result<(), HostFailure>> {
         if self.fail_launch.load(Ordering::Acquire) {
             return ready(Err(HostFailure::SignInRequired));
@@ -3347,6 +3354,39 @@ async fn the_busy_refusal_and_the_progress_text_follow_auto_delivery() {
         "{message}"
     );
     assert!(!message.contains("delivered to you"), "{message}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_round_stopped_by_a_usage_limit_tells_the_lead_when_it_resets() {
+    const LIMIT: &str =
+        "A Codex usage limit prevents this turn. It resets at 2026-12-24T15:00:00.000Z.";
+    let fixture = fixture();
+    *fixture.host.limit.lock().unwrap() = Some(LIMIT.into());
+    let _ = fixture.call("call-1", brief(false, 0)).await;
+    let sidekick = fixture.host.sidekick_id();
+    fixture.host.complete(&sidekick, None, TurnOutcome::Failed);
+    let (failed, _) = fixture.call("call-2", wait_op("r1", 30)).await;
+    assert_eq!(failed["report"]["facts"]["outcome"], json!("failed"));
+    assert_eq!(failed["report"]["facts"]["limit"], json!(LIMIT));
+    let text = failed["text"].as_str().unwrap();
+    assert!(
+        text.contains(&format!("stopped by a usage limit: {LIMIT}\n")),
+        "{text}"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_round_that_succeeded_reports_no_usage_limit() {
+    let fixture = fixture();
+    *fixture.host.limit.lock().unwrap() = Some("An earlier limit.".into());
+    let _ = fixture.call("call-1", brief(false, 0)).await;
+    let sidekick = fixture.host.sidekick_id();
+    fixture
+        .host
+        .complete(&sidekick, Some("STATUS: done"), TurnOutcome::Succeeded);
+    let (done, _) = fixture.call("call-2", wait_op("r1", 30)).await;
+    assert!(done["report"]["facts"].get("limit").is_none());
+    assert!(!done["text"].as_str().unwrap().contains("usage limit"));
 }
 
 #[tokio::test(start_paused = true)]

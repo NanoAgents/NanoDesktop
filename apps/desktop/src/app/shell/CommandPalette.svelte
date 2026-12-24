@@ -5,6 +5,7 @@
   import SquareSlash from '@lucide/svelte/icons/square-slash';
   import InboxIcon from '@lucide/svelte/icons/inbox';
   import Workflow from '@lucide/svelte/icons/workflow';
+  import Network from '@lucide/svelte/icons/network';
   import CirclePlay from '@lucide/svelte/icons/circle-play';
   import AlarmClock from '@lucide/svelte/icons/alarm-clock';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
@@ -163,6 +164,11 @@
                 <Command.Item class="palette__item" value="action:automations" keywords={[$t('Open automations'), 'automations', 'automation', 'schedules', 'triggers']} onSelect={() => run(() => store.navigate({ name: 'pipelines', section: 'schedules' }))}>
                   <AlarmClock size={15} /><span>{$t('Open automations')}</span>
                 </Command.Item>
+                {/if}
+                {#if !remoteMode && !interfaceMode.hides('swarm')}
+                  <Command.Item class="palette__item" value="action:swarms" keywords={[$t('Open swarms'), 'swarm', 'swarms', 'рой']} onSelect={() => run(() => store.navigate({ name: 'swarm' }))}>
+                    <Network size={15} /><span>{$t('Open swarms')}</span>
+                  </Command.Item>
                 {/if}
                 {#if historyWorkspaceId && !interfaceMode.hides('history')}
                   <Command.Item class="palette__item" value="action:history" keywords={[$t('Open session history'), 'history', 'sessions', 'branches', 'pi']} onSelect={() => run(() => store.navigate({ name: 'history', workspaceId: historyWorkspaceId }))}>

@@ -84,6 +84,10 @@
     /* Low enough that the list a space opens (up to 360px) fits above the composer. */
     padding: clamp(40px, 34vh, 360px) 0 var(--piui-space-12);
   }
+  /* The composition of a swarm is tall; the message field stays in sight under it. */
+  .home__inner:has(:global(.swarm-picker)) {
+    padding: var(--piui-space-6) 0;
+  }
   /* A short window has no room to spare: the menu then shrinks or opens below the composer. */
   @media (max-height: 520px) {
     .home__inner { padding-top: clamp(24px, 14vh, 140px); }

@@ -231,6 +231,8 @@ export interface SidekickFactsV1 {
   };
   approvals: { source: FactSourceV1; requested: number };
   tokens: { source: FactSourceV1; input?: number; output?: number; cacheRead?: number };
+  /** The usage limit that failed the round and when it resets, in the harness bridge's fixed words. */
+  limit?: string;
 }
 
 /** The parsed report sections; the full body stays available through `report`. */

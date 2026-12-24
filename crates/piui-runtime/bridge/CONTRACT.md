@@ -468,6 +468,16 @@ stay strict):
   transport failure: the frame is treated as unrecognized, the session continues.
   Unknown terminal outcomes still fail the affected operation.
 
+## Usage limits
+
+A turn the provider's usage limit stopped emits, before its error, one block
+`{kind:'custom', label:'Usage limit', status:'failed', text}` in the bridge's fixed
+words, ending with `It resets at <ISO time>.` when the provider reported one. The
+host (`limit_wait.rs`) and the UI (`usageLimit.ts`) read only this block; a limit
+that is merely close has another status. Claude takes the time from
+`rate_limit_event`, Codex from `account/rateLimits/updated` (the latest reset among
+windows used up). A later limit in the same session is reported again.
+
 ## Codex (`codex.mjs`, harness `codex`)
 
 Drives the user's installed `@openai/codex` (`node bin/codex.js app-server --stdio
@@ -477,6 +487,18 @@ Drives the user's installed `@openai/codex` (`node bin/codex.js app-server --std
 standalone `codex` executable, with the inherited `CODEX_HOME`. Frames are LF JSON
 without a `jsonrpc` member; `initialize` negotiates `experimentalApi:true,
 requestAttestation:false`.
+
+**Shared process (`codex-pool.mjs`).** The managed sessions of one pipeline
+workspace share an app-server, and so do the agents of all swarms; ordinary chats and Fusion do
+not. `account/rateLimits/updated` goes to every session of the pool. Closing a
+session without a running turn leaves the process to the others and drops the
+requests it has not sent; a turn that its request started meanwhile is stopped
+first. A turn that cannot be stopped, or a request without an answer, still ends
+the whole process. `turn/interrupt` goes ahead of queued requests.
+
+**Swarm threads** start read-only and are raised with `thread/settings/update`:
+`thread/start` with a folder and write access writes project trust into the
+person's global `config.toml`.
 
 **Feature switches follow the installed CLI.** An unknown `--disable` name is a hard
 CLI error before `initialize`, so the bridge first reads `codex features list` and

@@ -7,6 +7,7 @@ use crate::api::verified_project_directory;
 #[cfg(test)]
 use crate::harness_configuration::PI_NATIVE_TOOL_NAMES;
 use crate::harness_configuration::{LaunchPolicy, launch_policy, one_shot_launch_policy};
+use crate::limit_wait::step_outcome;
 use crate::orchestration_api::{
     AgentRequestAdmission, AgentToolOperation, AgentToolRequest, ManagedAgentContext,
     ORCHESTRATION_EVENT_V4, OrchestrationApiState, OrchestrationRunChangedEventV4, WorkbenchCaller,
@@ -48,6 +49,18 @@ use tokio::sync::{Mutex as AsyncMutex, Notify, watch};
 // NativeRuntime uses this bound for interrupt admission. The scheduler uses the
 // same established bound when waiting for proof that the admitted turn stopped.
 const INTERRUPT_PROOF_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// What must be free to start one more agent beside running ones: its own
+/// memory and what the computer needs to stay responsive (the reserve of
+/// swarms, ADR-104).
+const AGENT_MEMORY: u64 = 1_800 << 20;
+const MEMORY_LOOK: Duration = Duration::from_secs(5);
+const MEMBER_LOOK: Duration = Duration::from_secs(2);
+
+/// An unknown amount never holds work back.
+fn fits(running: usize, available: Option<u64>) -> bool {
+    running == 0 || available.is_none_or(|bytes| bytes >= AGENT_MEMORY)
+}
 
 /// Task failure code of a native start that the harness refused at its login
 /// check (Claude Code signed out or not on a Claude subscription). Nothing was
@@ -105,9 +118,12 @@ impl OrchestrationSchedulerError {
 }
 
 #[derive(Clone)]
-struct ActiveExecution {
-    handle: WorkspaceRuntimeHandle,
-    cancelling: Arc<AtomicBool>,
+pub(crate) struct ActiveExecution {
+    pub handle: WorkspaceRuntimeHandle,
+    pub cancelling: Arc<AtomicBool>,
+    /// Its turn was stopped by a usage limit and nothing runs until that
+    /// limit resets.
+    pub waiting: Arc<AtomicBool>,
 }
 
 /// How a host-executed script ended, as proof for cancellation (v6.2).
@@ -213,6 +229,8 @@ struct SchedulerInner {
     completed: Mutex<HashMap<String, WorkspaceRuntimeHandle>>,
     run_gates: Mutex<RunGateMap>,
     cancelling_runs: Mutex<HashSet<RunKey>>,
+    /// Runs with a ready step that waits for free memory.
+    short_of_memory: Mutex<HashSet<RunKey>>,
     /// When automations were last resumed in this process (host v7.2).
     /// Occurrences that came due while paused count as missed, exactly like
     /// ones that came due while PiUI was closed.
@@ -571,6 +589,11 @@ impl OrchestrationScheduler {
                         return Err(error);
                     }
                 };
+                if !self.has_room() {
+                    drop(_operation);
+                    self.schedule_when_memory_frees(app, workspace_id, run_id);
+                    return Ok(());
+                }
                 let reserved_session_id = host.workspace.allocate_orchestration_session_id();
                 let lease = api
                     .lease_next_scheduled_task(
@@ -859,6 +882,12 @@ impl OrchestrationScheduler {
                     evidence.push((cancel, Some(active), None));
                     continue;
                 }
+                // Nothing runs, and its watcher starts nothing once
+                // `cancelling` is set.
+                if active.waiting.load(Ordering::Acquire) {
+                    evidence.push((cancel, Some(active), Some(TurnOutcome::Interrupted)));
+                    continue;
+                }
                 active.handle.interrupt().await
             };
             let outcome = if interrupt_result.is_ok() {
@@ -1073,14 +1102,12 @@ impl OrchestrationScheduler {
         {
             self.emit_run_invalidation(app, workspace_id, &updated);
         }
-        let cancelling = Arc::new(AtomicBool::new(false));
-        if let Err(error) = self.insert_active(
-            session_id.clone(),
-            ActiveExecution {
-                handle: handle.clone(),
-                cancelling: Arc::clone(&cancelling),
-            },
-        ) {
+        let execution = ActiveExecution {
+            handle: handle.clone(),
+            cancelling: Arc::default(),
+            waiting: Arc::default(),
+        };
+        if let Err(error) = self.insert_active(session_id.clone(), execution.clone()) {
             let _ = handle.close().await;
             drop(operation);
             self.mark_execution_uncertain(app, workspace_id, &launch)
@@ -1122,8 +1149,7 @@ impl OrchestrationScheduler {
                     app,
                     workspace_id,
                     launch,
-                    handle,
-                    cancelling,
+                    execution,
                     &mut turns,
                     baseline_generation,
                 )
@@ -1138,15 +1164,17 @@ impl OrchestrationScheduler {
         app: AppHandle<R>,
         workspace_id: String,
         launch: piui_orchestration::LaunchRequest,
-        handle: WorkspaceRuntimeHandle,
-        cancelling: Arc<AtomicBool>,
+        execution: ActiveExecution,
         turns: &mut watch::Receiver<TurnState>,
         baseline_generation: u64,
     ) {
-        let outcome = wait_for_terminal_outcome(turns, baseline_generation).await;
-        if outcome == Ok(TurnOutcome::Interrupted) && cancelling.load(Ordering::Acquire) {
+        let host = app.state::<HostState>();
+        let Some(outcome) =
+            step_outcome(&host, &workspace_id, &execution, turns, baseline_generation).await
+        else {
             return;
-        }
+        };
+        let handle = execution.handle;
         let native_result = if outcome == Ok(TurnOutcome::Succeeded) {
             handle.final_result().await.ok()
         } else {
@@ -1711,11 +1739,32 @@ impl OrchestrationScheduler {
             let Ok(mut caller_turns) = caller.handle.subscribe_turns() else {
                 return coordinator_failure("runtime-unavailable");
             };
-            if wait_for_observed_turn(&mut target, &mut caller_turns)
-                .await
-                .is_err()
-            {
-                return coordinator_failure("wait-cancelled");
+            let asked_in = caller_turns.borrow().generation;
+            let mut seen = 0;
+            loop {
+                tokio::select! {
+                    observed = wait_for_observed_turn(&mut target, &mut caller_turns, seen) => {
+                        if observed.is_err() {
+                            return coordinator_failure("wait-cancelled");
+                        }
+                        // A member stopped by a usage limit goes on after its reset.
+                        if !active.waiting.load(Ordering::Acquire)
+                            && active.handle.limit_wait().is_none()
+                        {
+                            break;
+                        }
+                        seen = target.borrow().generation;
+                    }
+                    // Its step can be cancelled meanwhile, without a turn.
+                    () = tokio::time::sleep(MEMBER_LOOK), if seen > 0 => {
+                        if self.active(&execution.id).is_err() {
+                            break;
+                        }
+                    }
+                }
+                if caller_turns.borrow().generation != asked_in {
+                    return coordinator_failure("wait-cancelled");
+                }
             }
         }
         let host = app.state::<HostState>();
@@ -1914,6 +1963,36 @@ impl OrchestrationScheduler {
                 let _ = scheduler.schedule_run(&app, &workspace_id, &run_id).await;
             });
         tokio::spawn(future);
+    }
+
+    /// Whether one more agent fits. The first one always starts: with nothing
+    /// running, waiting would free nothing.
+    fn has_room(&self) -> bool {
+        let running = self.inner.active.lock().map_or(0, |active| active.len());
+        fits(running, piui_platform::available_memory())
+    }
+
+    /// Looks again soon; a step that ends meanwhile looks at once.
+    fn schedule_when_memory_frees<R: Runtime>(
+        &self,
+        app: &AppHandle<R>,
+        workspace_id: &str,
+        run_id: &str,
+    ) {
+        let key = (workspace_id.to_owned(), run_id.to_owned());
+        let waits =
+            |runs: &Mutex<HashSet<RunKey>>| runs.lock().is_ok_and(|mut r| r.insert(key.clone()));
+        if !waits(&self.inner.short_of_memory) {
+            return;
+        }
+        let (scheduler, app) = (self.clone(), app.clone());
+        tokio::spawn(async move {
+            tokio::time::sleep(MEMORY_LOOK).await;
+            if let Ok(mut runs) = scheduler.inner.short_of_memory.lock() {
+                runs.remove(&key);
+            }
+            scheduler.spawn_reschedule(app, key.0, key.1);
+        });
     }
 
     fn emit_run_invalidation<R: Runtime>(&self, app: &AppHandle<R>, workspace_id: &str, run: &Run) {
@@ -2134,7 +2213,7 @@ fn workspace_event_publisher<R: Runtime>(app: AppHandle<R>) -> WorkspaceEventPub
     })
 }
 
-fn authorize_live_workspace(
+pub(crate) fn authorize_live_workspace(
     state: &HostState,
     workspace_id: &str,
 ) -> Result<piui_platform::ProjectDirectory, OrchestrationSchedulerError> {
@@ -2511,7 +2590,7 @@ fn native_turn_failure(reason: Option<&str>) -> FailureRecord {
     }
 }
 
-async fn wait_for_terminal_outcome(
+pub(crate) async fn wait_for_terminal_outcome(
     turns: &mut watch::Receiver<TurnState>,
     baseline_generation: u64,
 ) -> Result<TurnOutcome, ()> {
@@ -2527,10 +2606,11 @@ async fn wait_for_terminal_outcome(
 async fn wait_for_observed_turn(
     target: &mut watch::Receiver<TurnState>,
     caller: &mut watch::Receiver<TurnState>,
+    seen: u64,
 ) -> Result<(), ()> {
     let caller_generation = caller.borrow().generation;
     loop {
-        if target.borrow().generation > 0 {
+        if target.borrow().generation > seen {
             return target.borrow().outcome.map(|_| ()).ok_or(());
         }
         tokio::select! {
@@ -3337,13 +3417,21 @@ mod tests {
         next_generation: u64,
     }
 
+    #[test]
+    fn another_agent_starts_only_beside_free_memory_and_the_first_one_always() {
+        assert!(super::fits(0, Some(0)));
+        assert!(!super::fits(1, Some(super::AGENT_MEMORY - 1)));
+        assert!(super::fits(1, Some(super::AGENT_MEMORY)));
+        assert!(super::fits(9, None), "an unknown amount holds nothing back");
+    }
+
     #[tokio::test]
     async fn observed_wait_returns_on_result_and_stops_when_caller_is_cancelled() {
         let mut target = FakeTurnAdapter::new();
         let mut caller = FakeTurnAdapter::new();
         let mut target_rx = target.receiver.clone();
         let mut caller_rx = caller.receiver.clone();
-        let waiter = wait_for_observed_turn(&mut target_rx, &mut caller_rx);
+        let waiter = wait_for_observed_turn(&mut target_rx, &mut caller_rx, 0);
         let completion = async {
             target.accept_prompt_with(TurnOutcome::Succeeded);
         };
@@ -3352,7 +3440,7 @@ mod tests {
 
         let target = FakeTurnAdapter::new();
         let mut target_rx = target.receiver.clone();
-        let waiter = wait_for_observed_turn(&mut target_rx, &mut caller_rx);
+        let waiter = wait_for_observed_turn(&mut target_rx, &mut caller_rx, 0);
         let cancellation = async {
             caller.accept_prompt_with(TurnOutcome::Interrupted);
         };

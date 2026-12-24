@@ -1,6 +1,7 @@
 import Bot from '@lucide/svelte/icons/bot';
 import Info from '@lucide/svelte/icons/info';
 import ListChecks from '@lucide/svelte/icons/list-checks';
+import Network from '@lucide/svelte/icons/network';
 import ScrollText from '@lucide/svelte/icons/scroll-text';
 import UsersRound from '@lucide/svelte/icons/users-round';
 import type { MenuEntry } from '../../lib/ui';
@@ -30,6 +31,9 @@ export function railMore(store: WorkspaceStore, { t, go, onAccess }: Actions): M
       onSelect: () => go(() => store.navigate({ name: 'pipelines', section })),
     })),
   ];
+  if (!interfaceMode.hides('swarm') && !remoteMode) {
+    groups.push([{ label: t('Swarms'), icon: Network, onSelect: () => go(() => store.navigate({ name: 'swarm' })) }]);
+  }
   // Session history of the current project, else the first available folder (same rule as the palette).
   const workspaceId = store.selectedWorkspaceId || (store.catalog.workspaces.find((item) => !item.missing)?.id ?? '');
   if (workspaceId && !interfaceMode.hides('history')) {
