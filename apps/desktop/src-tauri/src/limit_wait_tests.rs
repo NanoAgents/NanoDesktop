@@ -7,7 +7,7 @@ use piui_runtime::workspace_runtime::{
 };
 use std::sync::{Arc, Mutex};
 
-/// `limit:<ms>` meets a usage limit that resets after that time (`limit:`
+/// `die` loses its process mid-turn. `limit:<ms>` meets a usage limit that resets after that time (`limit:`
 /// alone does not say when); any other message is answered.
 const AGENT: &str = r#"
     let status = 'idle';
@@ -24,6 +24,7 @@ const AGENT: &str = r#"
       prompt({ text }) {
         put({kind:'user',label:'You',status:'complete',text});
         setStatus('running');
+        if (text.includes('die')) { setTimeout(() => setStatus('failed'), 50); return {accepted:true}; }
         const limit = /limit:(\d*)/.exec(text);
         if (limit) {
           const resets = limit[1] ? ` It resets at ${new Date(Date.now() + Number(limit[1])).toISOString()}.` : '';
@@ -138,6 +139,14 @@ fn a_step_goes_on_in_its_chat_after_the_limit_resets() {
         let messages = step.messages().await;
         assert_eq!(messages.len(), 2, "{messages:?}");
         assert_eq!(messages[1], CONTINUE);
+    });
+}
+
+#[test]
+fn a_step_whose_agent_process_ends_fails_instead_of_running_forever() {
+    block_on(async {
+        let mut step = Step::start("process-ended", "die").await;
+        assert_eq!(step.outcome().await, Some(Ok(TurnOutcome::Failed)));
     });
 }
 

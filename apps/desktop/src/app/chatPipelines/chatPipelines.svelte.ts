@@ -38,6 +38,12 @@ export interface PipelineLibraryClient {
 }
 
 /** Everything a chat needs to send through one saved pipeline. */
+export interface PipelineStepAccess {
+  readonly id: string;
+  readonly name: string;
+  readonly permissionMode: PermissionMode;
+}
+
 export interface ChatPipelineDetail {
   readonly commandId: string;
   readonly name: string;
@@ -45,6 +51,8 @@ export interface ChatPipelineDetail {
   readonly pipelineId: string;
   readonly inputs: readonly PipelineInput[];
   readonly accepts: boolean;
+  /** The steps an agent runs, with the permissions each one really gets. */
+  readonly steps?: readonly PipelineStepAccess[];
   /** The agent that answers and then continues the chat. */
   readonly reply?: { readonly stepName: string; readonly harness: HarnessKind; readonly model?: WorkspaceModel };
 }
@@ -206,7 +214,13 @@ export class ChatPipelinesStore {
       if (!pipeline || !team) throw new ChatPipelineError('This pipeline is no longer saved. Choose another one.');
       const step = replyStep(pipeline.value.steps);
       const member = step ? team.value.members.find((item) => item.id === step.assignedMemberId) : undefined;
-      const profile = member ? await this.client.orchestration_get_profile_v6({ workspaceId, id: member.profileId }) : null;
+      const profiles = new Map(await Promise.all([...new Set(team.value.members.map((item) => item.profileId))].map(async (id) =>
+        [id, await this.client.orchestration_get_profile_v6({ workspaceId, id })] as const)));
+      const profile = member ? profiles.get(member.profileId) : null;
+      const steps = pipeline.value.steps.flatMap((item): PipelineStepAccess[] => {
+        const own = profiles.get(team.value.members.find((candidate) => candidate.id === item.assignedMemberId)?.profileId ?? '');
+        return own ? [{ id: item.id, name: item.name || item.id, permissionMode: own.value.permissionMode }] : [];
+      });
       const inputs = pipeline.value.inputs ?? [];
       const model = profile?.value.model.trim();
       detail = {
@@ -216,6 +230,7 @@ export class ChatPipelinesStore {
         pipelineId: command.value.pipelineId,
         inputs,
         accepts: acceptsChat(inputs),
+        steps,
         ...(step && profile
           ? {
               reply: {

@@ -34,7 +34,7 @@ describe('NavRail', () => {
   it('is its own landmark with the entries in tab order', () => {
     const body = html({ name: 'home' });
     expect(bare(body).match(/<nav\b[^>]*aria-label="Main navigation"/g)).toHaveLength(1);
-    expect(buttons(body).map(label)).toEqual(['New chat', 'Search', 'Inbox', 'Pipelines', 'Runs', 'Automations', 'Browser']);
+    expect(buttons(body).map(label)).toEqual(['New chat', 'Search', 'Inbox', 'Pipelines', 'Browser']);
   });
 
   it('shows icons only, without captions', () => {
@@ -48,8 +48,8 @@ describe('NavRail', () => {
       [{ name: 'inbox' }, 'Inbox'],
       [{ name: 'pipelines', section: 'systems' }, 'Pipelines'],
       [{ name: 'pipelines', section: 'agents' }, 'Pipelines'],
-      [{ name: 'pipelines', section: 'runs' }, 'Runs'],
-      [{ name: 'pipelines', section: 'schedules' }, 'Automations'],
+      [{ name: 'pipelines', section: 'runs' }, 'Pipelines'],
+      [{ name: 'pipelines', section: 'schedules' }, 'Pipelines'],
     ];
     for (const [route, expected] of cases) {
       const current = buttons(html(route)).filter((tag) => tag.includes('aria-current="page"'));
@@ -68,7 +68,7 @@ describe('NavRail', () => {
     expect(badge).toContain('aria-hidden="true"');
   });
 
-  it('marks a running pipeline with a decorative dot on Runs', () => {
+  it('marks a running pipeline with a decorative dot on Pipelines', () => {
     const body = bare(html({ name: 'home' }, 0, true));
     expect(body).toContain('rail__dot');
     expect(body).not.toContain('rail__count');
@@ -78,17 +78,17 @@ describe('NavRail', () => {
   describe('in the Simple interface', () => {
     afterEach(() => interfaceMode.set('full'));
 
-    it('keeps the chat entries, the open screen and Runs while something runs', () => {
+    it('keeps the chat entries, the open screen and Pipelines while something runs', () => {
       interfaceMode.set('simple');
       const names = (...args: Parameters<typeof html>) => buttons(html(...args)).map(label);
       expect(names({ name: 'home' })).toEqual(['New chat', 'Search', 'Inbox']);
       expect(names({ name: 'home' }, 2)).toContain('Inbox 2 waiting');
-      expect(names({ name: 'home' }, 0, true)).toEqual(['New chat', 'Search', 'Inbox', 'Runs']);
+      expect(names({ name: 'home' }, 0, true)).toEqual(['New chat', 'Search', 'Inbox', 'Pipelines']);
       // A step that waits for a decision has no running agent.
-      expect(names({ name: 'home' }, 0, false, [{ runId: 'run-1', status: 'closed' }])).toEqual(['New chat', 'Search', 'Inbox', 'Runs']);
+      expect(names({ name: 'home' }, 0, false, [{ runId: 'run-1', status: 'closed' }])).toEqual(['New chat', 'Search', 'Inbox', 'Pipelines']);
       expect(names({ name: 'home' }, 0, false, [{ status: 'running' }])).toEqual(['New chat', 'Search', 'Inbox']);
       expect(names({ name: 'pipelines', section: 'teams' })).toEqual(['New chat', 'Search', 'Inbox', 'Pipelines']);
-      expect(names({ name: 'pipelines', section: 'schedules' })).toEqual(['New chat', 'Search', 'Inbox', 'Automations']);
+      expect(names({ name: 'pipelines', section: 'schedules' })).toEqual(['New chat', 'Search', 'Inbox', 'Pipelines']);
     });
   });
 

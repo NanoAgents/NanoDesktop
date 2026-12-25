@@ -220,7 +220,7 @@ describe('leaving the editor with unsaved changes', () => {
     await editor.resolvePending('save');
     expect(editor.pending).toBeUndefined();
     expect(leave).not.toHaveBeenCalled();
-    expect(editor.issues.map((issue) => issue.message)).toContain('Enter a name and model for every agent.');
+    expect(editor.issues.map((issue) => issue.message)).toContain('Choose a model for every agent.');
     expect(editor.dirty).toBe(true);
   });
 

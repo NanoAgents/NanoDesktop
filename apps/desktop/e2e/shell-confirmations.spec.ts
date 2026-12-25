@@ -27,7 +27,7 @@ async function requestConfirmation(lab: Lab, page: Page, kind: Confirmation): Pr
     await page.getByRole('button', { name: 'Chat actions' }).click();
     await page.getByRole('menuitem', { name: 'Delete chat…' }).click();
   } else {
-    await lab.nav('Runs').click();
+    await lab.tab('Runs').click();
   }
 }
 
@@ -95,16 +95,19 @@ test.describe('unavailable confirmation module', () => {
       await expectUnchanged(lab, page, kind);
       const trigger = kind === 'trust'
         ? lab.sidebar.getByRole('button', { name: 'Options for legacy-repo' })
-        : kind === 'delete' ? page.getByRole('button', { name: 'Chat actions' }) : lab.nav('Runs');
+        : kind === 'delete' ? page.getByRole('button', { name: 'Chat actions' }) : lab.tab('Runs');
       await expect(trigger).toBeFocused();
 
+      // An aborted preload may be asked for once more by the import itself.
+      const first = requests;
+      expect(first).toBeGreaterThan(0);
       // A failed module identity is terminal in Chromium. A new intent is also
       // cancelled, without claiming a Retry can recover or performing the action.
       await requestConfirmation(lab, page, kind);
       await expect(page.locator('[data-confirmation-loading]')).toHaveCount(0);
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expectUnchanged(lab, page, kind);
-      expect(requests).toBe(1);
+      expect(requests).toBe(first);
     });
   }
 });
@@ -220,7 +223,7 @@ test('a shortcut replacement keeps the stable trigger while loading Cancel has f
   const held = await holdConfirmations(page);
   try {
     await prepare(lab, page, 'navigation');
-    const trigger = lab.nav('Runs');
+    const trigger = lab.tab('Runs');
     await requestConfirmation(lab, page, 'navigation');
     const loading = page.locator('[data-confirmation-loading]');
     const cancel = loading.getByRole('button', { name: 'Cancel', exact: true });

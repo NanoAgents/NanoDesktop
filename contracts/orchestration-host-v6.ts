@@ -102,6 +102,9 @@ export interface RunSummary {
   readonly pipelineName: string;
   /** Additive (v6.4): hidden from the default run list (run debugging v1). */
   readonly archived?: boolean;
+  /** Additive: host clock, RFC 3339. Absent on runs saved before. */
+  readonly createdAt?: string;
+  readonly endedAt?: string;
 }
 
 

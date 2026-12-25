@@ -17,12 +17,12 @@ test.describe('shell navigation', () => {
     await expect(lab.nav('Inbox')).not.toHaveAttribute('aria-current', 'page');
 
     await lab.openRuns();
-    await expect(lab.nav('Runs')).toHaveAttribute('aria-current', 'page');
-    await expect(lab.nav('Pipelines')).not.toHaveAttribute('aria-current', 'page');
+    await expect(lab.tab('Runs')).toHaveAttribute('aria-current', 'page');
+    await expect(lab.nav('Pipelines')).toHaveAttribute('aria-current', 'page');
 
     await lab.openAutomations();
-    await expect(lab.nav('Automations')).toHaveAttribute('aria-current', 'page');
-    await expect(lab.nav('Runs')).not.toHaveAttribute('aria-current', 'page');
+    await expect(lab.tab('Automations')).toHaveAttribute('aria-current', 'page');
+    await expect(lab.tab('Runs')).not.toHaveAttribute('aria-current', 'page');
 
     await lab.openSettings();
     await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
@@ -79,7 +79,7 @@ test.describe('shell navigation', () => {
     await expect(editor.getByRole('textbox', { name: 'Pipeline name' })).toHaveValue('Chain');
     await expect(editor.getByText('Unsaved')).toBeVisible();
 
-    await lab.nav('Runs').click();
+    await lab.tab('Runs').click();
     const guard = page.getByRole('dialog', { name: 'Leave the pipeline editor?' });
     await expect(guard).toBeVisible();
     // The guard requires an explicit choice: Escape does not discard.
@@ -89,10 +89,10 @@ test.describe('shell navigation', () => {
     await expect(guard).toBeHidden();
     await expect(editor.getByRole('textbox', { name: 'Pipeline name' })).toHaveValue('Chain');
 
-    await lab.nav('Runs').click();
+    await lab.tab('Runs').click();
     await guard.getByRole('button', { name: 'Discard changes' }).click();
     await expect(page.getByRole('navigation', { name: 'Runs' })).toBeVisible();
-    await lab.nav('Pipelines').click();
+    await lab.tab('Pipelines').click();
     await expect(page.getByRole('heading', { name: 'Build a pipeline' })).toBeVisible();
   });
 
@@ -101,7 +101,8 @@ test.describe('shell navigation', () => {
     const runs = await lab.openRuns();
     await runs.getByRole('button', { name: /^Succeeded Code review/ }).click();
     const run = page.getByRole('region', { name: 'Run' });
-    await run.getByRole('button', { name: 'Debug in editor' }).click();
+    await run.getByRole('button', { name: 'More run actions' }).click();
+    await page.getByRole('menuitem', { name: 'Debug in editor' }).click();
     await page.getByRole('dialog', { name: 'Debug this run in the editor' }).getByRole('button', { name: 'Open draft' }).click();
     const editor = page.getByRole('region', { name: 'Pipeline editor' });
     const name = editor.getByRole('textbox', { name: 'Pipeline name' });
@@ -109,11 +110,11 @@ test.describe('shell navigation', () => {
     await expect(lab.nav('Pipelines')).toHaveAttribute('aria-current', 'page');
 
     // The sidebar goes to Runs and back; the debug draft was discarded, it does not come back.
-    await lab.nav('Runs').click();
+    await lab.tab('Runs').click();
     await page.getByRole('dialog', { name: 'Leave the pipeline editor?' }).getByRole('button', { name: 'Discard changes' }).click();
     await expect(page.getByRole('navigation', { name: 'Runs' })).toBeVisible();
-    await expect(lab.nav('Runs')).toHaveAttribute('aria-current', 'page');
-    await lab.nav('Pipelines').click();
+    await expect(lab.tab('Runs')).toHaveAttribute('aria-current', 'page');
+    await lab.tab('Pipelines').click();
     await expect(editor.getByRole('heading', { name: 'Build a pipeline' })).toBeVisible();
     await expect(name).toHaveValue('');
   });
@@ -122,7 +123,7 @@ test.describe('shell navigation', () => {
     await lab.open();
     await lab.nav('Inbox').click();
     await expect(page.getByRole('heading', { level: 1, name: 'Inbox' })).toBeVisible();
-    for (const label of ['New chat', 'Search', 'Pipelines', 'Runs', 'Automations'] as const) await expect(lab.nav(label)).toHaveText('');
+    for (const label of ['New chat', 'Search', 'Pipelines'] as const) await expect(lab.nav(label)).toHaveText('');
     await expect(lab.rail.getByRole('button', { name: 'More', exact: true })).toHaveText('');
     await expect(lab.sidebar.getByRole('button', { name: 'New chat Ctrl+N' })).toHaveCount(0);
     await lab.nav('New chat').click();
@@ -161,10 +162,10 @@ test.describe('shell navigation', () => {
     await page.getByRole('button', { name: 'Open navigation' }).click();
     await expect(lab.sidebar).toBeVisible();
     await expect(page.getByRole('main', { includeHidden: true })).toHaveAttribute('inert', '');
-    await lab.nav('Runs').click();
+    await lab.nav('Pipelines').click();
     await expect(lab.sidebar).toHaveCount(0);
-    await expect(page.getByRole('navigation', { name: 'Runs' })).toBeVisible();
-    await expect(lab.nav('Runs')).toHaveAttribute('aria-current', 'page');
+    await expect(page.getByRole('region', { name: 'Pipeline editor' })).toBeVisible();
+    await expect(lab.nav('Pipelines')).toHaveAttribute('aria-current', 'page');
   });
 });
 

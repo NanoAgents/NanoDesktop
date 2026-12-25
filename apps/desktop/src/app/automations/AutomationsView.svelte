@@ -10,6 +10,7 @@
   import type { OrchestrationClient, ScheduleSnapshot } from '../../host-api/orchestrationClient';
   import { Badge, Button, Dialog, EmptyState, IconButton, Skeleton, Switch } from '../../lib/ui';
   import { AutomationsStore } from './automationsStore.svelte';
+  import { failureText } from '../runs/runGraph';
   import { cadenceText, OUTCOME, triggerTimeZone } from './cadence';
   import { remoteMode, pipelineSectionAvailable } from '../nano/remoteMode';
   import { teammates as teamStore } from '../team/teammatesStore.svelte';
@@ -144,6 +145,9 @@
             <p class="muted">
               {automations.pipelineName(schedule.value.launchCommandId) || $t('Missing pipeline')} · {cadence(schedule)}
             </p>
+            {#if last?.outcome === 'failed' && last.failureCode}
+              <p class="reason">{$t(failureText(last.failureCode))}</p>
+            {/if}
             {#if boardTarget}
               <p class="muted">{$t('Board card for {0}', [boardTargetLabel(boardTarget.teammateId, boardTeammates)])}</p>
             {/if}
@@ -239,6 +243,7 @@
     align-items: center;
     gap: var(--piui-space-2);
   }
+  .reason { margin: 0; color: var(--piui-danger); font-size: var(--piui-text-sm); overflow-wrap: anywhere; }
   .list {
     display: grid;
     gap: var(--piui-space-2);

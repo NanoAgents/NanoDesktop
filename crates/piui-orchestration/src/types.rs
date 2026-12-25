@@ -843,9 +843,35 @@ pub struct Run {
     /// Frozen at creation; a run without it froze its snapshot without pins.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) use_pinned_data: bool,
+    /// Host clock (RFC 3339, additive): when the run was saved for the first
+    /// time and when it last ended. Runs saved before have neither.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) created_at: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) ended_at: Option<String>,
 }
 
 impl Run {
+    pub fn created_at(&self) -> Option<&str> {
+        self.created_at.as_deref()
+    }
+    pub fn ended_at(&self) -> Option<&str> {
+        self.ended_at.as_deref()
+    }
+    /// Called by a host for every commit. `before` is the status the run was
+    /// saved with last, `None` for a new run. The domain reads no clock.
+    pub fn stamp_times(&mut self, before: Option<RunStatus>, now: &str) {
+        let active =
+            |status: RunStatus| matches!(status, RunStatus::Running | RunStatus::Uncertain);
+        if before.is_none() && self.created_at.is_none() {
+            self.created_at = Some(now.to_owned());
+        }
+        if active(self.status) {
+            self.ended_at = None;
+        } else if before.is_none_or(active) {
+            self.ended_at = Some(now.to_owned());
+        }
+    }
     pub fn inputs(&self) -> &std::collections::BTreeMap<String, serde_json::Value> {
         &self.inputs
     }

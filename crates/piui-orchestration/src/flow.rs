@@ -1,7 +1,7 @@
 use crate::coordinator::{check_run_revision, refresh_status};
 use crate::{
     CompletionOutcome, Coordinator, CoordinatorError, FailureRecord, PipelineStep, Revision, Run,
-    RunStatus, TaskStatus,
+    RunStatus, TaskRecord, TaskStatus,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -164,10 +164,13 @@ impl Coordinator {
             .ok_or(CoordinatorError::UnknownTask {
                 step_id: step_id.into(),
             })?;
-        if !matches!(
-            task.status,
-            TaskStatus::Ready | TaskStatus::Running | TaskStatus::AwaitingApproval
-        ) {
+        let never_started = task.status == TaskStatus::Uncertain && task.execution.is_none();
+        if !never_started
+            && !matches!(
+                task.status,
+                TaskStatus::Ready | TaskStatus::Running | TaskStatus::AwaitingApproval
+            )
+        {
             return Err(CoordinatorError::InvalidRunData {
                 reason: "task is already terminal",
             });
@@ -204,6 +207,7 @@ impl Coordinator {
         }
         run.revision += 1;
         refresh_status(run);
+        settle_review_retries(run);
         Ok(())
     }
     pub fn control_flow(
@@ -276,6 +280,7 @@ impl Coordinator {
         advance_conditions(run);
         run.revision += 1;
         refresh_status(run);
+        settle_review_retries(run);
         Ok(())
     }
 
@@ -394,20 +399,7 @@ pub(crate) fn settle_result(run: &mut Run, index: usize, step: &PipelineStep) {
                     run.tasks[index].failure = Some(FailureRecord::new(code));
                 }
                 (Some(false), None) => {
-                    let repeated = run
-                        .attempts
-                        .iter()
-                        .rev()
-                        .find(|task| task.step_id == step_id)
-                        .is_some_and(|task| task.result_data == run.tasks[index].result_data);
-                    if repeat_from(run, &review.retry_from_step_id).is_err() {
-                        run.tasks[index].status = TaskStatus::Failed;
-                        run.tasks[index].failure =
-                            Some(FailureRecord::new("review-retry-conflict"));
-                    }
-                    if repeated {
-                        run.paused = true;
-                    }
+                    run.tasks[index].failure = Some(FailureRecord::new(REVIEW_RETRY_PENDING));
                 }
                 (Some(true), _) => {
                     if step.require_approval {
@@ -423,8 +415,108 @@ pub(crate) fn settle_result(run: &mut Run, index: usize, step: &PipelineStep) {
             run.tasks[index].status = TaskStatus::AwaitingApproval;
         }
     }
+    settle_review_retries(run);
     advance_conditions(run);
     refresh_status(run);
+}
+
+/// Marks a reviewer whose rejection waits for other work to end before the
+/// next round starts, for example a second reviewer that is still running.
+const REVIEW_RETRY_PENDING: &str = "review-retry-pending";
+
+pub(crate) fn awaits_review_retry(task: &TaskRecord) -> bool {
+    task.status == TaskStatus::Succeeded
+        && task
+            .failure
+            .as_ref()
+            .is_some_and(|failure| failure.code == REVIEW_RETRY_PENDING)
+}
+
+/// The steps a waiting rejection will redo; starting one now would be wasted.
+pub(crate) fn steps_awaiting_review_retry(run: &Run) -> BTreeSet<String> {
+    run.tasks
+        .iter()
+        .filter(|task| awaits_review_retry(task))
+        .filter_map(|task| retry_from(run, &task.step_id))
+        .flat_map(|from| affected_by(run, &from))
+        .collect()
+}
+
+fn retry_from(run: &Run, reviewer_step_id: &str) -> Option<String> {
+    run.definition
+        .pipeline
+        .steps
+        .iter()
+        .find(|step| step.id == reviewer_step_id)
+        .and_then(|step| step.review.as_ref())
+        .map(|review| review.retry_from_step_id.clone())
+}
+
+/// Starts each waiting review round whose steps are free. One round redoes
+/// every reviewer below the same step, so parallel rejections repeat once.
+pub(crate) fn settle_review_retries(run: &mut Run) {
+    let waiting = run
+        .tasks
+        .iter()
+        .filter(|task| awaits_review_retry(task))
+        .map(|task| task.step_id.clone())
+        .collect::<Vec<_>>();
+    for reviewer in waiting {
+        let Some(index) = run
+            .tasks
+            .iter()
+            .position(|task| task.step_id == reviewer && awaits_review_retry(task))
+        else {
+            continue;
+        };
+        let Some(from) = retry_from(run, &reviewer) else {
+            continue;
+        };
+        let affected = affected_by(run, &from);
+        let mut steps = run
+            .tasks
+            .iter()
+            .filter(|task| affected.contains(&task.step_id));
+        // A failed or cancelled step ends the loop: the rejection is final.
+        if steps
+            .clone()
+            .any(|task| matches!(task.status, TaskStatus::Failed | TaskStatus::Cancelled))
+        {
+            run.tasks[index].status = TaskStatus::Failed;
+            run.tasks[index].failure = Some(FailureRecord::new("result-rejected"));
+            run.tasks[index].revision += 1;
+            for task in &mut run.tasks {
+                if task.status == TaskStatus::Ready && task.lease_id.is_none() {
+                    task.status = TaskStatus::Cancelled;
+                    task.revision += 1;
+                }
+            }
+            refresh_status(run);
+            continue;
+        }
+        // Work in progress, and a result a person still has to decide on.
+        if steps.any(|task| {
+            matches!(task.status, TaskStatus::Running | TaskStatus::Uncertain)
+                || task.lease_id.is_some()
+                || (task.status == TaskStatus::AwaitingApproval && task.failure.is_some())
+        }) {
+            continue;
+        }
+        let repeated = run
+            .attempts
+            .iter()
+            .rev()
+            .find(|task| task.step_id == reviewer)
+            .is_some_and(|task| task.result_data == run.tasks[index].result_data);
+        if repeat_from(run, &from).is_ok() {
+            // The same verdict twice: a person looks before the loop goes on.
+            if repeated {
+                run.paused = true;
+            }
+            advance_conditions(run);
+            refresh_status(run);
+        }
+    }
 }
 
 /// Why a rejection waits for a person instead of starting another round:
@@ -460,7 +552,7 @@ fn review_limit_reached(run: &Run, step_id: &str, review: &ReviewRule) -> bool {
         .is_some_and(|limit| rounds >= limit)
 }
 
-fn repeat_from(run: &mut Run, step_id: &str) -> Result<(), CoordinatorError> {
+fn affected_by(run: &Run, step_id: &str) -> BTreeSet<String> {
     let mut affected = BTreeSet::from([step_id.to_owned()]);
     loop {
         let before = affected.len();
@@ -474,9 +566,13 @@ fn repeat_from(run: &mut Run, step_id: &str) -> Result<(), CoordinatorError> {
             }
         }
         if affected.len() == before {
-            break;
+            return affected;
         }
     }
+}
+
+fn repeat_from(run: &mut Run, step_id: &str) -> Result<(), CoordinatorError> {
+    let affected = affected_by(run, step_id);
     if run.tasks.iter().any(|task| {
         affected.contains(&task.step_id)
             && (matches!(task.status, TaskStatus::Running | TaskStatus::Uncertain)
@@ -488,6 +584,9 @@ fn repeat_from(run: &mut Run, step_id: &str) -> Result<(), CoordinatorError> {
     }
     for task in &mut run.tasks {
         if affected.contains(&task.step_id) {
+            if awaits_review_retry(task) {
+                task.failure = None;
+            }
             if task.execution.is_some() {
                 run.attempts.push(task.clone());
             }

@@ -13,6 +13,7 @@
 //! partially applied. `list` and `chat` work in safe mode; every change is
 //! refused there.
 
+use crate::orchestration_store::{Generation, read_generation, set_aside};
 use crate::session_placement::{safe_mode_error, tool_error};
 use crate::state::HostState;
 use crate::workspace_api::WorkspaceError;
@@ -227,6 +228,8 @@ pub(crate) enum LibraryError {
     NotFound,
     Limit,
     Io,
+    /// A newer version wrote the library; it stays as it is.
+    ReadOnly,
 }
 
 impl From<LibraryError> for WorkspaceError {
@@ -240,6 +243,10 @@ impl From<LibraryError> for WorkspaceError {
             LibraryError::Limit => tool_error(
                 "LIMIT",
                 "The pipeline library is full. Delete a template, then try again.",
+            ),
+            LibraryError::ReadOnly => tool_error(
+                "IO_ERROR",
+                "The pipeline library was written by a newer version or cannot be read. Restart Nano Desktop or update it.",
             ),
             LibraryError::Io => tool_error(
                 "IO_ERROR",
@@ -304,6 +311,8 @@ struct LibraryState {
     directory: PathBuf,
     document: Document,
     next_generation: u64,
+    /// Nothing is written until the next start.
+    read_only: bool,
 }
 
 /// The pipeline library of one host process.
@@ -318,33 +327,36 @@ impl PipelineLibrary {
         fs::create_dir_all(&directory)?;
         let mut newest: Option<Document> = None;
         let mut next_generation = 0_u64;
+        let mut locked: Option<u64> = None;
         for entry in fs::read_dir(&directory)?.flatten() {
             let Some(generation) = generation_from_path(&entry.path()) else {
                 continue;
             };
             next_generation = next_generation.max(generation);
-            let Ok(bytes) = fs::read(entry.path()) else {
-                continue;
-            };
-            let Ok(document) = serde_json::from_slice::<Document>(&bytes) else {
-                continue;
-            };
-            // A damaged generation is skipped, never partially applied.
-            if document.generation != generation || !document.valid() {
-                continue;
-            }
-            if newest
-                .as_ref()
-                .is_none_or(|current| document.generation > current.generation)
-            {
-                newest = Some(document);
+            let path = entry.path();
+            // A damaged generation is set aside, never partially applied.
+            match read_generation::<Document>(&path, DOCUMENT_VERSION) {
+                Generation::Read(document)
+                    if document.generation == generation && document.valid() =>
+                {
+                    if newest
+                        .as_ref()
+                        .is_none_or(|current| document.generation > current.generation)
+                    {
+                        newest = Some(document);
+                    }
+                }
+                Generation::Read(_) | Generation::Damaged if set_aside(&path) => {}
+                _ => locked = locked.max(Some(generation)),
             }
         }
+        let read_only = locked > newest.as_ref().map(|document| document.generation);
         Ok(Self {
             state: Arc::new(Mutex::new(LibraryState {
                 directory,
                 document: newest.unwrap_or_else(Document::empty),
                 next_generation,
+                read_only,
             })),
         })
     }
@@ -364,6 +376,9 @@ impl PipelineLibrary {
         let value = change(&mut staged)?;
         if staged == state.document {
             return Ok(value);
+        }
+        if state.read_only {
+            return Err(LibraryError::ReadOnly);
         }
         staged.generation = state
             .next_generation

@@ -41,6 +41,7 @@
   const scripts = $derived(recorded.filter((task) => task.execution && scriptSteps.has(task.stepId)).length);
 
   const items = $derived<MenuEntry[]>([
+    ...(onDebug ? [{ label: $t('Debug in editor'), icon: Bug, onSelect: () => (debugOpen = true) }, { type: 'separator' as const }] : []),
     ...(runs.safeMode
       ? [{ type: 'label' as const, label: $t('Safe mode keeps runs read-only.') }]
       : active
@@ -73,12 +74,6 @@
   }
 </script>
 
-{#if onDebug}
-  <Button size="sm" variant="ghost" onclick={() => (debugOpen = true)}>
-    {#snippet leading()}<Bug />{/snippet}
-    {$t('Debug in editor')}
-  </Button>
-{/if}
 <Menu align="end" {items}>
   {#snippet trigger(props)}
     <IconButton label={$t('More run actions')} tooltip={false} size="sm" {...props}><Ellipsis /></IconButton>

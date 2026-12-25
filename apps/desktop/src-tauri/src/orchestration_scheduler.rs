@@ -57,6 +57,8 @@ const INTERRUPT_PROOF_TIMEOUT: Duration = Duration::from_secs(10);
 /// swarms, ADR-104).
 const AGENT_MEMORY: u64 = 1_800 << 20;
 const MEMORY_LOOK: Duration = Duration::from_secs(5);
+/// The longest the timed worker waits before it reads the wall clock again.
+const SCHEDULE_LOOK: Duration = Duration::from_secs(30);
 const MEMBER_LOOK: Duration = Duration::from_secs(2);
 
 /// An unknown amount never holds work back.
@@ -370,7 +372,11 @@ impl OrchestrationScheduler {
                     }
                 }
                 Some(due) => {
-                    let wait = (due - now).to_std().unwrap_or(Duration::ZERO);
+                    // A timer stops while the computer sleeps; the wall clock does not.
+                    let wait = (due - now)
+                        .to_std()
+                        .unwrap_or(Duration::ZERO)
+                        .min(SCHEDULE_LOOK);
                     tokio::select! {
                         _ = tokio::time::sleep(wait) => {},
                         _ = self.inner.timed_wake.notified() => {},
@@ -742,7 +748,7 @@ impl OrchestrationScheduler {
             let Ok(current) = self.current_run(app, workspace_id, &child.run_id).await else {
                 continue;
             };
-            if current.status() == RunStatus::Running {
+            if matches!(current.status(), RunStatus::Running | RunStatus::Uncertain) {
                 let _ = self
                     .cancel_held_run(app, workspace_id, &child.run_id, current.revision(), None)
                     .await;
@@ -1231,7 +1237,14 @@ impl OrchestrationScheduler {
                 }
             },
             Ok(TurnOutcome::Failed) => CompletionOutcome::Failed {
-                failure: native_turn_failure(handle.turn_error().as_deref()),
+                failure: native_turn_failure(
+                    handle
+                        .turn_error()
+                        .or_else(|| {
+                            process_ended(turns.borrow().status).then(|| PROCESS_ENDED.to_owned())
+                        })
+                        .as_deref(),
+                ),
             },
             Ok(TurnOutcome::Interrupted) => CompletionOutcome::Failed {
                 failure: FailureRecord::new("native-turn-interrupted"),
@@ -2666,6 +2679,17 @@ fn execution_for_member(run: &Run, member_id: &str) -> Option<String> {
     tasks.first().map(|(_, execution)| execution.clone())
 }
 
+/// How long a turn's own completion may trail the status that ends its
+/// process.
+const END_GRACE: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 2_000 });
+const PROCESS_ENDED: &str = "The agent process stopped before the turn ended.";
+
+/// Nothing more comes from a session in this state.
+fn process_ended(status: crate::workspace_api::SessionStatus) -> bool {
+    use crate::workspace_api::SessionStatus;
+    matches!(status, SessionStatus::Failed | SessionStatus::Closed)
+}
+
 /// A failed native turn keeps the stable code and, when the adapter said why,
 /// that summary as the detail, so the step shows a cause and not only a code.
 fn native_turn_failure(reason: Option<&str>) -> FailureRecord {
@@ -2684,6 +2708,20 @@ pub(crate) async fn wait_for_terminal_outcome(
         if state.generation > baseline_generation {
             return state.outcome.ok_or(());
         }
+        if process_ended(state.status) {
+            let completed = tokio::time::timeout(
+                END_GRACE,
+                turns.wait_for(|turn| turn.generation > baseline_generation),
+            )
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .map(|turn| turn.outcome);
+            return match completed {
+                Some(outcome) => outcome.ok_or(()),
+                None => Ok(TurnOutcome::Failed),
+            };
+        }
         turns.changed().await.map_err(|_| ())?;
     }
 }
@@ -2697,6 +2735,9 @@ async fn wait_for_observed_turn(
     loop {
         if target.borrow().generation > seen {
             return target.borrow().outcome.map(|_| ()).ok_or(());
+        }
+        if process_ended(target.borrow().status) {
+            return Err(());
         }
         tokio::select! {
             changed = target.changed() => changed.map_err(|_| ())?,
@@ -3148,6 +3189,31 @@ mod tests {
                 Ok(outcome)
             );
         }
+    }
+
+    #[tokio::test]
+    async fn an_ended_process_ends_the_step_unless_its_turn_completed() {
+        use crate::workspace_api::SessionStatus;
+        let turn = |generation, status, outcome| TurnState {
+            generation,
+            status,
+            outcome,
+        };
+        for status in [SessionStatus::Failed, SessionStatus::Closed] {
+            let (sender, mut receiver) = watch::channel(turn(0, SessionStatus::Running, None));
+            sender.send_replace(turn(0, status, None));
+            assert_eq!(
+                wait_for_terminal_outcome(&mut receiver, 0).await,
+                Ok(TurnOutcome::Failed)
+            );
+        }
+        let (sender, mut receiver) = watch::channel(turn(0, SessionStatus::Failed, None));
+        let completion = async {
+            tokio::task::yield_now().await;
+            sender.send_replace(turn(1, SessionStatus::Failed, Some(TurnOutcome::Succeeded)));
+        };
+        let (outcome, ()) = tokio::join!(wait_for_terminal_outcome(&mut receiver, 0), completion);
+        assert_eq!(outcome, Ok(TurnOutcome::Succeeded));
     }
 
     #[tokio::test]

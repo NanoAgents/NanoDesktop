@@ -29,6 +29,7 @@
   import ChatDetails from './ChatDetails.svelte';
   import ChatComposer from '../chat/ChatComposer.svelte';
   import LimitNotice from '../chat/LimitNotice.svelte';
+  import { lazyTail } from '../tail/lazyTail.svelte';
   import { limitContinue } from '../chat/limitContinue.svelte';
   import { macros } from '../macros/macros.svelte';
   import { echoBlocks, steerEchoes, visibleEchoes } from '../chat/steerEcho.svelte';
@@ -659,7 +660,12 @@
             {#each snapshot.approvals as approval (approval.id)}
               <ApprovalCard {approval} session={snapshot.session} />
             {/each}
-            {#if limit !== undefined}
+            {#if !remoteMode && !isSidekick && !snapshot.session.runId}
+              {#await import('../tail/ChatTail.svelte') then view}
+                {#key snapshot.session.id}<view.default {snapshot} writable={composerShown} />{/key}
+              {/await}
+            {/if}
+            {#if limit !== undefined && !lazyTail.code?.tails.busy(sessionId)}
               <LimitNotice sessionId={snapshot.session.id} reset={limit} snapshot={() => store.snapshots[sessionId]} />
             {/if}
             <FusionNotice code={sidekickToolNotice(notices)} />

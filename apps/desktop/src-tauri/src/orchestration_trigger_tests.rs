@@ -6,7 +6,7 @@
 use super::*;
 use crate::orchestration_api::{
     OrchestrationApiState, SaveGraphRequest, SaveScheduleRequest, SetScheduleEnabledRequest,
-    StartRunRequest, save_graph, save_schedule, set_schedule_enabled,
+    StartRunRequest, save_graph, save_schedule, set_schedule_enabled_at,
 };
 use crate::orchestration_schedule::{
     BoardTarget, IntervalUnit, MissedRunPolicy, OverlapPolicy, ScheduleDefinition,
@@ -49,7 +49,7 @@ impl Fixture {
             },
         )
         .expect("saves automation");
-        set_schedule_enabled(
+        set_schedule_enabled_at(
             &self.state,
             SetScheduleEnabledRequest {
                 workspace_id: WORKSPACE.into(),
@@ -57,6 +57,7 @@ impl Fixture {
                 expected_revision: saved.revision,
                 enabled: true,
             },
+            DateTime::<Utc>::MIN_UTC,
         )
         .expect("enables automation")
     }
@@ -600,7 +601,7 @@ fn a_long_or_multiline_name_never_invalidates_the_run_trigger() {
         },
     )
     .expect("saves");
-    set_schedule_enabled(
+    set_schedule_enabled_at(
         &fixture.state,
         SetScheduleEnabledRequest {
             workspace_id: WORKSPACE.into(),
@@ -608,6 +609,7 @@ fn a_long_or_multiline_name_never_invalidates_the_run_trigger() {
             expected_revision: saved.revision,
             enabled: true,
         },
+        DateTime::<Utc>::MIN_UTC,
     )
     .expect("enables");
     let (_, run) = fixture
@@ -791,6 +793,49 @@ fn a_rules_own_run_never_retriggers_it_through_file_changes() {
 }
 
 #[test]
+fn an_uncertain_run_does_not_mute_its_file_rule() {
+    let fixture = Fixture::new();
+    fixture.automation("on-src", "deploy", files_changed(&["src/**"], &[], 2));
+    let wall = at("2026-09-27T10:00:00Z");
+    let mut core = TriggerCore::new(&fixture.snapshot(), wall);
+    let base = Instant::now();
+    let now = |offset: u64| base + Duration::from_secs(offset);
+    core.file_changes(WORKSPACE, &batch(&["src/a.ts"]), now(0), wall);
+    let firing = core.due(now(2), wall).pop().expect("fires");
+    let (_, run) = fixture.claim_run(&firing, wall).expect("claims");
+    let run = run.expect("starts");
+    core.observe(&fixture.snapshot(), now(3), wall);
+
+    fixture
+        .state
+        .update_run_for_test(WORKSPACE, run.id(), |run| {
+            let revision = run.revision();
+            let launch = Coordinator::dispatch_next(
+                run,
+                revision,
+                NativeExecutionReference { id: "lost".into() },
+            )
+            .expect("dispatches")
+            .expect("has a ready step");
+            Coordinator::mark_task_uncertain(
+                run,
+                launch.run_revision,
+                &launch.step_id,
+                launch.task_revision,
+                &piui_orchestration::UncertaintyIdentity::Execution("lost".into()),
+            )
+            .expect("records the unknown outcome");
+        });
+    core.observe(&fixture.snapshot(), now(10), wall);
+    let later = seconds(wall, EVENT_COOLDOWN_SECONDS + 20);
+    core.file_changes(WORKSPACE, &batch(&["src/edit.ts"]), now(60), later);
+    let firing = core.due(now(62), later).pop().expect("fires again");
+    let (schedule, run) = fixture.claim_run(&firing, later).expect("claims");
+    assert_eq!(last_outcome(&schedule), ScheduleOccurrenceOutcome::Started);
+    assert!(run.is_some());
+}
+
+#[test]
 fn file_firings_take_the_chain_depth_of_the_runs_that_changed_them() {
     let fixture = Fixture::new();
     fixture.automation("on-src", "deploy", files_changed(&["src/**"], &[], 2));
@@ -913,7 +958,7 @@ fn paused_or_disabled_rules_watch_and_fire_nothing() {
         "paused changes are gone"
     );
 
-    set_schedule_enabled(
+    set_schedule_enabled_at(
         &fixture.state,
         SetScheduleEnabledRequest {
             workspace_id: WORKSPACE.into(),
@@ -921,6 +966,7 @@ fn paused_or_disabled_rules_watch_and_fire_nothing() {
             expected_revision: enabled.revision,
             enabled: false,
         },
+        DateTime::<Utc>::MIN_UTC,
     )
     .expect("disables");
     core.observe(&fixture.snapshot(), now(21), wall);
@@ -982,7 +1028,7 @@ fn board_linked_automations_validate_and_recheck_targets_and_copy_link_on_start(
         )
     };
     let enable = |id: &str, revision: u64| {
-        set_schedule_enabled(
+        set_schedule_enabled_at(
             &fixture.state,
             SetScheduleEnabledRequest {
                 workspace_id: WORKSPACE.into(),
@@ -990,6 +1036,7 @@ fn board_linked_automations_validate_and_recheck_targets_and_copy_link_on_start(
                 expected_revision: revision,
                 enabled: true,
             },
+            DateTime::<Utc>::MIN_UTC,
         )
     };
 
@@ -1255,7 +1302,7 @@ fn automation_board_root_resolves_the_started_run_and_revokes_stale_targets() {
         },
     )
     .expect("saves schedule");
-    let enabled = set_schedule_enabled(
+    let enabled = set_schedule_enabled_at(
         &fixture.state,
         SetScheduleEnabledRequest {
             workspace_id: WORKSPACE.into(),
@@ -1263,6 +1310,7 @@ fn automation_board_root_resolves_the_started_run_and_revokes_stale_targets() {
             expected_revision: saved.revision,
             enabled: true,
         },
+        DateTime::<Utc>::MIN_UTC,
     )
     .expect("enables");
     let claim = fixture
@@ -1343,7 +1391,7 @@ fn board_run_engine_observes_a_finished_automation_root_and_finishes_its_card() 
         },
     )
     .expect("saves schedule");
-    let enabled = set_schedule_enabled(
+    let enabled = set_schedule_enabled_at(
         &fixture.state,
         SetScheduleEnabledRequest {
             workspace_id: WORKSPACE.into(),
@@ -1351,6 +1399,7 @@ fn board_run_engine_observes_a_finished_automation_root_and_finishes_its_card() 
             expected_revision: saved.revision,
             enabled: true,
         },
+        DateTime::<Utc>::MIN_UTC,
     )
     .expect("enables");
     let claim = fixture
@@ -1465,7 +1514,7 @@ fn scheduled_director_identity_is_scoped_to_the_orchestrator_and_revocable() {
         },
     )
     .expect("saves schedule");
-    let enabled = set_schedule_enabled(
+    let enabled = set_schedule_enabled_at(
         &fixture.state,
         SetScheduleEnabledRequest {
             workspace_id: WORKSPACE.into(),
@@ -1473,6 +1522,7 @@ fn scheduled_director_identity_is_scoped_to_the_orchestrator_and_revocable() {
             expected_revision: saved.revision,
             enabled: true,
         },
+        DateTime::<Utc>::MIN_UTC,
     )
     .expect("enables");
     let claim = fixture
@@ -1592,7 +1642,7 @@ fn board_review_run_is_created_once_from_worker_results_without_board_tool() {
         },
     )
     .expect("saves schedule");
-    let enabled = set_schedule_enabled(
+    let enabled = set_schedule_enabled_at(
         &fixture.state,
         SetScheduleEnabledRequest {
             workspace_id: WORKSPACE.into(),
@@ -1600,6 +1650,7 @@ fn board_review_run_is_created_once_from_worker_results_without_board_tool() {
             expected_revision: saved.revision,
             enabled: true,
         },
+        DateTime::<Utc>::MIN_UTC,
     )
     .expect("enables");
     let claimed = fixture

@@ -51,7 +51,7 @@ describe('step executors in the agent graph (v6.2)', () => {
     graph.nodes[1]!.profile = { ...graph.nodes[1]!.profile, model: '' };
     expect(graphErrors(graph)).toEqual([]);
     graph.nodes[2]!.profile = { ...graph.nodes[2]!.profile, model: '' };
-    expect(graphErrors(graph)).toContain('Enter a name and model for every agent.');
+    expect(graphErrors(graph)).toContain('Choose a model for every agent.');
   });
 });
 describe('agent graph', () => {

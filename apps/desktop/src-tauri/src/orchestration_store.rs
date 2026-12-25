@@ -5,10 +5,12 @@
 //! memory. A failed write leaves the previous generation authoritative.
 
 use crate::orchestration_schedule::StoredSchedule;
+use chrono::{SecondsFormat, Utc};
 use piui_orchestration::{
-    AgentProfile, Coordinator, LaunchCommandReference, PipelineDefinition, Run, TeamDefinition,
-    Teammate, deserialize_run, serialize_run,
+    AgentProfile, Coordinator, LaunchCommandReference, ORCHESTRATION_SCHEMA_VERSION,
+    PipelineDefinition, Run, TeamDefinition, Teammate, deserialize_run, serialize_run,
 };
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
@@ -21,6 +23,58 @@ const MIN_STORE_VERSION: u32 = 1;
 const STORE_DIRECTORY: &str = "orchestration-v1";
 const GENERATION_PREFIX: &str = "orchestration-";
 const GENERATION_SUFFIX: &str = ".json";
+/// Command code of every write refused because newer data must be preserved.
+const READ_ONLY: &str = "store-read-only";
+
+/// What one generation file of a durable store is to this build.
+pub(crate) enum Generation<T> {
+    Read(T),
+    /// Cut short or broken: set it aside.
+    Damaged,
+    /// Written by a newer version, or unreadable right now: never touched.
+    Locked,
+}
+
+pub(crate) fn read_generation<T: DeserializeOwned>(
+    path: &Path,
+    current_version: u32,
+) -> Generation<T> {
+    let Ok(bytes) = fs::read(path) else {
+        return Generation::Locked;
+    };
+    let Ok(value) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return Generation::Damaged;
+    };
+    if value
+        .get("version")
+        .and_then(serde_json::Value::as_u64)
+        .is_some_and(|version| version > u64::from(current_version))
+    {
+        return Generation::Locked;
+    }
+    match serde_json::from_value(value) {
+        Ok(document) => Generation::Read(document),
+        // Newer builds add fields and variants without a new version number.
+        Err(error) => {
+            let message = error.to_string();
+            if message.starts_with("unknown field") || message.starts_with("unknown variant") {
+                Generation::Locked
+            } else {
+                Generation::Damaged
+            }
+        }
+    }
+}
+
+/// Keeps a broken file beside its place under a name no reader picks up.
+/// `false` when it could not be moved.
+pub(crate) fn set_aside(path: &Path) -> bool {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return false;
+    };
+    let time = Utc::now().format("%Y%m%dT%H%M%S%9fZ");
+    fs::rename(path, path.with_file_name(format!("{name}.bad-{time}"))).is_ok()
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -154,6 +208,9 @@ pub(crate) struct OrchestrationStore {
     directory: PathBuf,
     writer: Mutex<()>,
     current: RwLock<Arc<StoreDocument>>,
+    /// A newer or unreadable generation is on disk: nothing is written until
+    /// the next start.
+    read_only: bool,
     /// The newest committed generation, for observers such as event
     /// automations. Values are published after the commit is current.
     commits: tokio::sync::watch::Sender<u64>,
@@ -168,39 +225,60 @@ impl OrchestrationStore {
         let directory = app_data_dir.join(STORE_DIRECTORY);
         fs::create_dir_all(&directory)?;
         let mut newest: Option<(u64, StoreDocument)> = None;
+        let mut locked: Option<u64> = None;
         for entry in fs::read_dir(&directory)? {
             let Ok(entry) = entry else { continue };
             let path = entry.path();
             let Some(generation) = generation_from_path(&path) else {
                 continue;
             };
-            let valid = fs::read(&path)
-                .ok()
-                .and_then(|bytes| serde_json::from_slice::<StoreDocument>(&bytes).ok())
-                .and_then(|mut document| {
-                    let valid = (MIN_STORE_VERSION..=STORE_VERSION).contains(&document.version)
+            let document = match read_generation::<StoreDocument>(&path, STORE_VERSION) {
+                Generation::Read(document) if newer_runs(&document) => Generation::Locked,
+                Generation::Read(mut document) => {
+                    if (MIN_STORE_VERSION..=STORE_VERSION).contains(&document.version)
                         && document.generation == generation
-                        && migrate_document(&mut document);
-                    valid.then_some(document)
-                });
-            let Some(document) = valid else {
-                // An interrupted create-only generation is never authoritative.
-                let _ = fs::remove_file(path);
-                continue;
+                        && migrate_document(&mut document)
+                    {
+                        Generation::Read(document)
+                    } else {
+                        Generation::Damaged
+                    }
+                }
+                other => other,
             };
-            if newest
-                .as_ref()
-                .is_none_or(|(current, _)| generation > *current)
-            {
-                newest = Some((generation, document));
+            match document {
+                Generation::Read(document) => {
+                    if newest
+                        .as_ref()
+                        .is_none_or(|(current, _)| generation > *current)
+                    {
+                        newest = Some((generation, document));
+                    }
+                }
+                // An interrupted create-only generation is never authoritative.
+                Generation::Damaged if set_aside(&path) => {}
+                Generation::Damaged | Generation::Locked => {
+                    locked = locked.max(Some(generation));
+                }
             }
         }
-        let document = newest.map(|(_, document)| document).unwrap_or_default();
+        let read_only = locked > newest.as_ref().map(|(generation, _)| *generation);
+        let mut document = newest.map(|(_, document)| document).unwrap_or_default();
+        if read_only {
+            // Recovery cannot be written, so it holds in memory only.
+            for workspace in &mut document.workspaces {
+                for run in &mut workspace.runs {
+                    let revision = run.revision();
+                    Coordinator::restore(run, revision).map_err(|_| StoreError::Invalid)?;
+                }
+            }
+        }
         let (commits, _) = tokio::sync::watch::channel(document.generation);
         Ok(Self {
             directory,
             writer: Mutex::new(()),
             current: RwLock::new(Arc::new(document)),
+            read_only,
             commits,
         })
     }
@@ -258,8 +336,13 @@ impl OrchestrationStore {
         change: impl FnOnce(&mut StoreDocument) -> Result<T, StoreError>,
     ) -> Result<T, StoreError> {
         let _writer = self.writer.lock().map_err(|_| poisoned())?;
-        let mut staged = StoreDocument::clone(&self.snapshot()?.0);
+        if self.read_only {
+            return Err(StoreError::Refused(READ_ONLY));
+        }
+        let previous = self.snapshot()?;
+        let mut staged = StoreDocument::clone(&previous.0);
         let result = change(&mut staged)?;
+        stamp_run_times(&previous, &mut staged);
         staged.generation = staged
             .generation
             .checked_add(1)
@@ -321,6 +404,36 @@ impl OrchestrationStore {
             if generation_from_path(&path).is_some_and(|generation| generation < current) {
                 let _ = fs::remove_file(path);
             }
+        }
+    }
+}
+
+/// A run of a later run format makes its whole generation newer.
+fn newer_runs(document: &StoreDocument) -> bool {
+    document
+        .workspaces
+        .iter()
+        .flat_map(|workspace| &workspace.runs)
+        .any(|run| run.schema_version() > ORCHESTRATION_SCHEMA_VERSION)
+}
+
+/// Records when each run of a commit was created and when it ended.
+fn stamp_run_times(previous: &StoreSnapshot, staged: &mut StoreDocument) {
+    let now = Utc::now().to_rfc3339_opts(SecondsFormat::Millis, true);
+    for workspace in &mut staged.workspaces {
+        let before: std::collections::HashMap<&str, _> = previous
+            .workspace(&workspace.workspace_id)
+            .map(|workspace| {
+                workspace
+                    .runs
+                    .iter()
+                    .map(|run| (run.id(), run.status()))
+                    .collect()
+            })
+            .unwrap_or_default();
+        for run in &mut workspace.runs {
+            let status = before.get(run.id()).copied();
+            run.stamp_times(status, &now);
         }
     }
 }
@@ -409,6 +522,22 @@ mod tests {
         assert_eq!(run.definition().profiles[0].base_instructions, None);
         assert!(!run.definition().team.spawned_agents_join_team);
         assert_eq!(fs::read(path).unwrap(), source);
+
+        // Times are recorded by commits; an older run has no creation time.
+        store
+            .transact(|workspaces| {
+                let runs = &mut workspaces[0].runs;
+                let added = Coordinator::new_run("new-run", runs[0].definition().clone())
+                    .map_err(|_| StoreError::Invalid)?;
+                Coordinator::cancel_run(&mut runs[0], 0).map_err(|_| StoreError::Invalid)?;
+                runs.push(added);
+                Ok(())
+            })
+            .unwrap();
+        let snapshot = store.snapshot().unwrap();
+        let runs = &snapshot.workspace("project").unwrap().runs;
+        assert!(runs[0].created_at().is_none() && runs[0].ended_at().is_some());
+        assert!(runs[1].created_at().is_some() && runs[1].ended_at().is_none());
         fs::remove_dir_all(root).unwrap();
     }
 
@@ -548,5 +677,71 @@ mod tests {
         drop(snapshot);
         drop(store);
         let _ = fs::remove_dir_all(root);
+    }
+
+    fn baseline(root: &Path) -> PathBuf {
+        let store = OrchestrationStore::open(root).expect("opens store");
+        store
+            .transact(|workspaces| {
+                workspaces.push(WorkspaceOrchestration::empty("kept".to_owned()));
+                Ok(())
+            })
+            .expect("writes baseline");
+        root.join(STORE_DIRECTORY)
+    }
+
+    fn set_aside_files(directory: &Path) -> Vec<PathBuf> {
+        fs::read_dir(directory)
+            .unwrap()
+            .flatten()
+            .map(|entry| entry.path())
+            .filter(|path| path.to_string_lossy().contains(".json.bad-"))
+            .collect()
+    }
+
+    #[test]
+    fn a_damaged_generation_is_set_aside_and_never_deleted() {
+        let root = root();
+        let directory = baseline(&root);
+        fs::write(generation_path(&directory, 2), b"{cut short").unwrap();
+        let store = OrchestrationStore::open(&root).expect("opens past the damage");
+        assert!(store.snapshot().unwrap().workspace("kept").is_some());
+        assert!(!generation_path(&directory, 2).exists());
+        let aside = set_aside_files(&directory);
+        assert_eq!(aside.len(), 1);
+        assert_eq!(fs::read(&aside[0]).unwrap(), b"{cut short");
+        store.transact(|_| Ok(())).expect("writes after damage");
+        assert!(aside[0].exists());
+        let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_newer_or_unreadable_generation_is_kept_and_blocks_writes() {
+        let newer_version = br#"{"version":99,"generation":2}"#.to_vec();
+        let new_field =
+            br#"{"version":2,"generation":2,"workspaces":[],"addedLater":true}"#.to_vec();
+        for bytes in [Some(newer_version), Some(new_field), None] {
+            let root = root();
+            let directory = baseline(&root);
+            let path = generation_path(&directory, 2);
+            match &bytes {
+                Some(bytes) => fs::write(&path, bytes).unwrap(),
+                // Reading a directory fails like a locked file does.
+                None => fs::create_dir(&path).unwrap(),
+            }
+            let store = OrchestrationStore::open(&root).expect("still starts");
+            assert!(store.snapshot().unwrap().workspace("kept").is_some());
+            store.recover_interrupted_runs().expect("nothing to write");
+            assert!(matches!(
+                store.transact(|_| Ok(())),
+                Err(StoreError::Refused(READ_ONLY))
+            ));
+            assert!(path.exists());
+            if let Some(bytes) = bytes {
+                assert_eq!(fs::read(&path).unwrap(), bytes);
+            }
+            assert!(set_aside_files(&directory).is_empty());
+            let _ = fs::remove_dir_all(root);
+        }
     }
 }

@@ -21,7 +21,7 @@ const routes: Route[] = [
 
 describe('rail entries', () => {
   it('keep their display and tab order', () => {
-    expect([...RAIL_ITEMS]).toEqual(['home', 'search', 'inbox', 'pipelines', 'runs', 'automations']);
+    expect([...RAIL_ITEMS]).toEqual(['home', 'search', 'inbox', 'pipelines']);
   });
 
   it('mark New chat and Inbox for their own routes', () => {
@@ -29,16 +29,10 @@ describe('rail entries', () => {
     expect(railCurrent({ name: 'inbox' })).toBe('inbox');
   });
 
-  it('give the editor and the library sections to Pipelines', () => {
-    for (const section of ['systems', 'agents', 'teams', 'pipelines'] as const) {
+  it('give the editor, runs, automations and the library to Pipelines', () => {
+    for (const section of ['systems', 'runs', 'schedules', 'agents', 'teams', 'pipelines'] as const) {
       expect(railCurrent({ name: 'pipelines', section }), section).toBe('pipelines');
     }
-  });
-
-  it('give Runs (with or without an open run) and schedules their own entries', () => {
-    expect(railCurrent({ name: 'pipelines', section: 'runs' })).toBe('runs');
-    expect(railCurrent({ name: 'pipelines', section: 'runs', runId: 'run-1' })).toBe('runs');
-    expect(railCurrent({ name: 'pipelines', section: 'schedules' })).toBe('automations');
   });
 
   it('mark nothing for chats, settings, history, boards and teams', () => {

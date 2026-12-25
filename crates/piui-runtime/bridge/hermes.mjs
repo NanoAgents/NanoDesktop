@@ -501,7 +501,7 @@ main()
   child.once('error', exited); child.once('exit', exited);
   try {
     let initialized;
-    try { initialized = await request('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'piui', version: '0.3.47' } }); }
+    try { initialized = await request('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'piui', version: '0.3.48' } }); }
     // An error answer means this agent does not speak the handshake PiUI
     // patches and drives. An exit is a crash and says nothing about it.
     catch (error) { throw error?.bridgeCode === 'native-request-failed' ? protocolMismatch() : error; }

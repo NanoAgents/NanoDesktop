@@ -61,6 +61,21 @@
     return () => observer.disconnect();
   });
 
+  // The result above the graph changes its height: keep the whole graph in sight until the person moves it.
+  let moved = false;
+  $effect(() => {
+    if (!container || !api) return;
+    const [frame, flow] = [container, api];
+    let height = frame.clientHeight;
+    const observer = new ResizeObserver(() => {
+      if (moved || frame.clientHeight === height || frame.clientHeight === 0) return;
+      height = frame.clientHeight;
+      flow.fitView();
+    });
+    observer.observe(frame);
+    return () => observer.disconnect();
+  });
+
   // The frozen definition decides the shape; the task journal decides colour.
   const graph = $derived(buildRunGraph(run, workspaceId));
 
@@ -138,6 +153,7 @@
     deleteKey={null}
     proOptions={{ hideAttribution: true }}
     class="piui-flow"
+    onmovestart={(event) => { if (event) moved = true; }}
     onnodeclick={({ node }) => onSelect(node.id)}
     onpaneclick={() => onSelect('')}
   >

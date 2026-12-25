@@ -142,7 +142,7 @@ export class AutomationsStore {
     }
   }
 
-  /** Save, then optionally enable the saved revision in a second explicit request. */
+  /** Save, then turn the saved revision on or off in a second explicit request when it is not as asked. */
   async save(value: ScheduleDefinition, enable: boolean): Promise<boolean> {
     const current = this.schedules.find((item) => item.value.id === value.id);
     const saved = await this.act(`save:${value.id}`, () =>
@@ -150,7 +150,7 @@ export class AutomationsStore {
     );
     if (!saved) return false;
     this.replace(saved);
-    if (enable && !saved.enabled) return this.setEnabled(saved, true);
+    if (enable !== saved.enabled) return this.setEnabled(saved, enable);
     return true;
   }
 

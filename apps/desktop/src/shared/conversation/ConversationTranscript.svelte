@@ -7,6 +7,7 @@
   import FullAnswerNotice from './FullAnswerNotice.svelte';
   import { onDestroy, tick, untrack, type Snippet } from 'svelte';
   import Route from '@lucide/svelte/icons/route';
+  import ListChecks from '@lucide/svelte/icons/list-checks';
   import ArrowDown from '@lucide/svelte/icons/arrow-down';
   import Copy from '@lucide/svelte/icons/copy';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
@@ -43,6 +44,7 @@
   import { activityLive } from '../../app/chat/transcript/toolKinds';
   import { interleave, timeOf, type TimedInsert } from '../../app/chatPipelines/interleave';
   import { splitPipelineContext } from '../../app/chatPipelines/chatPipeline';
+  import { serviceMessage, withoutNote } from '../../app/tail/tailMessage';
 
   /** Where the reader stopped: the block at the top of the view and how far into it, so a shorter or longer page still lands there. */
   interface ReadingView {
@@ -994,7 +996,15 @@
             {#if appearance?.note}<p class="message-note">{appearance.note}</p>{/if}
             {#if block.kind === 'user'}
               <!-- Bridges list a message's images as trailing `[image]` lines; bytes never reach the transcript. -->
-              {@const rawText = block.text ?? block.safeSummary ?? ''}
+              {@const rawText = withoutNote(block.text ?? block.safeSummary ?? '')}
+              {@const service = nativeMarkers ? serviceMessage(rawText) : undefined}
+              {#if service}
+                <!-- Written by the app to the agent (next steps, ADR-109), not by the person. -->
+                <details class="handed service-step" open={printMode || undefined}>
+                  <summary><ListChecks size={13} /> {$t(service.title)}</summary>
+                  <p class="literal">{service.body}</p>
+                </details>
+              {:else}
               {@const split = nativeMarkers ? splitPipelineContext(rawText) : { text: rawText, contexts: [] }}
               {@const user = nativeMarkers ? splitImageMarkers(split.text) : { text: split.text, images: 0 }}
               {#each split.contexts as context, index (index)}
@@ -1019,6 +1029,7 @@
               </div>
               <!-- Sent into a running turn; the agent's runtime has not reported it yet. -->
               {#if block.status === 'streaming'}<p class="user-pending">{$t('The agent reads this at its next step')}</p>{/if}
+              {/if}
             {:else if block.kind === 'assistant'}
               <article class="assistant" class:assistant--end={turnEnds.has(block.id)} class:assistant--failed={block.status === 'failed'} class:assistant--stopped={block.status === 'interrupted'}>
                 {#if block.text && !printMode && isServiceData(block)}
@@ -1245,6 +1256,8 @@
     border: 1px solid var(--piui-border-subtle);
     border-radius: var(--piui-radius-md);
   }
+  .service-step { margin-bottom: var(--piui-space-4); }
+  .service-step .literal { max-height: 320px; margin: 6px 0 0; overflow: auto; }
   .user {
     width: fit-content;
     max-width: min(80%, var(--piui-chat-reading-width));

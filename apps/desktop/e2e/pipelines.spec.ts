@@ -27,7 +27,7 @@ test.describe('pipelines', () => {
     await name.fill('');
     await editor.getByRole('button', { name: 'Check', exact: true }).click();
     await expect(editor.getByRole('button', { name: '1 problems' })).toBeVisible();
-    await expect(editor.getByRole('listitem').filter({ hasText: 'Enter a name and model for every agent.' })).toBeVisible();
+    await expect(editor.getByRole('listitem').filter({ hasText: 'Name the pipeline.' })).toBeVisible();
     await name.fill('Review loop');
     await editor.getByRole('button', { name: '1 problems' }).click();
     await expect(editor.getByText('Checked')).toBeVisible();

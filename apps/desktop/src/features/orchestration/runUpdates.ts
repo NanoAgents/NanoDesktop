@@ -30,7 +30,7 @@ export function mergeSelectedRun(current: OrchestrationRunV6 | undefined, incomi
 }
 
 export function runSummary(run: OrchestrationRunV6): RunSummary {
-  return { id: run.id, revision: run.revision, status: run.status, teamName: run.definition.team.name, pipelineName: run.definition.pipeline.name };
+  return { id: run.id, revision: run.revision, status: run.status, teamName: run.definition.team.name, pipelineName: run.definition.pipeline.name, ...(run.createdAt ? { createdAt: run.createdAt } : {}), ...(run.endedAt ? { endedAt: run.endedAt } : {}) };
 }
 
 /** Run history has no delete route. An older in-flight list read must not drop a newly committed run. */

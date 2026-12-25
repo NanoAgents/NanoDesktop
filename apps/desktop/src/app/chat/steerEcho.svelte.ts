@@ -1,6 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity';
 import type { TimelineBlock } from '../../host-api/types';
 import { PROMPT_ECHO_PREFIX } from '../../features/sessions/timelineView';
+import { withoutNote } from '../tail/tailMessage';
 import { splitImageMarkers } from './composer/mentions';
 
 /**
@@ -48,7 +49,7 @@ export function waitingEchoes(echoes: readonly SteerEcho[], blocks: readonly Tim
   for (const echo of echoes) {
     const sent = words(echo.text);
     const reported = echo.submission === 'preparing' ? undefined : blocks.find(
-      (block) => block.kind === 'user' && !echo.known.has(block.id) && !claimed.has(block.id) && words(splitImageMarkers(block.text ?? '').text) === sent,
+      (block) => block.kind === 'user' && !echo.known.has(block.id) && !claimed.has(block.id) && words(splitImageMarkers(withoutNote(block.text ?? '')).text) === sent,
     );
     if (reported) {
       claimed.add(reported.id);

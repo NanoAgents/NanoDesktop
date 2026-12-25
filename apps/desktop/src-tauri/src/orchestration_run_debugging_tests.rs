@@ -775,6 +775,8 @@ fn run_debugging_contract_matches_the_shared_fixture() {
         team_name: "Team".into(),
         pipeline_name: "Pipeline".into(),
         archived: true,
+        created_at: Some("2026-12-25T10:00:00.000Z".into()),
+        ended_at: Some("2026-12-25T10:05:00.000Z".into()),
     };
     assert_eq!(
         serde_json::to_value(&summary).expect("json"),

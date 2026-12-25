@@ -1,3 +1,4 @@
+import { withoutNote } from '../../app/tail/tailMessage';
 import { labUuid } from './labRandom';
 import { liveLabel } from './catalogFake';
 import { BUILDER_MARKER, builderAnswer } from './labBuilder';
@@ -230,7 +231,8 @@ function editSteps(context: TurnContext, ids: BlockIds, random: LabRandom): Turn
   ];
 }
 
-function reply(prompt: string, random: LabRandom): string {
+function reply(sent: string, random: LabRandom): string {
+  const prompt = withoutNote(sent);
   const topic = prompt.length > 90 ? `${prompt.slice(0, 87)}…` : prompt;
   const first = random.int(0, LIVE_REPLY_SECTIONS.length - 1);
   const second = (first + random.int(1, LIVE_REPLY_SECTIONS.length - 1)) % LIVE_REPLY_SECTIONS.length;

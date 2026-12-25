@@ -74,6 +74,7 @@ impl From<StoreError> for RunDebuggingError {
         match error {
             StoreError::Conflict | StoreError::AlreadyExists => Self::Conflict,
             StoreError::NotFound => Self::NotFound,
+            StoreError::Refused("store-read-only") => Self::Io,
             StoreError::Invalid | StoreError::Denied | StoreError::Refused(_) => Self::Invalid,
             StoreError::Io(_) => Self::Io,
         }

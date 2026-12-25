@@ -154,7 +154,7 @@ test.describe('pipeline editor', () => {
     await expect(page.getByRole('menuitem', { name: 'Agent' })).toBeDisabled();
     await page.getByRole('menuitem', { name: 'Script' }).click();
     const confirm = page.getByRole('dialog', { name: 'Change this node to Script?' });
-    await expect(confirm.getByRole('region', { name: 'Discarded' }).getByRole('listitem')).toHaveText(['Task', /^Harness and model: Pi · /]);
+    await expect(confirm.getByRole('region', { name: 'Discarded' }).getByRole('listitem')).toHaveText(['Task', /^Harness and model: Pi · /, 'Permissions, tools, skills and MCP settings']);
     await confirm.getByRole('button', { name: 'Cancel' }).click();
     await expect(confirm).toBeHidden();
     await expect(type).toBeVisible();

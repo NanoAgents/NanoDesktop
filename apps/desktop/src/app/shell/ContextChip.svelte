@@ -27,12 +27,14 @@
      * the pair picker), so this ordinary choice must not suggest it affects them.
      */
     permissionsApply?: boolean;
+    /** Where the permissions are set when this choice does not apply. */
+    permissionsNote?: string | undefined;
     disabled?: boolean;
     inline?: boolean;
     onWorkspace: (id: string) => void;
     onPermission: (mode: PermissionMode) => void;
   }
-  let { workspaces, workspaceId, permissionMode, permissions, worktree = true, permissionsApply = true, disabled = false, inline = false, onWorkspace, onPermission }: Props = $props();
+  let { workspaces, workspaceId, permissionMode, permissions, worktree = true, permissionsApply = true, permissionsNote = 'Fusion roles take their permissions from the pair picker, not from this menu.', disabled = false, inline = false, onWorkspace, onPermission }: Props = $props();
 
   let open = $state(false);
   let query = $state('');
@@ -113,7 +115,7 @@
       </div>
     </fieldset>
     {:else}
-      <p class="fusion-note">{$t('Fusion roles take their permissions from the pair picker, not from this menu.')}</p>
+      <p class="fusion-note">{$t(permissionsNote)}</p>
     {/if}
     {#if placeOffered}
       <fieldset {disabled}>

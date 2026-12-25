@@ -4,9 +4,12 @@ import {
   canCancelTask,
   canRecordSucceeded,
   canRepeat,
+  canStopRun,
   matchesRunFilter,
   resultEntries,
   runCounts,
+  resultFields,
+  runTime,
   sortRuns,
   stepState,
   stepViews,
@@ -85,9 +88,32 @@ describe('run presentation', () => {
       { id: '3', status: 'running', revision: 1, teamName: 't', pipelineName: 'p' },
       { id: '4', status: 'running', revision: 1, teamName: 't', pipelineName: 'p' },
     ];
-    expect(sortRuns(summaries).map((item) => item.id)).toEqual(['4', '3', '2', '1']);
+    expect(sortRuns(summaries).map((item) => item.id)).toEqual(['3', '4', '1', '2']);
+    const timed = summaries.map((item, index) => ({ ...item, createdAt: `2026-12-2${index}T10:00:00Z` }));
+    expect(sortRuns([...timed, { ...summaries[0]!, id: 'old' }]).map((item) => item.id)).toEqual(['4', '3', '2', '1', 'old']);
     expect(summaries.filter((item) => matchesRunFilter(item, 'attention')).map((item) => item.id)).toEqual(['2']);
     expect(summaries.filter((item) => matchesRunFilter(item, 'finished')).map((item) => item.id)).toEqual(['1']);
+  });
+
+  it('stops an uncertain run while a step waits or never started', () => {
+    const tasks = (...items: object[]) => items as never;
+    expect(canStopRun({ status: 'running', tasks: [] })).toBe(true);
+    expect(canStopRun({ status: 'uncertain', tasks: tasks({ status: 'uncertain' }) })).toBe(true);
+    expect(canStopRun({ status: 'uncertain', tasks: tasks({ status: 'uncertain', execution: { id: 'x' } }) })).toBe(false);
+    expect(canStopRun({ status: 'uncertain', tasks: tasks({ status: 'uncertain', execution: { id: 'x' } }, { status: 'ready' }) })).toBe(true);
+    expect(canStopRun({ status: 'failed', tasks: tasks({ status: 'ready' }) })).toBe(false);
+  });
+
+  it('shows the fields of a structured answer and leaves prose alone', () => {
+    expect(resultFields('{"approved":true,"summary":"Fine"}')).toEqual([{ name: 'approved', text: 'true' }, { name: 'summary', text: 'Fine' }]);
+    for (const text of ['Done.', '{ not json', '[1]']) expect(resultFields(text)).toBeUndefined();
+  });
+
+  it('shows the time of a run today and the date before', () => {
+    const now = new Date(2026, 11, 25, 18).getTime();
+    expect(runTime(new Date(2026, 11, 25, 9, 5).toISOString(), 'en-GB', now)).toBe('09:05');
+    expect(runTime(new Date(2026, 11, 24, 9, 5).toISOString(), 'en-GB', now)).toContain('24 Dec');
+    expect(runTime(undefined, 'en', now)).toBe('');
   });
 
   it('lists declared result fields first, then extra recorded keys', () => {

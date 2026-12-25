@@ -204,6 +204,8 @@ impl Coordinator {
             messages: Vec::new(),
             agent_requests: Vec::new(),
             use_pinned_data: options.use_pinned_data,
+            created_at: None,
+            ended_at: None,
         })
     }
 
@@ -213,12 +215,14 @@ impl Coordinator {
         if run.status != RunStatus::Running || run.paused {
             return Vec::new();
         }
+        let redone = crate::flow::steps_awaiting_review_retry(run);
         let mut ready: Vec<&str> = run
             .tasks
             .iter()
             .filter(|task| {
                 task.status == TaskStatus::Ready
                     && task.lease_id.is_none()
+                    && !redone.contains(&task.step_id)
                     && !callable_template(run, &task.step_id)
                     && dependencies_succeeded(run, &task.step_id)
                     && run
@@ -878,7 +882,7 @@ impl Coordinator {
         expected_run_revision: Revision,
     ) -> Result<Vec<CancelRequest>, CoordinatorError> {
         check_run_revision(run, expected_run_revision)?;
-        ensure_active(run)?;
+        ensure_stoppable(run)?;
         let mut requests: Vec<_> = run
             .tasks
             .iter()
@@ -938,7 +942,7 @@ impl Coordinator {
         expected_run_revision: Revision,
     ) -> Result<Vec<CancelRequest>, CoordinatorError> {
         check_run_revision(run, expected_run_revision)?;
-        ensure_active(run)?;
+        ensure_stoppable(run)?;
         let mut requests = Vec::new();
         for task in &mut run.tasks {
             if task.status == TaskStatus::Running {
@@ -954,14 +958,28 @@ impl Coordinator {
             } else if matches!(
                 task.status,
                 TaskStatus::Ready | TaskStatus::AwaitingApproval
-            ) {
+            ) || never_started(task)
+            {
                 task.lease_id = None;
                 task.status = TaskStatus::Cancelled;
                 task.revision += 1;
             }
+            // A stopped run starts no further review round.
+            if crate::flow::awaits_review_retry(task) {
+                task.failure = None;
+            }
         }
         requests.sort_by(|left, right| left.step_id.cmp(&right.step_id));
-        run.status = RunStatus::Cancelled;
+        // An unknown outcome stays on record as unknown.
+        run.status = if run
+            .tasks
+            .iter()
+            .any(|task| task.status == TaskStatus::Uncertain)
+        {
+            RunStatus::Uncertain
+        } else {
+            RunStatus::Cancelled
+        };
         run.revision += 1;
         Ok(requests)
     }
@@ -1101,6 +1119,7 @@ impl Coordinator {
         }
         run.revision += 1;
         refresh_status(run);
+        crate::flow::settle_review_retries(run);
         Ok(())
     }
 
@@ -1138,6 +1157,7 @@ impl Coordinator {
         task.revision += 1;
         run.revision += 1;
         run.status = RunStatus::Running;
+        crate::flow::settle_review_retries(run);
         Ok(())
     }
 
@@ -1843,6 +1863,29 @@ pub(crate) fn check_revision(
             expected,
             actual,
         })
+    }
+}
+
+/// A step whose outcome is unknown only because its host stopped before the
+/// agent, script or child run existed. A step is recorded as running before
+/// anything is sent to it, so without an execution nothing ran.
+fn never_started(task: &TaskRecord) -> bool {
+    task.status == TaskStatus::Uncertain && task.execution.is_none()
+}
+
+/// A person can stop an active run, and an uncertain one that still has work
+/// to stop.
+pub(crate) fn ensure_stoppable(run: &Run) -> Result<(), CoordinatorError> {
+    let has_work = run.tasks.iter().any(|task| {
+        matches!(
+            task.status,
+            TaskStatus::Ready | TaskStatus::Running | TaskStatus::AwaitingApproval
+        ) || never_started(task)
+    });
+    if run.status == RunStatus::Running || (run.status == RunStatus::Uncertain && has_work) {
+        Ok(())
+    } else {
+        Err(CoordinatorError::RunNotActive { status: run.status })
     }
 }
 

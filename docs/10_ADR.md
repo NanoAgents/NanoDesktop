@@ -2262,3 +2262,9 @@ that runs it without shell variables or a restart. See [the decision](adr/107-op
 A run is listed among its project's chats and opens with a live stage of its agents, a feed of what they report and a
 field to write to it. The host numbers places and projects the feed from its journal; agents leave one-line notes for
 those after them. The contract becomes version 2. Extends ADR-104. See [the decision](adr/108-swarm-as-a-chat.md).
+
+## ADR-109 — The tail of a chat
+
+After an agent's answer the host itself runs a check command, asks read-only reviewers, returns their remarks to
+the same chat and has the author commit, open a pull request or, once approved, deploy. Graphs stay for schedules
+and complex schemes. See [the decision](adr/109-chat-tail.md).

@@ -3,6 +3,7 @@
   import { t } from '../../features/locale/language';
   import { swarmErrorText, swarmHost, swarmRun, type SwarmRunV2 } from '../../host-api/swarmClient';
   import { Button, Spinner, StatusDot } from '../../lib/ui';
+  import { chatModeRequest } from '../shell/chatModeRequest';
   import type { WorkspaceStore } from '../workspaceStore.svelte';
   import { swarmRunList } from './runList.svelte';
   import SwarmRun from './SwarmRun.svelte';
@@ -91,7 +92,7 @@
         {#if !runs}
           {#if !swarmRunList.error}<div class="center"><Spinner size={16} /></div>{/if}
         {:else if runs.length === 0}
-          <div class="center"><Button variant="primary" onclick={() => store.navigate({ name: 'home' })}>{$t('New chat')}</Button></div>
+          <div class="center"><Button variant="primary" onclick={() => { chatModeRequest.ask('swarm'); store.navigate({ name: 'home' }); }}>{$t('Start a swarm')}</Button></div>
         {:else}
           <ul>
             {#each runs as item (item.id)}

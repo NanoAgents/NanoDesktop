@@ -52,7 +52,7 @@ describe('run debugging presentation', () => {
     const runs = [summary('a', 'succeeded'), summary('b', 'failed', true), summary('c', 'running')];
     const archived = new Set(['b']);
     expect(listedRuns(runs, 'all', archived, false).map((item) => item.id)).toEqual(['c', 'a']);
-    expect(listedRuns(runs, 'all', archived, true).map((item) => item.id)).toEqual(['c', 'b', 'a']);
+    expect(listedRuns(runs, 'all', archived, true).map((item) => item.id)).toEqual(['c', 'a', 'b']);
     expect(listedRuns(runs, 'attention', archived, true).map((item) => item.id)).toEqual(['b']);
     expect(isActiveRun('running')).toBe(true);
     expect(isActiveRun('uncertain')).toBe(true);

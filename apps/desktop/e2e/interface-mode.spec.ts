@@ -116,7 +116,7 @@ test.describe('Simple', () => {
     await lab.openSettings();
     await control.getByText('Full', { exact: true }).click();
     await expect(sections.getByRole('button', { name: 'Extensions' })).toBeVisible();
-    await expect(lab.nav('Automations')).toBeVisible();
+    await expect(lab.nav('Pipelines')).toBeVisible();
   });
 
   test('offers agents only in the picker, and short project and chat menus', async ({ lab, page }) => {
@@ -140,8 +140,8 @@ test.describe('Simple', () => {
   test('keeps approvals, the inbox count and a running pipeline in sight', async ({ lab, page }) => {
     await openSimple(lab, page);
     await expect(lab.rail.getByRole('button', { name: /^Inbox \d+ waiting$/ })).toBeVisible();
-    await expect(lab.nav('Runs')).toBeVisible();
-    await expect(lab.nav('Pipelines')).toHaveCount(0);
+    await lab.nav('Pipelines').click();
+    await expect(page.getByRole('navigation', { name: 'Runs' })).toBeVisible();
     await lab.nav('Inbox').click();
     await expect(page.getByRole('button', { name: /Approve|Allow/ }).first()).toBeVisible();
   });
@@ -153,7 +153,8 @@ test.describe('Simple', () => {
     await expect(editor).toBeVisible();
     await expect(lab.nav('Pipelines')).toHaveAttribute('aria-current', 'page');
     await lab.nav('New chat').click();
-    await expect(lab.nav('Pipelines')).toHaveCount(0);
+    // A pipeline has run here, so its entry stays and opens the runs.
+    await expect(lab.nav('Pipelines')).not.toHaveAttribute('aria-current', 'page');
     await page.keyboard.press('Control+k');
     await page.getByRole('combobox').fill('Open pipelines');
     await expect(page.getByRole('option', { name: 'Open pipelines' })).toHaveCount(0);
@@ -182,7 +183,6 @@ test.describe('Simple', () => {
     await command(page, 'Switch to Simple interface');
     await expect(answers).toHaveText('Code review');
     await page.reload();
-    await expect(lab.nav('Pipelines')).toHaveCount(0);
     await expect(answers).toHaveText('Code review');
     await answers.click();
     await page.getByRole('group', { name: 'Executor type' }).getByRole('radio', { name: 'Direct' }).click();

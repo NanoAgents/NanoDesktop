@@ -6,6 +6,10 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
+No changes yet.
+
+## [0.3.48] - 2026-12-26
+
 ### Agent Swarm
 
 - The setup is shorter: who plans, who does the work, how many agents at once and their access. Everything else is under "More settings".
@@ -33,6 +37,21 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 - Settings → General has a switch that lets your agent control Nano Desktop, on every system, without a restart; "Copy instructions for the agent" tells it how.
 - Such an agent can now create team members, turn on and set up the project board, and work with its cards.
+
+### Next steps after an answer
+
+- Say what follows the work in the message itself: "then run the tests, review by Opus, commit and open a PR". The steps appear under the text; remove or add any before sending.
+- They run by themselves in the same chat. Remarks go back to the agent, a deploy waits for your approval, and one notification comes at the end.
+- "Check and finish…" does the same for an answer that already changed files. Steps you repeat can become the project's own.
+
+### Pipelines
+
+- Pipelines, Runs and Automations are tabs of one screen.
+- Templates show their steps and what each may do with files; steps that build can now change files.
+- A finished run shows its result. A stopped one lists the steps that need you, with the reason.
+- Runs are sorted and labelled by time, and you hear when one ends or needs you.
+- A run with an unclear step can be stopped, and that step repeated or cancelled.
+- Editing an automation can turn it off, and a failed start shows why.
 
 ## [0.3.47] - 2026-12-25
 

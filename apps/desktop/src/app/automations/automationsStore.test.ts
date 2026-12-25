@@ -158,3 +158,23 @@ describe('AutomationsStore coalesced refreshes', () => {
     stop();
   });
 });
+
+describe('AutomationsStore save', () => {
+  it('turns an automation off when the person switched it off in the dialog', async () => {
+    const { client, automations } = clients('live');
+    const asked: boolean[] = [];
+    const value = { id: 's', name: 'Nightly' };
+    Object.assign(client, {
+      orchestration_save_schedule_v7: async () => ({ value, revision: 2, enabled: true }),
+      orchestration_set_schedule_enabled_v7: async (request: { enabled: boolean }) => {
+        asked.push(request.enabled);
+        return { value, revision: 3, enabled: request.enabled };
+      },
+    });
+    const store = new AutomationsStore('workspace', false, client, automations);
+    expect(await store.save(value as never, true)).toBe(true);
+    expect(asked).toEqual([]);
+    expect(await store.save(value as never, false)).toBe(true);
+    expect(asked).toEqual([false]);
+  });
+});

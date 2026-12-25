@@ -8,8 +8,6 @@
   import Search from '@lucide/svelte/icons/search';
   import InboxIcon from '@lucide/svelte/icons/inbox';
   import Workflow from '@lucide/svelte/icons/workflow';
-  import CirclePlay from '@lucide/svelte/icons/circle-play';
-  import AlarmClock from '@lucide/svelte/icons/alarm-clock';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import PanelLeftOpen from '@lucide/svelte/icons/panel-left-open';
@@ -34,9 +32,11 @@
     onNavigate?: () => void;
     /** The sidebar is hidden: the first control brings it back. */
     sidebarHidden?: boolean;
+    /** A pipeline run ended or needs the person. */
+    runsWaiting?: boolean;
     onShowSidebar?: () => void;
   }
-  let { onSearch, cloudShown = false, phonePanel, onPanel = () => {}, paletteOpen, onNavigate = () => {}, sidebarHidden = false, onShowSidebar = undefined }: Props = $props();
+  let { onSearch, cloudShown = false, phonePanel, onPanel = () => {}, paletteOpen, onNavigate = () => {}, sidebarHidden = false, runsWaiting = false, onShowSidebar = undefined }: Props = $props();
   const store = useWorkspace();
   const siteBrowserAvailable = !hostRemote && typeof navigator !== 'undefined'
     && (!desktopAvailable || /^(Win|Linux)/.test(navigator.platform));
@@ -62,8 +62,11 @@
     else store.goHome();
   }
   const running = $derived(store.runningSessions.some((session) => session.runId));
-  /** A paused run or a step that waits for a decision has no running agent, so any run keeps Runs in Simple. */
+  /** A paused run or a step that waits for a decision has no running agent, so any run keeps Pipelines in Simple. */
   const hasRuns = $derived(store.catalog.sessions.some((session) => session.runId));
+  const pipelineTabs = $derived((['systems', 'runs', 'schedules'] as const).filter(pipelineSectionAvailable));
+  /** A run that waits to be seen comes first; Simple has no editor to open. */
+  const pipelineTab = $derived((runsWaiting || interfaceMode.hides('pipelines')) && pipelineTabs.includes('runs') ? 'runs' : (pipelineTabs[0] ?? 'systems'));
   function go(action: () => void): void {
     action();
     onNavigate();
@@ -96,40 +99,34 @@
       shortcut: 'Mod+Shift+I',
       run: () => go(() => store.navigate({ name: 'inbox' })),
     },
-    { id: 'pipelines', label: $t('Pipelines'), icon: Workflow, shortcut: undefined, run: () => go(() => store.navigate({ name: 'pipelines', section: 'systems' })) },
-    { id: 'runs', label: $t('Runs'), icon: CirclePlay, shortcut: undefined, run: () => go(() => store.navigate({ name: 'pipelines', section: 'runs' })) },
-    { id: 'automations', label: $t('Automations'), icon: AlarmClock, shortcut: undefined, run: () => go(() => store.navigate({ name: 'pipelines', section: 'schedules' })) },
+    { id: 'pipelines', label: $t('Pipelines'), icon: Workflow, shortcut: undefined, run: () => go(() => store.navigate({ name: 'pipelines', section: pipelineTab })) },
   ]);
   const items = $derived(allItems.filter(({ id }) => {
-    // Simple keeps the entry of the open screen, and Runs once a pipeline has run.
-    if (id !== current && (id === 'pipelines' || id === 'automations' || (id === 'runs' && !hasRuns)) && interfaceMode.hides(id)) return false;
-    if (id === 'pipelines') return pipelineSectionAvailable('systems');
-    if (id === 'runs') return pipelineSectionAvailable('runs');
-    if (id === 'automations') return pipelineSectionAvailable('schedules');
-    return true;
+    if (id !== 'pipelines') return true;
+    // Simple keeps the open screen, and pipelines once one has run.
+    if (id !== current && !hasRuns && interfaceMode.hides('pipelines')) return false;
+    return pipelineTabs.length > 0;
   }));
 
-  const phoneItems = $derived(items.filter(item => item.id !== 'runs' && item.id !== 'automations'));
   const phoneCurrent = $derived(phonePanel === 'sessions' ? 'sessions'
     : phonePanel || accessOpen ? 'more' : paletteOpen ? 'search'
     : store.route.name === 'home' || store.route.name === 'chat' ? 'home'
     : store.route.name === 'inbox' ? 'inbox'
-    : store.route.name === 'pipelines' && store.route.section === 'systems' ? 'pipelines' : 'more');
+    : store.route.name === 'pipelines' ? 'pipelines' : 'more');
 
   /** The phone's More panel; the desktop menu is its own chunk. */
   const phoneMore = $derived<MenuEntry[]>(remotePhone?.current ? [
     { label: $t('Projects'), icon: Folder, onSelect: () => onPanel('projects') },
-    ...items.filter(item => item.id === 'runs' || item.id === 'automations').map(item => ({ label: item.label, icon: item.icon, onSelect: item.run })),
     ...railMore(store, { t: $t, go, onAccess: () => (accessOpen = true) }),
   ] : []);
 </script>
 
 {#if remotePhone?.current}
-  <nav class="remote-dock" aria-label={$t('Main navigation')} style:--sections={phoneItems.length + 1}>
+  <nav class="remote-dock" aria-label={$t('Main navigation')} style:--sections={items.length + 1}>
     <button type="button" class="dock-button dock-sessions" class:active={phonePanel === 'sessions'}
       aria-label={$t('Session list')} aria-expanded={phonePanel === 'sessions'} aria-controls={phonePanel === 'sessions' ? 'remote-session-drawer' : undefined}
       data-remote-tab="sessions" onclick={() => onPanel('sessions')}><PanelLeft size={20} /></button>
-    {#each phoneItems as item (item.id)}
+    {#each items as item (item.id)}
       <button type="button" class="dock-button" data-remote-tab={item.id} class:active={phoneCurrent === item.id}
         aria-current={phoneCurrent === item.id ? 'page' : undefined} aria-label={item.id === 'home' ? $t('Chat') : item.label}
         onclick={item.id === 'home' ? resumeChat : item.id === 'search' ? () => go(onSearch) : item.run}>
@@ -180,8 +177,8 @@
       </IconButton>
       {#if item.id === 'inbox' && inboxCount > 0}
         <span class="rail__count" aria-hidden="true">{inboxCount > 99 ? '99+' : inboxCount}</span>
-      {:else if item.id === 'runs' && running}
-        <span class="rail__dot"><StatusDot status="running" /></span>
+      {:else if item.id === 'pipelines' && (runsWaiting || running)}
+        <span class="rail__dot"><StatusDot status={runsWaiting ? 'waiting' : 'running'} label={runsWaiting ? $t('A run waits for you') : undefined} /></span>
       {/if}
     </span>
   {/each}

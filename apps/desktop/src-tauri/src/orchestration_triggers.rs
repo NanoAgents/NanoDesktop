@@ -17,7 +17,8 @@
 use crate::api::verified_project_directory;
 use crate::automation_paths::{PathPattern, parse_patterns, platform_folds_case};
 use crate::orchestration_api::{
-    OrchestrationApiState, emit_run_changed, emit_schedule_changed, validate_live_workspace_scope,
+    OrchestrationApiState, emit_run_changed, emit_schedule_changed, run_is_working,
+    validate_live_workspace_scope,
 };
 use crate::orchestration_schedule::{EventTrigger, FinishedOutcome};
 use crate::orchestration_scheduler::OrchestrationScheduler;
@@ -164,7 +165,7 @@ impl TriggerCore {
             for run in &workspace.runs {
                 let key = (workspace.workspace_id.clone(), run.id().to_owned());
                 core.known.insert(key.clone(), run.status());
-                if is_active(run.status()) {
+                if run_is_working(run) {
                     core.recent.insert(key, recent_run(run, true, None));
                 }
             }
@@ -195,13 +196,21 @@ impl TriggerCore {
                 let status = run.status();
                 let previous = self.known.insert(key.clone(), status);
                 if is_active(status) {
-                    self.recent
-                        .entry(key)
-                        .and_modify(|recent| {
-                            recent.active = true;
-                            recent.finished_at = None;
-                        })
-                        .or_insert_with(|| recent_run(run, true, None));
+                    if run_is_working(run) {
+                        self.recent
+                            .entry(key)
+                            .and_modify(|recent| {
+                                recent.active = true;
+                                recent.finished_at = None;
+                            })
+                            .or_insert_with(|| recent_run(run, true, None));
+                    } else if let Some(recent) = self.recent.get_mut(&key)
+                        && recent.active
+                    {
+                        // Only its late writes are still its own.
+                        recent.active = false;
+                        recent.finished_at = Some(now);
+                    }
                     continue;
                 }
                 // A run created and finished between two observations is

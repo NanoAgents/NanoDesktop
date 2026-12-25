@@ -1681,3 +1681,185 @@ fn acp_native_defaults_are_comparable_only_within_the_same_agent() {
     definition.profiles[1].permission_mode = PermissionMode::Native;
     assert!(authorize_spawn(&definition, "lead-profile", "worker-profile").is_ok());
 }
+
+fn parallel_reviewers() -> Run {
+    let mut definition = snapshot();
+    let review = &mut definition.pipeline.steps[1];
+    review.result_fields = vec![ResultField {
+        name: "accepted".into(),
+        kind: ResultFieldKind::Boolean,
+    }];
+    review.review = Some(ReviewRule {
+        field: "accepted".into(),
+        retry_from_step_id: "build".into(),
+        max_iterations: None,
+    });
+    let mut audit = review.clone();
+    audit.id = "audit".into();
+    definition.pipeline.steps.push(audit);
+    let mut run = Coordinator::new_run("parallel-review", definition).unwrap();
+    finish_checked(&mut run, "Implementation", "native-1");
+    run
+}
+
+fn launch(run: &mut Run, execution: &str) -> LaunchRequest {
+    let revision = run.revision();
+    Coordinator::dispatch_next(
+        run,
+        revision,
+        NativeExecutionReference {
+            id: execution.into(),
+        },
+    )
+    .unwrap()
+    .unwrap()
+}
+
+fn answer(run: &mut Run, launch: &LaunchRequest, outcome: CompletionOutcome, text: &str) {
+    let revision = run.revision();
+    Coordinator::complete_checked_task(
+        run,
+        revision,
+        &launch.step_id,
+        launch.task_revision,
+        &launch.execution.id,
+        outcome,
+        Some(text),
+    )
+    .unwrap();
+}
+
+fn answered() -> CompletionOutcome {
+    CompletionOutcome::Succeeded {
+        result_reference: None,
+    }
+}
+
+fn status_of(run: &Run, step_id: &str) -> TaskStatus {
+    run.tasks()
+        .iter()
+        .find(|task| task.step_id() == step_id)
+        .unwrap()
+        .status()
+}
+
+#[test]
+fn a_rejection_waits_for_the_parallel_reviewer_and_repeats_once() {
+    for second in [r#"{"accepted":true}"#, r#"{"accepted":false}"#] {
+        let mut run = parallel_reviewers();
+        let audit = launch(&mut run, "audit-1");
+        let review = launch(&mut run, "review-1");
+        answer(&mut run, &review, answered(), r#"{"accepted":false}"#);
+        assert_eq!(status_of(&run, "review"), TaskStatus::Succeeded);
+        assert_eq!(status_of(&run, "audit"), TaskStatus::Running);
+        assert!(Coordinator::ready_task_ids(&run).is_empty());
+        assert_eq!(run.status(), RunStatus::Running);
+        assert_eq!(deserialize_run(&serialize_run(&run).unwrap()).unwrap(), run);
+
+        answer(&mut run, &audit, answered(), second);
+        assert_eq!(Coordinator::ready_task_ids(&run), vec!["build"]);
+        assert_eq!(run.attempts().len(), 3, "one round was archived");
+        assert!(run.attempts().iter().all(|task| task.failure().is_none()));
+    }
+}
+
+#[test]
+fn a_waiting_rejection_is_final_when_the_parallel_reviewer_fails() {
+    let mut run = parallel_reviewers();
+    let audit = launch(&mut run, "audit-1");
+    let review = launch(&mut run, "review-1");
+    answer(&mut run, &review, answered(), r#"{"accepted":false}"#);
+    let failed = CompletionOutcome::Failed {
+        failure: FailureRecord::new("native-turn-failed"),
+    };
+    answer(&mut run, &audit, failed, "");
+    assert_eq!(status_of(&run, "review"), TaskStatus::Failed);
+    assert_eq!(run.status(), RunStatus::Failed);
+}
+
+#[test]
+fn stopping_an_uncertain_run_ends_live_work_and_keeps_the_unknown_outcome() {
+    let mut definition = snapshot();
+    definition.pipeline.steps[1].dependency_step_ids.clear();
+    let mut run = Coordinator::new_run("stop-uncertain", definition).unwrap();
+    let build = launch(&mut run, "build-native");
+    launch(&mut run, "review-native");
+    let revision = run.revision();
+    Coordinator::mark_task_uncertain(
+        &mut run,
+        revision,
+        "build",
+        build.task_revision,
+        &UncertaintyIdentity::Execution("build-native".into()),
+    )
+    .unwrap();
+
+    let revision = run.revision();
+    let requests = Coordinator::cancellation_requests(&run, revision).unwrap();
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].step_id, "review");
+    Coordinator::cancel_run(&mut run, revision).unwrap();
+    assert_eq!(status_of(&run, "build"), TaskStatus::Uncertain);
+    assert_eq!(status_of(&run, "review"), TaskStatus::Cancelled);
+    assert_eq!(run.status(), RunStatus::Uncertain);
+    let revision = run.revision();
+    assert!(matches!(
+        Coordinator::cancel_run(&mut run, revision),
+        Err(CoordinatorError::RunNotActive { .. })
+    ));
+}
+
+#[test]
+fn a_step_interrupted_before_its_agent_existed_can_be_stopped_or_retried() {
+    let mut run = Coordinator::new_run("never-started", snapshot()).unwrap();
+    let lease = Coordinator::lease_next_task(&mut run, 0, "lease".into())
+        .unwrap()
+        .unwrap();
+    let revision = run.revision();
+    Coordinator::mark_task_uncertain(
+        &mut run,
+        revision,
+        "build",
+        lease.task_revision,
+        &UncertaintyIdentity::Lease("lease".into()),
+    )
+    .unwrap();
+
+    let mut retried = run.clone();
+    let (revision, task_revision) = (retried.revision(), retried.tasks()[0].revision());
+    Coordinator::retry_uncertain_task(&mut retried, revision, "build", task_revision).unwrap();
+    assert_eq!(Coordinator::ready_task_ids(&retried), vec!["build"]);
+
+    let mut one_step = run.clone();
+    let revision = one_step.revision();
+    Coordinator::cancel_task(&mut one_step, revision, "build").unwrap();
+    assert_eq!(one_step.status(), RunStatus::Cancelled);
+
+    let revision = run.revision();
+    assert!(
+        Coordinator::cancel_run(&mut run, revision)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(status_of(&run, "build"), TaskStatus::Cancelled);
+    assert_eq!(run.status(), RunStatus::Cancelled);
+}
+
+#[test]
+fn run_times_follow_creation_and_the_end() {
+    let mut run = Coordinator::new_run("timed", snapshot()).unwrap();
+    run.stamp_times(None, "t1");
+    assert_eq!((run.created_at(), run.ended_at()), (Some("t1"), None));
+    let mut older = run.clone();
+    Coordinator::cancel_run(&mut run, 0).unwrap();
+    run.stamp_times(Some(RunStatus::Running), "t2");
+    run.stamp_times(Some(RunStatus::Cancelled), "t3");
+    assert_eq!((run.created_at(), run.ended_at()), (Some("t1"), Some("t2")));
+    assert_eq!(deserialize_run(&serialize_run(&run).unwrap()).unwrap(), run);
+
+    // A run saved before the times existed gets none when nothing changes.
+    Coordinator::cancel_run(&mut older, 0).unwrap();
+    older.created_at = None;
+    older.stamp_times(Some(RunStatus::Cancelled), "t4");
+    assert_eq!((older.created_at(), older.ended_at()), (None, None));
+}
