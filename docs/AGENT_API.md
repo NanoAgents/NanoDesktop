@@ -1,4 +1,4 @@
-# Local agent/operator API v1 and v2
+# Local agent/operator API v1, v2 and v3
 
 PiUI exposes an opt-in loopback API to external operator agents through the same
 application functions as the desktop. Use the CLI plus `skills/piui-control/`.
@@ -6,9 +6,21 @@ MCP is not required: agents with a command tool can submit JSON directly without
 browser startup, UI automation or an extra MCP server. This API coordinates native
 Pi, Codex, Prime and Hermes; it does not implement inference or translate history.
 Protocol v1 remains available for all original methods. Calendar schedule methods
-use protocol v2; `scripts/agent-api.mjs` selects v2 for those methods automatically.
+use protocol v2, and the board, teammates and `help` use v3; `scripts/agent-api.mjs`
+selects the version automatically.
 
-## Start with API (required after each ordinary close)
+## Turn it on in Settings (Windows, Linux, macOS)
+
+Settings → General → **Let agents control Nano Desktop**. The running app listens
+at once, without a restart, and the choice survives restarts. **Copy instructions
+for the agent** gives the agent the connection file and the call to make; `help`
+lists the methods. The file is `<app data>/operator-api/connection.json`
+(`%APPDATA%\dev.piui.desktop`, `~/.local/share/dev.piui.desktop` or
+`~/Library/Application Support/dev.piui.desktop`); the CLI finds it by itself.
+It is removed when the switch is turned off and when the app exits. Safe mode
+keeps the switch off.
+
+## Start with API from the shell (without the switch)
 
 Build the desktop normally (`pnpm build`, then `cargo build --release -p piui-desktop --bin
 piui-desktop`). Close any previously opened PiUI normally before starting the API
@@ -131,6 +143,9 @@ This is a new external protocol; existing IPC and portable-file versions are unc
 | `workspace` | WorkspaceCommand; catalog, create/open/snapshot, send/steer/follow-up, interrupt/close, rename/model, approval/input response |
 | `models` | HarnessModelsRequest; native models and resources |
 | `addProject`, `setProjectTrust` | Explicit path registration / trust decision, described above |
+| `help` | Protocol v3; `{}`; the guide of `agent_api_guide.md` |
+| `board` | Protocol v3 `BoardCommandV1` (`contracts/board-v1.ts`); enable, settings, cards, assign, start, proposals. Recorded as the person's changes |
+| `teammates` | Protocol v3 `TeammatesCommandV1` (`contracts/teammates-v1.ts`); list, save, enable, delete |
 | `catalog` | WorkspaceRequest; definition summaries and revisions |
 | `getProfile`, `getTeam`, `getPipeline`, `getLaunchCommand` | GetDefinitionRequest; full stored value/revision |
 | `saveGraph` | SaveGraphRequest; atomic save of the complete graph |

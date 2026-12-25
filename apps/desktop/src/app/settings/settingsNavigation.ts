@@ -9,9 +9,9 @@ export const SETTINGS_SEARCH_KEYWORDS: Readonly<Record<SettingsSection, readonly
     'размер', 'ширина', 'интерактивные', 'связанные чаты',
   ],
   nano: [
-    'nano', 'account', 'sign in', 'login', 'plan', 'credits', 'modes', 'remote access', 'devices', 'avatar',
+    'nano', 'account', 'sign in', 'login', 'plan', 'credits', 'modes', 'remote access', 'devices',
     'receive work', 'нано', 'аккаунт', 'вход', 'тариф', 'кредиты', 'режимы', 'удалённый доступ', 'устройства',
-    'аватар', 'приём работы',
+    'приём работы',
   ],
   company: [
     'company', 'server', 'сервер', 'organization', 'corporate', 'workspace', 'business', 'work request', 'work text', 'practice',

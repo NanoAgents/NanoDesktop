@@ -20,6 +20,15 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 - Claude Code, Codex, OpenCode, Gemini CLI, Qwen Code and Antigravity show their logos instead of letters.
 
+### A quieter chat header
+
+- The animated Nano avatar no longer appears at the top of a chat, and its setting is gone.
+
+### Agents that manage the app
+
+- Settings → General has a switch that lets your agent control Nano Desktop, on every system, without a restart; "Copy instructions for the agent" tells it how.
+- Such an agent can now create team members, turn on and set up the project board, and work with its cards.
+
 ## [0.3.47] - 2026-12-25
 
 ### Agent Swarm

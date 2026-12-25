@@ -40,6 +40,7 @@ mod limit_wait;
 mod linux_media_permission;
 mod nano;
 mod navigation_guard;
+mod operator_access;
 mod orchestration_api;
 mod orchestration_run_debugging;
 mod orchestration_schedule;
@@ -1148,9 +1149,17 @@ pub fn run() -> Result<(), tauri::Error> {
                 subpipeline_engine.start(app.handle().clone());
                 harness_registry_api::start_background_discovery(app.handle().clone());
             }
+            let operator_access = operator_access::OperatorAccess::new(
+                &app_data_dir,
+                safe_mode,
+                agent_server.is_some(),
+            );
             if let Some(server) = agent_server {
-                server.start(app.handle().clone());
+                // Lives as long as the host; nothing revokes a shell start.
+                server.start(app.handle().clone(), Default::default());
             }
+            operator_access.restore(app.handle());
+            app.manage(operator_access);
             #[cfg(debug_assertions)]
             if e2e_isolated {
                 eprintln!("[e2e] host setup complete");
@@ -1175,6 +1184,8 @@ pub fn run() -> Result<(), tauri::Error> {
             session_open_api::workspace_bind_native_session_v1,
             pipeline_library::pipeline_library_v1,
             board::board_command_v1,
+            operator_access::operator_access_v1,
+            operator_access::operator_access_set_v1,
             fusion::fusion_command_v1,
             swarm::swarm_command_v2,
             session_links::session_links_command_v1,
@@ -1221,8 +1232,6 @@ pub fn run() -> Result<(), tauri::Error> {
             nano::web_send::nano_web_send_receipt_v1,
             nano::web_send::nano_web_send_v1,
             nano::web_send::nano_web_send_v2,
-            nano::avatar::nano_avatar_scope_v1,
-            nano::avatar::nano_avatar_load_v1,
             nano::provider_commands::nano_providers_v1,
             nano::provider_commands::nano_chatgpt_v1,
             nano::commands::nano_account_sign_in_v1,
@@ -1409,6 +1418,9 @@ pub fn run() -> Result<(), tauri::Error> {
                 }
                 if let Some(engine) = app.try_state::<board_runs::BoardRunEngine>() {
                     engine.begin_shutdown();
+                }
+                if let Some(access) = app.try_state::<operator_access::OperatorAccess>() {
+                    access.stop();
                 }
                 if let Some(engine) = app.try_state::<subpipelines::SubpipelineEngine>() {
                     engine.begin_shutdown();
