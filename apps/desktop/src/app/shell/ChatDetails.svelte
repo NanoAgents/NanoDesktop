@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { SWARM_RUN_PREFIX } from '../../../../../contracts/swarm-v1';
+  import { SWARM_RUN_PREFIX } from '../../../../../contracts/swarm-v2';
   import X from '@lucide/svelte/icons/x';
   import Workflow from '@lucide/svelte/icons/workflow';
   import { t } from '../../features/locale/language';

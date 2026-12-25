@@ -3,20 +3,20 @@
   import MessageSquare from '@lucide/svelte/icons/message-square';
   import MarkdownContent from '../../components/MarkdownContent.svelte';
   import { t } from '../../features/locale/language';
-  import { swarmErrorText, swarmHost, type SwarmAttemptV1, type SwarmRunV1, type SwarmTaskDetailV1, type SwarmTaskV1 } from '../../host-api/swarmClient';
+  import { swarmErrorText, swarmHost, type SwarmAttemptV2, type SwarmRunV2, type SwarmTaskDetailV2, type SwarmTaskV2 } from '../../host-api/swarmClient';
   import { Button, IconButton, Spinner } from '../../lib/ui';
   import { openLinkInHost } from '../chat/openChatLink';
   import HarnessMark from '../shell/HarnessMark.svelte';
 
   interface Props {
-    run: SwarmRunV1;
-    task: SwarmTaskV1;
+    run: SwarmRunV2;
+    task: SwarmTaskV2;
     onOpenSession: (sessionId: string) => void;
     onClose: () => void;
   }
   let { run, task, onOpenSession, onClose }: Props = $props();
 
-  const OUTCOME_LABEL: Record<SwarmAttemptV1['outcome'], string> = {
+  const OUTCOME_LABEL: Record<SwarmAttemptV2['outcome'], string> = {
     running: 'Running',
     answer: 'Answer',
     limited: 'Limit reached',
@@ -24,7 +24,7 @@
     stopped: 'Stopped',
   };
 
-  let detail = $state.raw<SwarmTaskDetailV1>();
+  let detail = $state.raw<SwarmTaskDetailV2>();
   let error = $state('');
   let close = $state<HTMLButtonElement | null>(null);
   let request = 0;

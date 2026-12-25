@@ -12,8 +12,9 @@ use piui_runtime::workspace_runtime::{
     WorkspaceModel,
 };
 use piui_swarm::host::{Launch, Outcome, Signals};
-use piui_swarm::model::{Access, Agent, ServiceTier};
+use piui_swarm::model::{Access, Activity, ActivityKind, Agent, ServiceTier};
 use piui_swarm::prompt;
+use std::collections::HashSet;
 use std::time::Duration;
 use tokio::sync::{mpsc, watch};
 use tokio::time::{Instant, sleep_until, timeout};
@@ -161,7 +162,11 @@ async fn attempt(
     launch: Launch,
     signals: Signals,
 ) -> Outcome {
-    let Signals { mut stop, answered } = signals;
+    let Signals {
+        mut stop,
+        answered,
+        activity,
+    } = signals;
     if host.safe_mode {
         return Outcome::Unavailable("Safe mode is on.".into());
     }
@@ -234,7 +239,12 @@ async fn attempt(
                 PermissionMode::Native | PermissionMode::FullAccess
             ),
     };
-    turn.finish(prompt, &mut hears, stop, answered).await
+    let said = Said {
+        answered: Some(answered),
+        activity: Some(activity),
+        ..Said::default()
+    };
+    turn.finish(prompt, &mut hears, stop, said).await
 }
 
 struct Turn<'a> {
@@ -249,17 +259,13 @@ impl Turn<'_> {
         prompt: String,
         hears: &mut mpsc::UnboundedReceiver<Heard>,
         mut stop: watch::Receiver<bool>,
-        answered: Box<dyn FnOnce() + Send>,
+        mut heard: Said,
     ) -> Outcome {
         let workspace = &self.host.workspace;
         let Ok(Some(mut turns)) = workspace.subscribe_turns(self.session_id) else {
             return Outcome::Unavailable("The agent closed before it started.".into());
         };
         let before = turns.borrow().generation;
-        let mut heard = Said {
-            answered: Some(answered),
-            ..Said::default()
-        };
         {
             let send = workspace.send_outcome(self.session_id, prompt, PromptMode::Prompt);
             tokio::pin!(send);
@@ -355,11 +361,22 @@ impl Turn<'_> {
 
     async fn hear(&self, event: Heard, heard: &mut Said) {
         match event {
-            Heard::Answering => {
+            Heard::Answering(block) => {
                 if let Some(answered) = heard.answered.take() {
                     answered();
                 }
+                let kind = if heard.thoughts.contains(&block) {
+                    ActivityKind::Thinking
+                } else {
+                    ActivityKind::Writing
+                };
+                heard.does(plain(kind));
             }
+            Heard::Thinking(block) => {
+                heard.thoughts.insert(block);
+                heard.does(plain(ActivityKind::Thinking));
+            }
+            Heard::Tool(activity) => heard.does(activity),
             Heard::Error(message) => heard.error = Some(message),
             Heard::Limit(message) => heard.limit = Some(message),
             Heard::Approval(approval) => {
@@ -379,14 +396,37 @@ impl Turn<'_> {
     }
 }
 
+fn plain(kind: ActivityKind) -> Activity {
+    Activity {
+        kind,
+        tool_name: None,
+        label: None,
+        title: None,
+    }
+}
+
 #[derive(Default)]
 struct Said {
     answered: Option<Box<dyn FnOnce() + Send>>,
+    activity: Option<Box<dyn Fn(Activity) + Send + Sync>>,
+    /// The last activity reported, so a stream of text reports it once.
+    doing: Option<Activity>,
+    thoughts: HashSet<String>,
     error: Option<String>,
     limit: Option<String>,
 }
 
 impl Said {
+    fn does(&mut self, activity: Activity) {
+        if self.doing.as_ref() == Some(&activity) {
+            return;
+        }
+        if let Some(report) = &self.activity {
+            report(activity.clone());
+        }
+        self.doing = Some(activity);
+    }
+
     fn classify(&self) -> Outcome {
         let message = self.error.as_deref().or(self.limit.as_deref());
         classify(

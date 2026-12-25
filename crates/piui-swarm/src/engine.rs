@@ -5,15 +5,15 @@ use crate::host::{
 };
 use crate::journal::Journal;
 use crate::model::{
-    Access, Agent, AttemptOutcome, Block, Command, Level, MAX_CONCURRENT, MAX_TASKS, OnLimit,
-    PauseReason, ProblemCode, Recipe, Reply, Row, RowFact, RunView, SwarmError, SwarmErrorCode,
-    bounded, rows_problems,
+    Access, Activity, ActivityItem, Agent, AttemptOutcome, Block, Command, Level, MAX_CONCURRENT,
+    MAX_FEED, MAX_TASKS, OnLimit, PauseReason, ProblemCode, Recipe, Reply, Row, RowFact, RunView,
+    SwarmError, SwarmErrorCode, bounded, rows_problems,
 };
-use crate::prompt::{self, Finished, NewTask, Verdict};
+use crate::prompt::{self, Finished, FollowUp, NewTask, Verdict};
 use crate::shares::{self, Candidate};
 use crate::sources::Sources;
 use crate::state::{Attempt, End, Event, Phase, RunState, Stage, Standing, Task};
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -22,8 +22,13 @@ use uuid::Uuid;
 
 /// Called with the run, its project and its revision after a change.
 pub type ChangeNotifier = Arc<dyn Fn(&str, &str, u64) + Send + Sync>;
+/// Called with the run, its project and the agents that do something else now.
+pub type ActivityNotifier = Arc<dyn Fn(&str, &str, Vec<ActivityItem>) + Send + Sync>;
 
 const BEAT: Duration = Duration::from_millis(250);
+/// Beats between two reports of what the agents do.
+const ACTIVITY_BEATS: u32 = 2;
+const FEED_PAGE: u32 = 50;
 /// Waves a lead may plan: the first and two more.
 const MAX_WAVES: u32 = 3;
 const LEAD_TRIES: u32 = 3;
@@ -59,6 +64,15 @@ enum Act {
     Concurrent(u32),
     Rows(Level, Vec<Row>),
     Applied(String),
+    Say(String),
+}
+
+/// What the current lead attempt was asked for.
+#[derive(Clone, Copy)]
+enum Ask {
+    Plan,
+    Sum,
+    Follow,
 }
 
 enum Msg {
@@ -67,6 +81,7 @@ enum Msg {
     Act(Act, oneshot::Sender<Result<(), SwarmError>>),
     Opened(Result<Base, SwarmError>),
     Answered(String),
+    Doing(String, Activity),
     Ended(String, Outcome),
     Collected(String, Result<Collected, SwarmError>),
     Merged(String, String, Result<Merge, SwarmError>),
@@ -80,6 +95,7 @@ struct Shared {
     sources: Mutex<Sources>,
     runs: Mutex<HashMap<String, mpsc::UnboundedSender<Msg>>>,
     notifier: Mutex<Option<ChangeNotifier>>,
+    activity_notifier: Mutex<Option<ActivityNotifier>>,
 }
 
 #[derive(Clone)]
@@ -102,6 +118,7 @@ impl SwarmService {
                 sources: Mutex::default(),
                 runs: Mutex::default(),
                 notifier: Mutex::default(),
+                activity_notifier: Mutex::default(),
             }),
         };
         for run in service.shared.journal.runs(None)? {
@@ -116,6 +133,10 @@ impl SwarmService {
 
     pub fn set_notifier(&self, notifier: ChangeNotifier) {
         *lock(&self.shared.notifier) = Some(notifier);
+    }
+
+    pub fn set_activity_notifier(&self, notifier: ActivityNotifier) {
+        *lock(&self.shared.activity_notifier) = Some(notifier);
     }
 
     /// Whether an agent of any run is at work.
@@ -184,6 +205,31 @@ impl SwarmService {
                 Ok(Reply::Task {
                     detail: Box::new(detail),
                 })
+            }
+            Command::Feed {
+                run_id,
+                before,
+                after,
+                limit,
+            } => {
+                let limit = limit.unwrap_or(FEED_PAGE);
+                if !(1..=MAX_FEED).contains(&limit) || (before.is_some() && after.is_some()) {
+                    return Err(refused(SwarmErrorCode::InvalidArgument));
+                }
+                let state = self.state(&run_id).await?;
+                let (entries, more) = state.page(before, after, limit as usize);
+                Ok(Reply::Feed { entries, more })
+            }
+            Command::Entry { run_id, seq } => {
+                let state = self.state(&run_id).await?;
+                let entry = state.entry(seq).ok_or(refused(SwarmErrorCode::NotFound))?;
+                Ok(Reply::Entry {
+                    entry: Box::new(entry),
+                })
+            }
+            Command::Say { run_id, text } => {
+                let text = bounded(&text).ok_or(refused(SwarmErrorCode::InvalidArgument))?;
+                self.act(&run_id, || Act::Say(text.clone())).await
             }
             Command::Pause { run_id } => self.act(&run_id, || Act::Pause).await,
             Command::Resume { run_id } => self.act(&run_id, || Act::Resume).await,
@@ -274,6 +320,7 @@ impl SwarmService {
         if !tasks.is_empty() {
             let planned = Event::Planned {
                 tasks: numbered(tasks, 0),
+                person: false,
             };
             state.apply(&at, &planned);
             events.push(planned);
@@ -423,6 +470,13 @@ impl Shared {
         Ok(state)
     }
 
+    fn notify_activity(&self, state: &RunState, items: Vec<ActivityItem>) {
+        let notifier = lock(&self.activity_notifier).clone();
+        if let Some(notifier) = notifier {
+            notifier(&state.id, &state.workspace_id, items);
+        }
+    }
+
     fn notify(&self, state: &RunState) {
         let notifier = lock(&self.notifier).clone();
         if let Some(notifier) = notifier {
@@ -443,6 +497,20 @@ fn numbered(tasks: Vec<NewTask>, from: usize) -> Vec<Task> {
         .zip(tasks)
         .map(|(number, task)| Task::new(format!("t{number}"), task.title, task.brief))
         .collect()
+}
+
+/// One task per line of the person's messages.
+fn line_tasks(messages: &[&str]) -> Vec<NewTask> {
+    let lines: Vec<String> = messages
+        .iter()
+        .flat_map(|message| message.lines())
+        .map(str::to_owned)
+        .collect();
+    prompt::item_tasks(&lines)
+}
+
+fn messages(state: &RunState) -> Vec<&str> {
+    state.said.iter().map(AsRef::as_ref).collect()
 }
 
 fn set_rows(recipe: &mut Recipe, level: Level, rows: Vec<Row>) -> Result<(), SwarmError> {
@@ -491,14 +559,9 @@ fn view(state: &RunState, shared: &Shared) -> RunView {
             }
         }
     }
-    let (mut running, mut lead_session_id) = (0, None);
+    let mut running = 0;
     for attempt in state.attempts_in_order() {
-        if attempt.end.is_none() {
-            running += 1;
-            if attempt.level == Level::Lead {
-                lead_session_id = Some(attempt.session_id.clone());
-            }
-        }
+        running += u32::from(attempt.end.is_none());
         let Some(slot) = attempt
             .row_id
             .as_deref()
@@ -534,7 +597,8 @@ fn view(state: &RunState, shared: &Shared) -> RunView {
             .collect(),
         rows: facts,
         running,
-        lead_session_id,
+        agents: state.agents(),
+        last_seq: state.last_seq(),
         answer: state.answer.clone(),
         error,
         changes: state.changes(),
@@ -591,6 +655,11 @@ struct Actor {
     /// The journal refused a write: nothing more may start here.
     broken: bool,
     dirty: bool,
+    asked: Ask,
+    /// What each agent at work does now, and which of them changed.
+    doing: HashMap<String, Activity>,
+    changed: BTreeSet<String>,
+    beats: u32,
 }
 
 impl Actor {
@@ -614,6 +683,10 @@ impl Actor {
             merge_errors: 0,
             broken: false,
             dirty: true,
+            asked: Ask::Plan,
+            doing: HashMap::new(),
+            changed: BTreeSet::new(),
+            beats: 0,
         };
         tokio::spawn(actor.live(inbox));
     }
@@ -628,9 +701,17 @@ impl Actor {
             tokio::select! {
                 biased;
                 message = inbox.recv() => {
-                    if let Some(message) = message {
-                        opened = true;
-                        self.take(message);
+                    match message {
+                        // Changes nothing a dispatch looks at.
+                        Some(Msg::Doing(attempt_id, activity)) => {
+                            self.does(attempt_id, activity);
+                            continue;
+                        }
+                        Some(message) => {
+                            opened = true;
+                            self.take(message);
+                        }
+                        None => {}
                     }
                 }
                 _ = beat.tick() => {
@@ -638,6 +719,10 @@ impl Actor {
                     if self.dirty {
                         self.dirty = false;
                         self.shared.notify(&self.state);
+                    }
+                    self.beats += 1;
+                    if self.beats.is_multiple_of(ACTIVITY_BEATS) {
+                        self.tell_activity();
                     }
                 }
             }
@@ -659,6 +744,30 @@ impl Actor {
             lock(&self.shared.sources).released(&flight.source);
         }
         self.shared.notify(&self.state);
+    }
+
+    fn does(&mut self, attempt_id: String, activity: Activity) {
+        if self.flights.contains_key(&attempt_id) && self.doing.get(&attempt_id) != Some(&activity)
+        {
+            self.changed.insert(attempt_id.clone());
+            self.doing.insert(attempt_id, activity);
+        }
+    }
+
+    fn tell_activity(&mut self) {
+        let items: Vec<ActivityItem> = std::mem::take(&mut self.changed)
+            .into_iter()
+            .filter_map(|attempt_id| {
+                let activity = self.doing.get(&attempt_id)?.clone();
+                Some(ActivityItem {
+                    attempt_id,
+                    activity,
+                })
+            })
+            .collect();
+        if !items.is_empty() {
+            self.shared.notify_activity(&self.state, items);
+        }
     }
 
     fn idle(&self) -> bool {
@@ -715,7 +824,11 @@ impl Actor {
     fn take(&mut self, message: Msg) {
         match message {
             Msg::View(reply) => {
-                let _ = reply.send(view(&self.state, &self.shared));
+                let mut run = view(&self.state, &self.shared);
+                for agent in run.agents.iter_mut().filter(|agent| agent.busy) {
+                    agent.activity = self.doing.get(&agent.attempt_id).cloned();
+                }
+                let _ = reply.send(run);
             }
             Msg::State(reply) => {
                 let _ = reply.send(self.state.clone());
@@ -741,6 +854,7 @@ impl Actor {
                     lock(&self.shared.sources).answered(&flight.source);
                 }
             }
+            Msg::Doing(attempt_id, activity) => self.does(attempt_id, activity),
             Msg::Ended(attempt_id, outcome) => self.ended(&attempt_id, outcome),
             Msg::Collected(task_id, result) => self.collected(&task_id, result),
             Msg::Merged(task_id, old, result) => self.merged(&task_id, old, result),
@@ -833,8 +947,53 @@ impl Actor {
                 self.record(vec![Event::Recipe { recipe }]);
             }
             Act::Applied(tip) => self.record(vec![Event::Applied { tip }]),
+            Act::Say(text) => return self.say(text),
         }
         Ok(())
+    }
+
+    /// A message of the person: the run goes on with it.
+    fn say(&mut self, text: String) -> Result<(), SwarmError> {
+        let lead = self.state.recipe.lead.is_some();
+        let asleep = self.state.standing != Standing::Active;
+        let planned = !self.state.tasks.is_empty() || self.state.waves > 0;
+        // The result being written is finished first.
+        let summing = self.state.phase == Phase::Summing && self.lead_flying();
+        let mut events = vec![Event::Said { text: text.clone() }];
+        if !lead {
+            let tasks = line_tasks(&[&text]);
+            if tasks.is_empty() || tasks.len() > self.places_left() {
+                return Err(refused(SwarmErrorCode::InvalidArgument));
+            }
+            events.push(Event::Planned {
+                tasks: numbered(tasks, self.state.tasks.len()),
+                person: true,
+            });
+        }
+        if planned && !summing && self.state.phase != Phase::Working {
+            events.push(Event::Phase {
+                phase: Phase::Working,
+            });
+        }
+        if asleep {
+            self.wake();
+            events.push(Event::Standing {
+                standing: Standing::Active,
+            });
+        }
+        self.record(events);
+        Ok(())
+    }
+
+    /// Tasks the run can still hold.
+    fn places_left(&self) -> usize {
+        (MAX_TASKS as usize).saturating_sub(self.state.tasks.len())
+    }
+
+    fn lead_flying(&self) -> bool {
+        self.flights
+            .values()
+            .any(|flight| flight.level == Level::Lead)
     }
 
     /// The person asked to go on: every row gets another chance now.
@@ -1095,6 +1254,8 @@ impl Actor {
         let Some(flight) = self.flights.remove(attempt_id) else {
             return;
         };
+        self.doing.remove(attempt_id);
+        self.changed.remove(attempt_id);
         let key = (flight.level, flight.row_id.clone().unwrap_or_default());
         {
             let mut sources = lock(&self.shared.sources);
@@ -1260,43 +1421,74 @@ impl Actor {
         let Outcome::Answer(answer) = outcome else {
             return;
         };
-        let room = self.room();
-        let tasks = prompt::read_tasks(answer, room as usize);
-        match self.state.phase {
-            Phase::Planning if !tasks.is_empty() => self.plan(tasks),
-            Phase::Summing if !tasks.is_empty() => self.plan(tasks),
-            Phase::Summing => {
-                if let Some(text) = bounded(answer) {
-                    self.record(vec![
-                        Event::Answered { text },
-                        Event::Standing {
-                            standing: Standing::Done { error: None },
-                        },
-                    ]);
+        let room = self.room() as usize;
+        match self.asked {
+            Ask::Plan => {
+                let tasks = prompt::read_tasks(answer, room);
+                if !tasks.is_empty() {
+                    self.plan(tasks);
                 }
             }
-            Phase::Planning | Phase::Working => {}
+            Ask::Follow => {
+                let (reply, tasks) = prompt::read_follow(answer, room);
+                let mut events: Vec<Event> = reply
+                    .map(|text| Event::Replied { text })
+                    .into_iter()
+                    .collect();
+                if !tasks.is_empty() {
+                    events.extend(self.planned(tasks));
+                }
+                self.record(events);
+            }
+            Ask::Sum => {
+                let tasks = prompt::read_tasks(answer, room);
+                if !tasks.is_empty() {
+                    self.plan(tasks);
+                } else if let Some(text) = bounded(answer) {
+                    // A message that came meanwhile is answered first.
+                    let next = if self.state.unheard_after_answer() {
+                        Event::Phase {
+                            phase: Phase::Working,
+                        }
+                    } else {
+                        Event::Standing {
+                            standing: Standing::Done { error: None },
+                        }
+                    };
+                    self.record(vec![Event::Answered { text }, next]);
+                }
+            }
         }
     }
 
-    fn plan(&mut self, tasks: Vec<NewTask>) {
-        self.record(vec![
-            Event::Planned {
-                tasks: numbered(tasks, self.state.tasks.len()),
-            },
-            Event::Phase {
+    /// The events that add the lead's tasks to the run.
+    fn planned(&self, tasks: Vec<NewTask>) -> Vec<Event> {
+        let mut events = vec![Event::Planned {
+            tasks: numbered(tasks, self.state.tasks.len()),
+            person: false,
+        }];
+        if self.state.phase != Phase::Working {
+            events.push(Event::Phase {
                 phase: Phase::Working,
-            },
-        ]);
+            });
+        }
+        events
     }
 
-    /// Tasks a lead may still add.
+    fn plan(&mut self, tasks: Vec<NewTask>) {
+        let events = self.planned(tasks);
+        self.record(events);
+    }
+
+    /// Tasks a lead may still add, counted from the person's last message.
     fn room(&self) -> u32 {
         if self.state.waves >= MAX_WAVES {
             return 0;
         }
-        let used = u32::try_from(self.state.tasks.len()).unwrap_or(u32::MAX);
-        self.state.recipe.max_tasks.saturating_sub(used)
+        let since = self.state.tasks.len() - self.state.counted_from;
+        let since = u32::try_from(since).unwrap_or(u32::MAX);
+        let left = u32::try_from(self.places_left()).unwrap_or(u32::MAX);
+        self.state.recipe.max_tasks.saturating_sub(since).min(left)
     }
 
     // -- new launches ---------------------------------------------------------
@@ -1317,11 +1509,18 @@ impl Actor {
             return;
         }
         match self.state.phase {
-            Phase::Planning | Phase::Summing => self.lead(),
+            Phase::Planning => self.lead(),
+            Phase::Summing if self.state.unheard() && !self.lead_flying() => {
+                self.record(vec![Event::Phase {
+                    phase: Phase::Working,
+                }]);
+            }
+            Phase::Summing => self.lead(),
             Phase::Working => self.work(),
         }
     }
 
+    /// The lead's plan or result: nothing else runs beside it.
     fn lead(&mut self) {
         if !self.flights.is_empty() {
             return;
@@ -1336,23 +1535,11 @@ impl Actor {
             });
             return;
         }
-        let Some(agent) = self.state.recipe.lead.clone() else {
-            self.stand(Standing::Done { error: None });
+        let Some(agent) = self.ready_lead() else {
             return;
         };
-        if self
-            .state
-            .blocked
-            .contains_key(&(Level::Lead, String::new()))
-        {
-            self.stand(Standing::Paused {
-                reason: PauseReason::NoRows,
-            });
-            return;
-        }
-        if !lock(&self.shared.sources).free(&agent.source(), Instant::now()) || !self.fits(&agent) {
-            return;
-        }
+        let messages = messages(&self.state);
+        let goal = prompt::whole_goal(&self.state.goal, &messages);
         let prompt = if summing {
             let results: Vec<Finished<'_>> = self
                 .state
@@ -1367,19 +1554,97 @@ impl Actor {
                     },
                 })
                 .collect();
-            prompt::sum(&self.state.goal, &results, self.room())
+            prompt::sum(&goal, &results, self.room(), &self.state.notes(None))
         } else {
             prompt::plan(
-                &self.state.goal,
+                &goal,
                 self.state.recipe.max_tasks,
                 self.state.recipe.access,
                 self.state.lead_misses > 0,
             )
         };
+        self.asked = if summing { Ask::Sum } else { Ask::Plan };
+        self.launch(None, Level::Lead, None, agent, prompt);
+    }
+
+    /// The lead when it can start now; a run without one rests, and a run
+    /// whose lead is blocked waits for the person.
+    fn ready_lead(&mut self) -> Option<Agent> {
+        let Some(agent) = self.state.recipe.lead.clone() else {
+            self.stand(Standing::Done { error: None });
+            return None;
+        };
+        if self
+            .state
+            .blocked
+            .contains_key(&(Level::Lead, String::new()))
+        {
+            self.stand(Standing::Paused {
+                reason: PauseReason::NoRows,
+            });
+            return None;
+        }
+        (lock(&self.shared.sources).free(&agent.source(), Instant::now()) && self.fits(&agent))
+            .then_some(agent)
+    }
+
+    /// Answers the person beside the agents at work.
+    fn follow(&mut self) {
+        if self.lead_flying() {
+            return;
+        }
+        if self.state.lead_misses >= LEAD_TRIES {
+            // The lead cannot answer, so the message is work as it is.
+            let fresh = messages(&self.state).split_off(self.state.heard);
+            let mut tasks = line_tasks(&fresh);
+            tasks.truncate(self.places_left());
+            let tasks = numbered(tasks, self.state.tasks.len());
+            self.record(vec![Event::Planned {
+                tasks,
+                person: true,
+            }]);
+            return;
+        }
+        let Some(agent) = self.ready_lead() else {
+            return;
+        };
+        let tasks: Vec<(&str, &str)> = self
+            .state
+            .tasks
+            .iter()
+            .map(|task| {
+                let state = match task.stage {
+                    Stage::Queued => "queued",
+                    Stage::Working | Stage::Collecting => "running",
+                    Stage::Reviewing => "in review",
+                    Stage::Merging => "merging",
+                    Stage::Done => "done",
+                    Stage::Failed => "failed",
+                    Stage::Uncertain => "uncertain",
+                };
+                (task.title.as_str(), state)
+            })
+            .collect();
+        let prompt = prompt::follow_up(&FollowUp {
+            goal: &self.state.goal,
+            result: self.state.answer.as_deref(),
+            tasks: &tasks,
+            messages: &messages(&self.state),
+            fresh: self.state.heard,
+            room: self.room(),
+        });
+        self.asked = Ask::Follow;
         self.launch(None, Level::Lead, None, agent, prompt);
     }
 
     fn work(&mut self) {
+        let lead = self.state.recipe.lead.is_some();
+        if lead && self.state.unheard() {
+            self.follow();
+            if self.broken || self.state.standing != Standing::Active {
+                return;
+            }
+        }
         let allowed = if self.state.shares_folder() {
             1
         } else {
@@ -1402,7 +1667,8 @@ impl Actor {
                     launched = true;
                     break;
                 }
-                if self.flights.len() >= allowed {
+                // The lead's answer to the person takes no agent's place.
+                if self.flights.len() - usize::from(self.lead_flying()) >= allowed {
                     stuck = false;
                     break;
                 }
@@ -1440,12 +1706,16 @@ impl Actor {
         if !self.flights.is_empty() || !self.collecting.is_empty() || self.merging {
             return;
         }
+        // A lead that waits for its limit still owes the person an answer.
+        if lead && self.state.unheard() {
+            return;
+        }
         if stuck {
             self.stand(Standing::Paused {
                 reason: PauseReason::NoRows,
             });
         } else if self.state.tasks.iter().all(|task| task.stage.settled()) {
-            if self.state.recipe.lead.is_some() {
+            if lead && self.state.unsummed {
                 self.record(vec![Event::Phase {
                     phase: Phase::Summing,
                 }]);
@@ -1579,10 +1849,10 @@ impl Actor {
     }
 
     fn start(&mut self, task: &Task, level: Level, row: Row) {
-        let goal = &self.state.goal;
+        let goal = prompt::whole_goal(&self.state.goal, &messages(&self.state));
         let prompt = if level == Level::Check {
             prompt::review(
-                goal,
+                &goal,
                 &task.title,
                 &task.brief,
                 self.state.report(task),
@@ -1590,12 +1860,13 @@ impl Actor {
             )
         } else {
             prompt::work(
-                goal,
+                &goal,
                 &task.title,
                 &task.brief,
                 self.state.recipe.access,
                 self.state.shares_folder(),
                 task.note.as_deref(),
+                &self.state.notes(Some(&task.id)),
             )
         };
         self.launch(Some(task), level, Some(row.id), row.agent, prompt);
@@ -1687,11 +1958,16 @@ impl Actor {
             outcome: Outcome::Unknown,
         };
         let mail = self.mail.clone();
+        let doing = self.mail.clone();
         tokio::spawn(async move {
+            let id = attempt.id.clone();
             let signals = Signals {
                 stop: stopped,
                 answered: Box::new(move || {
                     let _ = mail.send(Msg::Answered(attempt.id));
+                }),
+                activity: Box::new(move |activity| {
+                    let _ = doing.send(Msg::Doing(id.clone(), activity));
                 }),
             };
             // Move the guard in whole, or it would report before the run ends.

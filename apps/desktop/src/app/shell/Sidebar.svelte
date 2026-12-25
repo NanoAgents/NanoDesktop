@@ -19,6 +19,7 @@
   import { placements } from '../worktrees/placements.svelte';
   import { IconButton, StatusDot, Skeleton, type Status } from '../../lib/ui';
   import type { WorkspaceSession, WorkspaceSummary } from '../../../../../contracts/workspace-v15';
+  import { SWARM_RUN_PREFIX } from '../../../../../contracts/swarm-v2';
   import type { ProjectDialogRequest } from '../projects/projectActions';
   import { useWorkspace } from './context';
   import { interfaceMode } from './interfaceMode.svelte';
@@ -150,6 +151,7 @@
   let tooltipSourceId = '';
   let ChatRowMenu = $state<typeof import('./ChatMenu.svelte').default | undefined>();
   let ProjectMenu = $state<typeof import('./ProjectMenu.svelte').default | undefined>();
+  let SwarmRows = $state<typeof import('../swarm/SwarmRows.svelte').default | undefined>();
   // Loaded after first paint; until then a chat row is still a plain button.
   $effect(() => {
     let alive = true;
@@ -157,6 +159,7 @@
       void module.then((loaded) => alive && show(loaded.default), () => undefined);
     load(import('./ChatMenu.svelte'), (component) => (ChatRowMenu = component));
     load(import('./ProjectMenu.svelte'), (component) => (ProjectMenu = component));
+    if (hostSupports('swarm_command_v2')) load(import('../swarm/SwarmRows.svelte'), (component) => (SwarmRows = component));
     return () => {
       alive = false;
     };
@@ -229,6 +232,12 @@
   }
 
   const route = $derived(store.route);
+  /** The swarm on screen, or the one whose agent's chat is. */
+  const swarmRunId = $derived.by(() => {
+    if (route.name === 'swarm') return route.runId;
+    const runId = route.name === 'chat' ? store.catalog.sessions.find((session) => session.id === route.sessionId)?.runId : undefined;
+    return runId?.startsWith(SWARM_RUN_PREFIX) ? runId.slice(SWARM_RUN_PREFIX.length) : undefined;
+  });
   /** Top-level chats shown per project; "Show more" raises it by one page. */
   let chatLimits = $state<Record<string, number>>({});
   let archiveProject = $state<string>();
@@ -521,6 +530,8 @@
           <li><button type="button" class="chats__more archive-back" onclick={() => (archiveProject = undefined)}>
             <ArrowLeft size={13} />{$t('Back to chats')}
           </button></li>
+        {:else if SwarmRows && !interfaceMode.hides('swarm')}
+          <SwarmRows workspaceId={workspace.id} currentId={swarmRunId} onOpen={(runId) => go(() => store.navigate({ name: 'swarm', runId }))} />
         {/if}
         {#each page.visible as item (item.session.id)}
           {@const open = item.children.length > 0 && expandedLeads.includes(item.session.id)}
@@ -903,6 +914,9 @@
     padding: 0 var(--piui-space-2);
     color: var(--piui-text-faint);
     font-size: var(--piui-text-sm);
+  }
+  .chats:has(> :global(.swarm-row)) > .chats__empty {
+    display: none;
   }
   .chats__more {
     display: block;

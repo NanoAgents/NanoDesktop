@@ -9,6 +9,7 @@
 //! host supplies all of that through [`host::SwarmHost`].
 
 pub mod engine;
+pub mod feed;
 pub mod host;
 pub mod journal;
 pub mod model;
@@ -17,6 +18,6 @@ pub mod shares;
 pub mod sources;
 pub mod state;
 
-pub use engine::{ChangeNotifier, SwarmService};
+pub use engine::{ActivityNotifier, ChangeNotifier, SwarmService};
 pub use journal::Journal;
 pub use model::{SwarmError, SwarmErrorCode};

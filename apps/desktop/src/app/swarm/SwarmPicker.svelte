@@ -1,19 +1,21 @@
 <script lang="ts">
-  import Plus from '@lucide/svelte/icons/plus';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import { untrack } from 'svelte';
   import { t } from '../../features/locale/language';
-  import { swarmErrorText, swarmHost, type SwarmAccessV1, type SwarmProblemV1, type SwarmRecipeV1, type SwarmSavedRecipeV1 } from '../../host-api/swarmClient';
+  import { swarmErrorText, swarmHost, type SwarmAccessV2, type SwarmProblemV2, type SwarmLevelV2, type SwarmModelV2, type SwarmRecipeV2, type SwarmSavedRecipeV2 } from '../../host-api/swarmClient';
   import type { HarnessKind } from '../../../../../contracts/workspace-v15';
   import { Button, Dialog, Menu, Segmented, toasts, type MenuEntry } from '../../lib/ui';
   import type { FusionHarnessOption } from '../fusion/FusionRolePicker.svelte';
   import { nanoAccount } from '../nano/nanoAccount.svelte';
-  import { harnessEntries } from './addMenu';
   import { ModelCatalogs } from './modelCatalogs.svelte';
-  import { defaultRecipe, itemLines, recipeKey, rememberRecipe, restoreRecipe, SWARM_PROBLEM_TEXT, SWARM_RECIPE_MEMORY_KEY, withAccess } from './recipe';
-  import { modelName } from './rowName';
+  import { MAX_SWARM_ATTEMPTS, MAX_SWARM_CONCURRENT, MAX_SWARM_TASKS } from '../../../../../contracts/swarm-v2';
+  import { defaultRecipe, hasExtras, itemLines, recipeKey, rememberRecipe, restoreRecipe, splitsWork, SWARM_PROBLEM_TEXT, SWARM_RECIPE_MEMORY_KEY, withAccess } from './recipe';
+  import SwarmCount from './SwarmCount.svelte';
   import SwarmLevel from './SwarmLevel.svelte';
+  import SwarmLine from './SwarmLine.svelte';
   import SwarmRow from './SwarmRow.svelte';
+  import SwarmStage from './SwarmStage.svelte';
+  import { stageOfRecipe } from './stage';
 
   interface Props {
     workspaceId: string;
@@ -21,7 +23,7 @@
     harnesses: readonly FusionHarnessOption[];
     preferred: HarnessKind | '';
     disabled: boolean;
-    recipe?: SwarmRecipeV1 | undefined;
+    recipe?: SwarmRecipeV2 | undefined;
     /** One task per line, for a swarm without a lead. */
     items?: string;
     /** True while the host accepted exactly this recipe. */
@@ -30,18 +32,14 @@
   let { workspaceId, trusted, harnesses, preferred, disabled, recipe = $bindable(undefined), items = $bindable(''), ready = $bindable(false) }: Props = $props();
 
   const CHECK_DELAY_MS = 250;
-  const LEVELS = [
-    { key: 'work', label: 'Workers' },
-    { key: 'strong', label: 'Retries' },
-    { key: 'check', label: 'Reviewers' },
-  ] as const;
-
-  const uid = $props.id();
   const catalogs = $derived.by(() => {
     void nanoAccount.catalogRevision;
     return new ModelCatalogs(workspaceId);
   });
   const availableKinds = $derived(harnesses.filter((item) => item.available).map((item) => item.kind));
+
+  /** The settings most swarms leave alone; open while one of them is in use. */
+  let more = $state(untrack(() => recipe !== undefined && hasExtras(recipe)));
 
   $effect.pre(() => {
     if (recipe !== undefined || availableKinds.length === 0) return;
@@ -52,12 +50,13 @@
       // Remembering is a convenience only.
     }
     recipe = restoreRecipe(raw, availableKinds) ?? defaultRecipe(availableKinds, untrack(() => preferred));
+    more = hasExtras(recipe);
   });
   $effect(() => {
     if (recipe) rememberRecipe(recipe);
   });
 
-  let verdict = $state.raw<{ key: string; problems: SwarmProblemV1[]; error: string } | undefined>();
+  let verdict = $state.raw<{ key: string; problems: SwarmProblemV2[]; error: string } | undefined>();
   const key = $derived(recipe ? `${workspaceId}\n${recipeKey(recipe)}` : '');
 
   // The host judges the recipe; a stale answer never decides for a newer one.
@@ -89,13 +88,19 @@
     ready = settled && verdict?.error === '' && verdict.problems.length === 0 && Boolean(recipe && (recipe.lead || itemLines(items).length));
   });
 
-  function update(change: Partial<SwarmRecipeV1>): void {
+  function update(change: Partial<SwarmRecipeV2>): void {
     if (recipe) recipe = { ...recipe, ...change };
   }
-  function removeLead(): void {
+  let lastLead: SwarmModelV2 | undefined;
+  /** The planner writes the task list, or the person does. */
+  function plan(byModel: boolean): void {
     if (!recipe) return;
-    const { lead: _lead, ...rest } = recipe;
-    recipe = rest;
+    const { lead, ...rest } = recipe;
+    lastLead = lead ?? lastLead;
+    const harness = recipe.work[0]?.harness ?? availableKinds[0];
+    if (!byModel) recipe = rest;
+    else if (lastLead) recipe = { ...rest, lead: lastLead };
+    else if (harness) recipe = { ...rest, lead: { harness } };
   }
   function setCommand(value: string): void {
     if (!recipe) return;
@@ -105,17 +110,14 @@
   const fullAccess = (): void => {
     if (recipe) recipe = withAccess(recipe, 'full');
   };
-  function bounded(input: HTMLInputElement, max: number, current: number): number {
-    const value = Number.isFinite(input.valueAsNumber) ? Math.min(max, Math.max(1, Math.round(input.valueAsNumber))) : current;
-    input.value = String(value);
-    return value;
-  }
 
   const leadProblem = $derived(problems.find((item) => item.level === 'lead'));
   const general = $derived(problems.filter((item) => item.level === undefined && item.code !== 'no-tasks'));
-  const leadEntries = $derived(harnessEntries(harnesses, (text) => $t(text), (harness) => update({ lead: { harness } })));
+  $effect(() => {
+    if (problems.some((item) => item.level === 'strong' || item.level === 'check')) more = true;
+  });
 
-  let saved = $state.raw<SwarmSavedRecipeV1[]>([]);
+  let saved = $state.raw<SwarmSavedRecipeV2[]>([]);
   let selectedId = $state('');
   let saving = $state(false);
   let removing = $state(false);
@@ -166,67 +168,65 @@
       onSelect: () => {
         selectedId = item.id;
         recipe = item.recipe;
+        more = hasExtras(item.recipe);
       },
     })),
-    ...(saved.length ? [{ type: 'separator' as const }] : []),
-    { label: $t('Save…'), disabled: disabled || !recipe, onSelect: () => {
-      name = selected?.name ?? '';
-      setTimeout(() => (saving = true), 50);
-    } },
-    ...(selected ? [{ label: $t('Delete'), danger: true, disabled, onSelect: () => void setTimeout(() => (removing = true), 50) }] : []),
+    ...(selected ? [{ type: 'separator' as const }, { label: $t('Delete'), danger: true, disabled, onSelect: () => void setTimeout(() => (removing = true), 50) }] : []),
   ]);
 </script>
 
+{#snippet level(key: Exclude<SwarmLevelV2, 'lead'>, label: string)}
+  {#if recipe}
+    <SwarmLevel
+      {label}
+      rows={recipe[key]}
+      required={key === 'work'}
+      {harnesses}
+      {workspaceId}
+      {trusted}
+      {disabled}
+      {catalogs}
+      problems={problems.filter((item) => item.level === key)}
+      fixAccess={fullAccess}
+      onChange={(rows) => update({ [key]: rows })}
+    />
+  {/if}
+{/snippet}
+
 <section class="picker swarm-picker" aria-label={$t('Swarm')}>
   {#if recipe}
-    <section class="lead" aria-labelledby="{uid}-lead">
-      <div class="head">
-        <h3 id="{uid}-lead">{$t('Leader')}</h3>
-        <Menu items={savedEntries} align="end">
-          {#snippet trigger(props)}
-            <button type="button" class="ghost" {...props}>{selected?.name ?? $t('My swarms')}<ChevronDown size={12} /></button>
-          {/snippet}
-        </Menu>
-      </div>
-      {#if recipe.lead}
-        <SwarmRow
-          value={recipe.lead}
-          {harnesses}
-          {catalogs}
-          modelsEnabled={trusted}
-          {disabled}
-          problem={leadProblem ? SWARM_PROBLEM_TEXT[leadProblem.code] : undefined}
-          fixAccess={leadProblem?.code === 'needs-full-access' || leadProblem?.code === 'codex-sandbox-unverified' ? fullAccess : undefined}
-          removeLabel={$t('Remove {0}', [modelName(recipe.lead, $t('Default model'))])}
-          onModel={(lead) => update({ lead })}
-          onRemove={removeLead}
-        />
-      {:else}
-        <Menu items={leadEntries}>
-          {#snippet trigger(props)}
-            <button type="button" class="ghost" {...props} {disabled}><Plus size={14} />{$t('Add leader')}</button>
-          {/snippet}
-        </Menu>
-        <textarea class="field" rows="4" {disabled} bind:value={items} placeholder={$t('Tasks, one per line')} aria-label={$t('Tasks, one per line')}></textarea>
-      {/if}
-    </section>
-
-    {#each LEVELS as level (level.key)}
-      <SwarmLevel
-        label={$t(level.label)}
-        rows={recipe[level.key]}
-        {harnesses}
-        {workspaceId}
-        {trusted}
-        {disabled}
-        {catalogs}
-        problems={problems.filter((item) => item.level === level.key)}
-        fixAccess={fullAccess}
-        onChange={(rows) => update({ [level.key]: rows })}
-      />
-    {/each}
-
-    <div class="limits">
+    <div class="preview"><SwarmStage model={stageOfRecipe(recipe)} {recipe} /></div>
+    {#if recipe.lead}
+      <SwarmLine label={$t('Planned by')}>
+        {#snippet children()}
+          {#if recipe?.lead}
+            <SwarmRow
+              value={recipe.lead}
+              {harnesses}
+              {catalogs}
+              modelsEnabled={trusted}
+              {disabled}
+              problem={leadProblem ? SWARM_PROBLEM_TEXT[leadProblem.code] : undefined}
+              fixAccess={leadProblem?.code === 'needs-full-access' || leadProblem?.code === 'codex-sandbox-unverified' ? fullAccess : undefined}
+              onModel={(lead) => update({ lead })}
+            />
+          {/if}
+        {/snippet}
+      </SwarmLine>
+    {:else}
+      <SwarmLine label={$t('Tasks')}>
+        {#snippet children(id)}
+          <textarea class="field" rows="4" {disabled} bind:value={items} placeholder={$t('One per line')} aria-labelledby={id}></textarea>
+        {/snippet}
+      </SwarmLine>
+    {/if}
+    {@render level('work', $t('Done by'))}
+    <SwarmLine label={$t('Agents at once')}>
+      {#snippet children(id)}
+        <SwarmCount value={recipe?.concurrent ?? 1} max={MAX_SWARM_CONCURRENT} {disabled} labelledby={id} onChange={(concurrent) => update({ concurrent })} />
+      {/snippet}
+    </SwarmLine>
+    <SwarmLine label={$t('Access')}>
       <Segmented
         value={recipe.access}
         label={$t('Access')}
@@ -236,38 +236,81 @@
           { value: 'write', label: $t('Edit files'), disabled },
           { value: 'full', label: $t('Full access'), disabled },
         ]}
-        onValueChange={(access: SwarmAccessV1) => {
+        onValueChange={(access: SwarmAccessV2) => {
           if (recipe) recipe = withAccess(recipe, access);
         }}
       />
-      <label>{$t('At once')}
-        <input class="field number" type="number" min="1" max="100" value={recipe.concurrent} {disabled} onchange={(event) => update({ concurrent: bounded(event.currentTarget, 100, recipe?.concurrent ?? 12) })} />
-      </label>
-      {#if recipe.lead}
-        <label>{$t('Tasks up to')}
-          <input class="field number" type="number" min="1" max="500" value={recipe.maxTasks} {disabled} onchange={(event) => update({ maxTasks: bounded(event.currentTarget, 500, recipe?.maxTasks ?? 50) })} />
-        </label>
+    </SwarmLine>
+
+    <div class="more">
+      <details bind:open={more}>
+        <summary>{$t('More settings')}</summary>
+        <div class="more__body">
+          <SwarmLine label={$t('Task list')}>
+            <Segmented
+              value={recipe.lead ? 'model' : 'own'}
+              label={$t('Task list')}
+              size="sm"
+              options={[
+                { value: 'model', label: $t('A model writes it'), disabled },
+                { value: 'own', label: $t('My own list'), disabled },
+              ]}
+              onValueChange={(by: 'model' | 'own') => plan(by === 'model')}
+            />
+          </SwarmLine>
+          {#if recipe.lead}
+            <SwarmLine label={$t('Tasks at most')}>
+              {#snippet children(id)}
+                <SwarmCount value={recipe?.maxTasks ?? 1} max={MAX_SWARM_TASKS} {disabled} labelledby={id} onChange={(maxTasks) => update({ maxTasks })} />
+              {/snippet}
+            </SwarmLine>
+          {/if}
+          {@render level('check', $t('Reviewed by'))}
+          {#if recipe.access !== 'read'}
+            <SwarmLine label={$t('Check command')}>
+              {#snippet children(id)}
+                <input class="field" type="text" value={recipe?.checkCommand ?? ''} {disabled} placeholder="pnpm test" aria-labelledby={id} oninput={(event) => setCommand(event.currentTarget.value)} />
+              {/snippet}
+            </SwarmLine>
+          {/if}
+          {@render level('strong', $t('Retried by'))}
+          <SwarmLine label={$t('Attempts per task')}>
+            {#snippet children(id)}
+              <SwarmCount value={recipe?.attempts ?? 1} max={MAX_SWARM_ATTEMPTS} {disabled} labelledby={id} onChange={(attempts) => update({ attempts })} />
+            {/snippet}
+          </SwarmLine>
+          {#if splitsWork(recipe)}
+            <SwarmLine label={$t('At a usage limit')}>
+              <Segmented
+                value={recipe.onLimit}
+                label={$t('At a usage limit')}
+                size="sm"
+                options={[
+                  { value: 'wait', label: $t('Wait'), disabled },
+                  { value: 'others', label: $t('Others take over'), disabled },
+                ]}
+                onValueChange={(onLimit: SwarmRecipeV2['onLimit']) => update({ onLimit })}
+              />
+            </SwarmLine>
+          {/if}
+          <button
+            type="button"
+            class="ghost"
+            {disabled}
+            onclick={() => {
+              name = selected?.name ?? '';
+              saving = true;
+            }}>{$t('Save this swarm…')}</button>
+        </div>
+      </details>
+      {#if saved.length}
+        <Menu items={savedEntries} align="end">
+          {#snippet trigger(props)}
+            <button type="button" class="ghost" {...props}>{selected?.name ?? $t('My swarms')}<ChevronDown size={12} /></button>
+          {/snippet}
+        </Menu>
       {/if}
-      <label>{$t('Attempts')}
-        <input class="field number" type="number" min="1" max="5" value={recipe.attempts} {disabled} onchange={(event) => update({ attempts: bounded(event.currentTarget, 5, recipe?.attempts ?? 3) })} />
-      </label>
-      <div class="limit">
-        <span>{$t('At a limit')}</span>
-        <Segmented
-          value={recipe.onLimit}
-          label={$t('At a limit')}
-          size="sm"
-          options={[
-            { value: 'wait', label: $t('Wait'), disabled },
-            { value: 'others', label: $t('Others take over'), disabled },
-          ]}
-          onValueChange={(onLimit: SwarmRecipeV1['onLimit']) => update({ onLimit })}
-        />
-      </div>
     </div>
-    {#if recipe.access !== 'read'}
-      <input class="field" type="text" value={recipe.checkCommand ?? ''} {disabled} placeholder={$t('Check command')} aria-label={$t('Check command')} oninput={(event) => setCommand(event.currentTarget.value)} />
-    {/if}
 
     {#each general as problem (problem)}
       <p class="problem" role="status">{$t(SWARM_PROBLEM_TEXT[problem.code])}</p>
@@ -302,25 +345,36 @@
     border-radius: 14px;
     background: var(--piui-surface-1);
   }
-  .head {
+  /* A picture of the settings; a short window needs the room for them. */
+  @media (max-height: 760px) {
+    .preview {
+      display: none;
+    }
+  }
+  .more {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
     gap: var(--piui-space-2);
   }
-  .lead {
-    display: grid;
-    gap: var(--piui-space-2);
+  details {
+    flex: 1;
     min-width: 0;
   }
-  .lead > .ghost {
-    justify-self: start;
-  }
-  h3 {
-    margin: 0;
+  summary {
+    width: fit-content;
     color: var(--piui-text-muted);
     font-size: var(--piui-text-sm);
-    font-weight: var(--piui-weight-semibold);
+    line-height: var(--piui-control-sm);
+    cursor: pointer;
+  }
+  .more__body {
+    display: grid;
+    gap: var(--piui-space-3);
+    padding-top: var(--piui-space-2);
+  }
+  .more__body > .ghost {
+    justify-self: start;
   }
   .ghost {
     display: inline-flex;
@@ -335,6 +389,7 @@
     font-size: var(--piui-text-sm);
   }
   .field {
+    width: 100%;
     min-width: 0;
     padding: 4px 8px;
     border: 1px solid var(--piui-border);
@@ -347,23 +402,6 @@
   textarea.field {
     resize: vertical;
   }
-  .number {
-    width: 72px;
-  }
-  .limits {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--piui-space-3);
-    color: var(--piui-text-muted);
-    font-size: var(--piui-text-sm);
-  }
-  label,
-  .limit {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--piui-space-2);
-  }
   .save {
     display: flex;
     gap: var(--piui-space-2);
@@ -372,6 +410,7 @@
     flex: 1;
   }
   .ghost:focus-visible,
+  summary:focus-visible,
   .field:focus-visible {
     outline: 2px solid var(--piui-focus);
     outline-offset: 1px;

@@ -6,8 +6,9 @@ use piui_swarm::host::{
     Base, Collected, HostFuture, Launch, Merge, MergeJob, Outcome, RunRef, Signals, SwarmHost,
 };
 use piui_swarm::model::{
-    Access, Agent, Block, Command, Level, OnLimit, PauseReason, Problem, Recipe, Reply, Row,
-    RunStatus, RunView, SwarmError, SwarmErrorCode, TaskStatus,
+    Access, Activity, ActivityKind, Agent, Block, Command, Entry, EntryKind, EntryStatus, Level,
+    OnLimit, PauseReason, Problem, Recipe, Reply, Role, Row, RunStatus, RunView, SwarmError,
+    SwarmErrorCode, TaskStatus,
 };
 use piui_swarm::{Journal, SwarmService};
 use std::collections::{BTreeMap, HashMap};
@@ -45,6 +46,12 @@ struct World {
     held: bool,
     /// Copies that cannot be read.
     locked: bool,
+    /// Workers end their reports with a note.
+    notes: bool,
+    /// Reviews that reject.
+    rejects: u32,
+    /// Lead attempts that fail.
+    lead_fails: u32,
 }
 
 impl World {
@@ -78,6 +85,15 @@ impl Drop for Seat {
     fn drop(&mut self) {
         let mut world = self.0.0.lock().unwrap();
         *world.running.get_mut(&self.1).unwrap() -= 1;
+    }
+}
+
+fn running_tests() -> Activity {
+    Activity {
+        kind: ActivityKind::Tool,
+        tool_name: Some("bash".into()),
+        label: Some("Command".into()),
+        title: Some("pnpm test".into()),
     }
 }
 
@@ -148,12 +164,19 @@ impl SwarmHost for Fake {
                 return Outcome::Limited(None);
             }
             (signals.answered)();
+            for _ in 0..2 {
+                (signals.activity)(running_tests());
+            }
             tokio::select! {
                 () = sleep(Duration::from_millis(rest)) => {}
                 _ = signals.stop.wait_for(|stop| *stop) => return Outcome::Stopped,
             }
             drop(seat);
             let mut world = fake.0.lock().unwrap();
+            if launch.level == Level::Lead && world.lead_fails > 0 {
+                world.lead_fails -= 1;
+                return Outcome::Failed("lost".into());
+            }
             if !world.ends.is_empty() {
                 return world.ends.remove(0);
             }
@@ -174,7 +197,14 @@ impl SwarmHost for Fake {
                 } else {
                     world.lead.remove(0)
                 }),
+                Level::Check if world.rejects > 0 => {
+                    world.rejects -= 1;
+                    Outcome::Answer(r#"{"pass":false,"reason":"No test."}"#.into())
+                }
                 Level::Check => Outcome::Answer(r#"Checked. {"pass":true}"#.into()),
+                Level::Work | Level::Strong if world.notes => {
+                    Outcome::Answer(format!("Report on {0}\nNOTE: {0} uses tabs", launch.title))
+                }
                 Level::Work | Level::Strong => {
                     Outcome::Answer(format!("Report on {}", launch.title))
                 }
@@ -966,5 +996,457 @@ fn a_recipe_without_work_or_tasks_is_refused_and_a_saved_one_comes_back() {
             panic!()
         };
         assert!(recipes.is_empty());
+    });
+}
+
+async fn feed(service: &SwarmService, run_id: &str) -> Vec<Entry> {
+    let command = Command::Feed {
+        run_id: run_id.into(),
+        before: None,
+        after: None,
+        limit: Some(100),
+    };
+    match service.handle(command).await.unwrap() {
+        Reply::Feed { entries, .. } => entries,
+        other => panic!("{other:?}"),
+    }
+}
+
+async fn say(service: &SwarmService, run_id: &str, text: &str) -> Result<Reply, SwarmError> {
+    let command = Command::Say {
+        run_id: run_id.into(),
+        text: text.into(),
+    };
+    service.handle(command).await
+}
+
+async fn until(service: &SwarmService, run_id: &str, status: RunStatus) {
+    let deadline = Instant::now() + Duration::from_secs(3600);
+    while get(service, run_id).await.summary.status != status {
+        assert!(Instant::now() < deadline, "never {status:?}");
+        sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// `kind role number`, one per entry.
+fn told(entries: &[Entry]) -> Vec<String> {
+    entries
+        .iter()
+        .map(|entry| {
+            let number = entry
+                .from
+                .number
+                .map_or_else(String::new, |n| n.to_string());
+            format!("{:?} {:?}{number}", entry.kind, entry.from.role)
+        })
+        .collect()
+}
+
+fn lead_prompts(fake: &Fake) -> Vec<String> {
+    let world = fake.0.lock().unwrap();
+    let of_lead = world
+        .prompts
+        .iter()
+        .filter(|(level, _)| *level == Level::Lead);
+    of_lead.map(|(_, prompt)| prompt.clone()).collect()
+}
+
+fn led(work: &[(&str, u32)]) -> Recipe {
+    Recipe {
+        lead: Some(agent("claude-code")),
+        ..recipe(work, Access::Read)
+    }
+}
+
+const TWO: &str = r#"{"tasks":[{"title":"a","brief":"Do a"},{"title":"b","brief":"Do b"}]}"#;
+
+#[test]
+fn a_run_reads_as_a_chat_and_agents_pass_notes_on() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.sqlite");
+    let fake = Fake::default();
+    {
+        let mut world = fake.0.lock().unwrap();
+        world.lead = vec![TWO.into(), "All done.".into()];
+        world.notes = true;
+        world.rejects = 1;
+    }
+    let (id, before) = runtime().block_on(async {
+        let service = open(&fake, &path);
+        let recipe = Recipe {
+            check: rows("check", &[("pi", 1)]),
+            concurrent: 1,
+            ..led(&[("codex", 1)])
+        };
+        let run = run_of(service.handle(start(recipe, 0)).await.unwrap());
+        let run = rest(&service, &run.summary.id).await;
+        all_done(&run);
+        let id = run.summary.id.clone();
+        let entries = feed(&service, &id).await;
+        assert_eq!(
+            told(&entries),
+            [
+                "Goal Person",
+                "Plan Lead1",
+                "Report Work1",
+                "Note Work1",
+                "Returned Check1",
+                "Report Work1",
+                "Note Work1",
+                "Accepted Check1",
+                "Report Work1",
+                "Note Work1",
+                "Accepted Check1",
+                "Answer Lead1",
+            ]
+        );
+        assert_eq!(run.last_seq, 12);
+        assert_eq!(entries[1].count, Some(2));
+        assert_eq!(entries[2].text.as_deref(), Some("Report on a"));
+        assert_eq!(entries[3].text.as_deref(), Some("a uses tabs"));
+        assert_eq!(entries[4].text.as_deref(), Some("No test."));
+        assert_eq!(entries[4].about.as_ref().unwrap().role, Role::Work);
+        assert_eq!(entries[4].task_title.as_deref(), Some("a"));
+        let agents: Vec<_> = run
+            .agents
+            .iter()
+            .map(|agent| (agent.role, agent.number, agent.done, agent.busy))
+            .collect();
+        assert_eq!(
+            agents,
+            [
+                (Role::Lead, 1, 2, false),
+                (Role::Work, 1, 3, false),
+                (Role::Check, 1, 3, false),
+            ]
+        );
+        {
+            let world = fake.0.lock().unwrap();
+            let work: Vec<_> = world
+                .prompts
+                .iter()
+                .filter(|(level, _)| matches!(level, Level::Work | Level::Strong))
+                .map(|(_, prompt)| prompt)
+                .collect();
+            assert!(!work[0].contains("<notes>"));
+            // A task reads the notes of the others, not its own.
+            assert!(work[2].contains("<notes>\n- a uses tabs\n- a uses tabs\n</notes>"));
+            let reviews = world.prompts.iter().filter(|(l, _)| *l == Level::Check);
+            assert!(reviews.into_iter().all(|(_, p)| !p.contains("NOTE:")));
+        }
+        assert!(lead_prompts(&fake)[1].contains("- b uses tabs"));
+
+        let page = |before, after, limit| Command::Feed {
+            run_id: id.clone(),
+            before,
+            after,
+            limit,
+        };
+        for (command, seqs, rest) in [
+            (page(None, None, Some(2)), vec![11, 12], true),
+            (page(Some(3), None, Some(5)), vec![1, 2], false),
+            (page(None, Some(10), Some(1)), vec![11], true),
+            (page(None, Some(12), None), vec![], false),
+        ] {
+            let Reply::Feed { entries, more } = service.handle(command).await.unwrap() else {
+                panic!()
+            };
+            let read: Vec<u64> = entries.iter().map(|entry| entry.seq).collect();
+            assert_eq!((read, more), (seqs, rest));
+        }
+        for bad in [page(Some(3), Some(1), None), page(None, None, Some(101))] {
+            let error = service.handle(bad).await.unwrap_err();
+            assert_eq!(error.code, SwarmErrorCode::InvalidArgument);
+        }
+        let missing = Command::Entry {
+            run_id: id.clone(),
+            seq: 13,
+        };
+        let error = service.handle(missing).await.unwrap_err();
+        assert_eq!(error.code, SwarmErrorCode::NotFound);
+        (id, told(&entries))
+    });
+    runtime().block_on(async {
+        let service = open(&fake, &path);
+        assert_eq!(told(&feed(&service, &id).await), before);
+    });
+}
+
+#[test]
+fn places_are_numbered_and_taken_again() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Fake::default();
+    runtime().block_on(async {
+        let service = open(&fake, &dir.path().join("s.sqlite"));
+        let recipe = Recipe {
+            concurrent: 3,
+            ..recipe(&[("codex", 1)], Access::Read)
+        };
+        let run = run_of(service.handle(start(recipe, 12)).await.unwrap());
+        let run = rest(&service, &run.summary.id).await;
+        all_done(&run);
+        let numbers: Vec<u32> = run.agents.iter().map(|agent| agent.number).collect();
+        assert_eq!(numbers, [1, 2, 3]);
+        assert_eq!(run.agents.iter().map(|agent| agent.done).sum::<u32>(), 12);
+    });
+}
+
+#[test]
+fn a_number_stays_with_its_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Fake::default();
+    runtime().block_on(async {
+        let service = open(&fake, &dir.path().join("s.sqlite"));
+        let recipe = Recipe {
+            concurrent: 6,
+            ..recipe(&[("codex", 1), ("claude-code", 1)], Access::Read)
+        };
+        let run = run_of(service.handle(start(recipe, 60)).await.unwrap());
+        let id = run.summary.id;
+        rest(&service, &id).await;
+        let mut held: BTreeMap<u32, String> = BTreeMap::new();
+        for entry in feed(&service, &id).await {
+            if let (Some(number), Some(harness)) = (entry.from.number, entry.from.harness) {
+                let first = held.entry(number).or_insert_with(|| harness.clone());
+                assert_eq!(*first, harness, "agent {number}");
+            }
+        }
+        assert!(held.len() >= 6);
+    });
+}
+
+#[test]
+fn what_an_agent_does_is_told_while_it_works() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Fake::default();
+    runtime().block_on(async {
+        let service = open(&fake, &dir.path().join("s.sqlite"));
+        let heard: Arc<Mutex<Vec<String>>> = Arc::default();
+        let sink = Arc::clone(&heard);
+        service.set_activity_notifier(Arc::new(move |_, _, items| {
+            sink.lock()
+                .unwrap()
+                .extend(items.into_iter().map(|item| item.attempt_id));
+        }));
+        let command = start(recipe(&[("codex", 1)], Access::Read), 1);
+        let id = run_of(service.handle(command).await.unwrap()).summary.id;
+        sleep(Duration::from_millis(4500)).await;
+        let run = get(&service, &id).await;
+        assert_eq!(run.agents[0].activity, Some(running_tests()));
+        let run = rest(&service, &id).await;
+        assert_eq!(run.agents[0].activity, None);
+        assert_eq!(*heard.lock().unwrap(), ["a1"]);
+    });
+}
+
+#[test]
+fn a_message_is_answered_beside_the_agents_at_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Fake::default();
+    fake.0.lock().unwrap().lead = vec![
+        TWO.into(),
+        r#"{"reply":"On it","tasks":[{"title":"c","brief":"Do c"}]}"#.into(),
+        "Three done.".into(),
+    ];
+    runtime().block_on(async {
+        let service = open(&fake, &dir.path().join("s.sqlite"));
+        let recipe = Recipe {
+            concurrent: 1,
+            ..led(&[("codex", 1)])
+        };
+        let id = run_of(service.handle(start(recipe, 0)).await.unwrap())
+            .summary
+            .id;
+        until(&service, &id, RunStatus::Working).await;
+        say(&service, &id, "Also c").await.unwrap();
+        sleep(Duration::from_millis(600)).await;
+        // One worker fills the run; the lead still has room.
+        assert_eq!(get(&service, &id).await.running, 2);
+        let run = rest(&service, &id).await;
+        all_done(&run);
+        assert_eq!(
+            (run.tasks.len(), run.answer.as_deref()),
+            (3, Some("Three done."))
+        );
+        let entries = feed(&service, &id).await;
+        let said = entries
+            .iter()
+            .position(|e| e.kind == EntryKind::Message)
+            .unwrap();
+        let after = told(&entries[said..]);
+        assert_eq!(after[0], "Message Person");
+        assert!(after.contains(&"Message Lead1".into()));
+        assert!(after.contains(&"Plan Lead1".into()));
+        assert!(
+            entries
+                .iter()
+                .all(|e| e.status != Some(EntryStatus::Resumed))
+        );
+        let prompts = lead_prompts(&fake);
+        assert!(prompts[1].contains("<message new=\"true\">\nAlso c"));
+        assert!(prompts[2].contains("The person wrote later:"));
+    });
+}
+
+#[test]
+fn a_finished_run_goes_on_when_written_to() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Fake::default();
+    fake.0.lock().unwrap().lead = vec![TWO.into(), "Result".into(), "Welcome".into()];
+    runtime().block_on(async {
+        let service = open(&fake, &dir.path().join("s.sqlite"));
+        let run = run_of(
+            service
+                .handle(start(led(&[("codex", 1)]), 0))
+                .await
+                .unwrap(),
+        );
+        let id = run.summary.id;
+        all_done(&rest(&service, &id).await);
+        say(&service, &id, "Thanks").await.unwrap();
+        let run = rest(&service, &id).await;
+        all_done(&run);
+        assert_eq!(run.answer.as_deref(), Some("Result"));
+        assert_eq!(lead_prompts(&fake).len(), 3);
+        let entries = feed(&service, &id).await;
+        assert_eq!(entries.last().unwrap().text.as_deref(), Some("Welcome"));
+
+        let one = Recipe {
+            concurrent: 1,
+            ..recipe(&[("codex", 1)], Access::Read)
+        };
+        let id = run_of(service.handle(start(one, 1)).await.unwrap())
+            .summary
+            .id;
+        all_done(&rest(&service, &id).await);
+        let empty = say(&service, &id, " \n ").await.unwrap_err();
+        assert_eq!(empty.code, SwarmErrorCode::InvalidArgument);
+        let many = say(&service, &id, &"x\n".repeat(500)).await.unwrap_err();
+        assert_eq!(many.code, SwarmErrorCode::InvalidArgument);
+        say(&service, &id, "c\n\nd").await.unwrap();
+        let run = rest(&service, &id).await;
+        all_done(&run);
+        assert_eq!(run.tasks.len(), 3);
+        let entries = feed(&service, &id).await;
+        assert_eq!(
+            told(&entries),
+            [
+                "Goal Person",
+                "Plan Person",
+                "Report Work1",
+                "Status Host",
+                "Message Person",
+                "Plan Person",
+                "Report Work1",
+                "Report Work1",
+                "Status Host",
+            ]
+        );
+        assert_eq!(entries[5].count, Some(2));
+    });
+}
+
+#[test]
+fn a_message_that_meets_the_result_is_not_lost() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Fake::default();
+    fake.0.lock().unwrap().lead = vec![TWO.into(), "First".into(), "Noted".into()];
+    runtime().block_on(async {
+        let service = open(&fake, &dir.path().join("s.sqlite"));
+        let run = run_of(
+            service
+                .handle(start(led(&[("codex", 1)]), 0))
+                .await
+                .unwrap(),
+        );
+        let id = run.summary.id;
+        until(&service, &id, RunStatus::Summing).await;
+        say(&service, &id, "One more thing").await.unwrap();
+        let run = rest(&service, &id).await;
+        all_done(&run);
+        assert_eq!(run.answer.as_deref(), Some("First"));
+        let entries = feed(&service, &id).await;
+        let last: Vec<_> = told(&entries).split_off(entries.len() - 3);
+        assert_eq!(last, ["Message Person", "Answer Lead1", "Message Lead1"]);
+        assert_eq!(lead_prompts(&fake).len(), 3);
+    });
+}
+
+#[test]
+fn a_message_the_lead_cannot_answer_becomes_tasks() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake = Fake::default();
+    fake.0.lock().unwrap().lead = vec![TWO.into(), "First".into(), "Second".into()];
+    runtime().block_on(async {
+        let service = open(&fake, &dir.path().join("s.sqlite"));
+        let run = run_of(
+            service
+                .handle(start(led(&[("codex", 1)]), 0))
+                .await
+                .unwrap(),
+        );
+        let id = run.summary.id;
+        all_done(&rest(&service, &id).await);
+        fake.0.lock().unwrap().lead_fails = 3;
+        say(&service, &id, "c\nd").await.unwrap();
+        let run = rest(&service, &id).await;
+        all_done(&run);
+        assert_eq!(
+            (run.tasks.len(), run.answer.as_deref()),
+            (4, Some("Second"))
+        );
+        let entries = feed(&service, &id).await;
+        let plan = entries
+            .iter()
+            .rfind(|entry| entry.kind == EntryKind::Plan)
+            .unwrap();
+        assert_eq!((plan.from.role, plan.count), (Role::Person, Some(2)));
+    });
+}
+
+#[test]
+fn a_journal_of_the_first_version_is_read() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("s.sqlite");
+    drop(Journal::open(&path).unwrap());
+    let recipe = serde_json::to_string(&led(&[("codex", 1)])).unwrap();
+    let events = [
+        format!(
+            r#"{{"e":"created","workspaceId":"w","title":"T","goal":"G","recipe":{recipe},"phase":"working"}}"#
+        ),
+        r#"{"e":"planned","tasks":[{"id":"t1","title":"a","brief":"a","stage":"queued","spent":0,"reviews":0,"conflicts":0,"verified":false}]}"#.into(),
+        r#"{"e":"started","attempt":{"id":"a1","taskId":"t1","level":"work","rowId":"work-codex","agent":{"harness":"codex"},"sessionId":"s","startedAt":"2026-12-24T10:00:00Z"}}"#.into(),
+        r#"{"e":"ended","attemptId":"a1","end":{"outcome":"answer","at":"2026-12-24T10:01:00Z","text":"Old report"}}"#.into(),
+        r#"{"e":"task","task":{"id":"t1","title":"a","brief":"a","stage":"done","spent":1,"reviews":0,"conflicts":0,"verified":false,"attempt":"a1"}}"#.into(),
+        r#"{"e":"answered","text":"Old result"}"#.into(),
+        r#"{"e":"standing","standing":{"is":"done","error":null}}"#.into(),
+    ];
+    let database = rusqlite::Connection::open(&path).unwrap();
+    database
+        .execute(
+            "INSERT INTO run VALUES ('old', 'w', 'T', 'done', 'x', 'x', 1, 1)",
+            [],
+        )
+        .unwrap();
+    for (seq, body) in (1..).zip(&events) {
+        database
+            .execute(
+                "INSERT INTO event VALUES ('old', ?1, '2026-12-24T10:00:00Z', ?2)",
+                rusqlite::params![seq, body],
+            )
+            .unwrap();
+    }
+    drop(database);
+    runtime().block_on(async {
+        let service = open(&Fake::default(), &path);
+        let run = get(&service, "old").await;
+        assert_eq!(
+            (run.answer.as_deref(), run.agents.len()),
+            (Some("Old result"), 1)
+        );
+        assert_eq!(
+            told(&feed(&service, "old").await),
+            ["Goal Person", "Plan Person", "Report Work1", "Answer Host"]
+        );
     });
 }

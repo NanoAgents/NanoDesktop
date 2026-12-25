@@ -55,7 +55,7 @@
   import { CHOICE_KEY, LAST_CHOICE_KEY, choiceFor, executorOf, readChoices, reconcileSelection, rememberedPipelineUsable, restoredSelection, startingExecutor, withChoice, withExecutorIn, type NewChatChoices, type NewChatSelection, type PipelineCandidate, type RememberedExecutor } from './newChatChoice';
   import { teammates } from '../team/teammatesStore.svelte';
   import type { FusionPairV1 } from '../../host-api/fusionClient';
-  import type { SwarmRecipeV1 } from '../../host-api/swarmClient';
+  import type { SwarmRecipeV2 } from '../../host-api/swarmClient';
   import type { NanoWebDialogAcceptedV2, NanoWebDialogOfferV1, NanoWebDialogV1 } from '../../../../../contracts/nano-web-dialog-v1';
   import { WEB_DIALOG_SELECTION, firstWebDialogRequest, webDialogApplies, webDialogOffered, type WebDialogSource } from './webDialogStart';
   // Only a signed-in Nano chat shows the Web dialog row, so it stays out of the first paint.
@@ -111,7 +111,7 @@
   });
   let fusionPair = $state.raw<FusionPairV1 | undefined>();
   let fusionReady = $state(false);
-  let swarmRecipe = $state.raw<SwarmRecipeV1 | undefined>();
+  let swarmRecipe = $state.raw<SwarmRecipeV2 | undefined>();
   let swarmItems = $state('');
   let swarmReady = $state(false);
   // A saved personal Web dialog this chat continues (see webDialogStart.ts). It belongs to its own project and a direct Nano chat.
@@ -1617,7 +1617,7 @@
       onpaste={pasted}
       minRows={remotePhone?.current ? 1 : 3}
       maxRows={14}
-      placeholder={usesPipeline ? $t('Describe the task for the pipeline…') : remoteMode ? $t('Message') : attachments.images.length ? imageOnlyText : $t('Message')}
+      placeholder={usesPipeline ? $t('Describe the task for the pipeline…') : swarmMode ? $t(swarmRecipe && !swarmRecipe.lead ? 'What are these tasks for?' : 'Describe a big task: the swarm will split it into parts') : remoteMode ? $t('Message') : attachments.images.length ? imageOnlyText : $t('Message')}
       aria-label={$t('Message')}
       aria-autocomplete="list"
       aria-controls={menu ? 'new-chat-menu' : undefined}
