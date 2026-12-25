@@ -12,9 +12,8 @@
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import { language, t } from '../../features/locale/language';
   import { NANO_ACCOUNT_ERROR_COPY } from '../../host-api/nanoAccountClient';
-  import { Badge, Button, Skeleton, Spinner, Switch } from '../../lib/ui';
+  import { Badge, Button, Skeleton, Spinner } from '../../lib/ui';
   import { nanoAccount as sharedAccount, type NanoAccount } from '../nano/nanoAccount.svelte';
-  import { nanoPetPreference } from '../nano/nanoPetPreference.svelte';
   import { remoteMode } from '../nano/remoteMode';
   import type { NanoRemote } from '../nano/nanoRemote.svelte';
   import { NANO_TIER_COPY, creditsFraction, creditsLevel, creditsText, lockCopy, retryAction } from '../nano/nanoView';
@@ -291,15 +290,6 @@
   <RemoteAccessSettings {safeMode} {remote} />
 {/if}
 
-{#if !safeMode && account.canUseAvatars}
-<div class="rows pet">
-  <div class="row">
-    <span>{$t('Show Nano avatar')}</span>
-    <Switch label={$t('Show Nano avatar')} hideLabel checked={nanoPetPreference.enabled} onCheckedChange={(checked: boolean) => nanoPetPreference.set(checked)} />
-  </div>
-</div>
-{/if}
-
 <style>
   h2 {
     margin: 0;
@@ -373,9 +363,6 @@
     display: grid;
     justify-items: end;
     gap: 2px;
-  }
-  .pet {
-    margin-top: var(--piui-space-6);
   }
   .select {
     min-width: 180px;

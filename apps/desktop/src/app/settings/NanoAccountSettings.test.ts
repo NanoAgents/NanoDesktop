@@ -38,17 +38,6 @@ describe('Settings → Nano account', () => {
     expect(body).not.toContain('role="alert"');
   });
 
-  it('shows the named avatar switch only with current account access', async () => {
-    expect(html(await started('signed-in'))).toContain('aria-label="Show Nano avatar"');
-    for (const name of ['signed-out', 'free', 'expired', 'offline', 'unsupported'] as const) {
-      const body = html(await started(name));
-      expect(body, name).not.toContain('aria-label="Show Nano avatar"');
-    }
-    const account = await started('signed-in');
-    withStatus(account, { capabilities: { ...account.status!.capabilities!, avatars: false } });
-    expect(html(account)).not.toContain('aria-label="Show Nano avatar"');
-  });
-
   it('waits for the browser and offers to cancel while signing in', async () => {
     const account = await started('signed-out');
     await account.signIn();
@@ -141,7 +130,6 @@ describe('Settings → Nano account', () => {
       expect(body, name).toContain('Forget saved sign-in');
       for (const text of ['Sign in', 'Create account', 'Manage plan', 'Sign out', 'aria-busy']) expect(body, `${name} ${text}`).not.toContain(text);
       expect(body, name).not.toContain('The saved sign-in was removed.');
-      expect(body, name).not.toContain('aria-label="Show Nano avatar"');
     }
     // The page is reachable before the status is known.
     const waiting = html(new NanoAccount(createNanoAccountClient(async <T>() => fixture.signedOut as T, async () => () => undefined)), true);
@@ -192,7 +180,6 @@ describe('Settings → Nano account', () => {
     expect(signedIn).toContain('Осталось кредитов: 18');
     expect(signedIn).toContain('Управление тарифом');
     expect(signedIn).toContain('Выйти');
-    expect(signedIn).toContain('aria-label="Показывать аватар Нано"');
     const safe = html(await started('signed-out'), true);
     expect(safe).toContain('Включён безопасный режим');
     expect(safe).toContain('Забыть сохранённый вход');

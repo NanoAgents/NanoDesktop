@@ -1232,8 +1232,6 @@ pub fn run() -> Result<(), tauri::Error> {
             nano::web_send::nano_web_send_receipt_v1,
             nano::web_send::nano_web_send_v1,
             nano::web_send::nano_web_send_v2,
-            nano::avatar::nano_avatar_scope_v1,
-            nano::avatar::nano_avatar_load_v1,
             nano::provider_commands::nano_providers_v1,
             nano::provider_commands::nano_chatgpt_v1,
             nano::commands::nano_account_sign_in_v1,

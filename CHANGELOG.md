@@ -6,6 +6,10 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
+### A quieter chat header
+
+- The animated Nano avatar no longer appears at the top of a chat, and its setting is gone.
+
 ### Agents that manage the app
 
 - Settings → General has a switch that lets your agent control Nano Desktop, on every system, without a restart; "Copy instructions for the agent" tells it how.

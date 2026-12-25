@@ -1,4 +1,4 @@
-/** Russian UI copy for the Nano account, Nano Cloud entry, dictation and the Nano avatar. Keys are the English source strings. */
+/** Russian UI copy for the Nano account, Nano Cloud entry and dictation. Keys are the English source strings. */
 export const nanoRu: Readonly<Record<string, string>> = {
   'Work location': 'Место работы',
   'This computer': 'Этот компьютер',
@@ -119,7 +119,6 @@ export const nanoRu: Readonly<Record<string, string>> = {
   'Safe mode is on: Nano is not available.': 'Включён безопасный режим: Нано недоступен.',
   'Forget saved sign-in': 'Забыть сохранённый вход',
   'The saved sign-in was removed.': 'Сохранённый вход удалён.',
-  'Show Nano avatar': 'Показывать аватар Нано',
   // Modes: tiers and locks
   'Mixed': 'Смешанный',
   'Free': 'Бесплатный',

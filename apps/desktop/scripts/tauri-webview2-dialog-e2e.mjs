@@ -10,7 +10,6 @@ import { fileURLToPath } from 'node:url';
 import { createWebviewAutomationServer } from './webview-automation.mjs';
 import { startComposerProvider } from './composer-provider.mjs';
 import { runShellWebview2Proof } from './shell-webview2-e2e.mjs';
-import { runAvatarWebview2Proof } from './avatar-webview2-e2e.mjs';
 import { runConversationWebview2Proof } from './conversation-webview2-e2e.mjs';
 import { runPluginStyleWebview2Proof, seedPluginStyleFixture } from './plugin-style-webview2-e2e.mjs';
 import { runComposerWebview2Proof } from './composer-webview2-e2e.mjs';
@@ -21,17 +20,15 @@ import { runSiteBrowserWebview2Proof } from './site-browser-webview2-e2e.mjs';
 const AGENT_API_SCENARIO = process.argv.includes('--agent-api');
 const SHELL_SCENARIO = !AGENT_API_SCENARIO;
 const SAFE_ONLY = process.argv.includes('--safe-only');
-const AVATAR_SCENARIO = process.argv.includes('--avatar');
 const CONVERSATION_SCENARIO = process.argv.includes('--conversation');
 const PLUGIN_STYLE_SCENARIO = process.argv.includes('--plugin-style');
 const COMPOSER_SCENARIO = process.argv.includes('--composer');
-const DEFAULT_SHELL_SCENARIO = SHELL_SCENARIO && !AVATAR_SCENARIO && !CONVERSATION_SCENARIO
+const DEFAULT_SHELL_SCENARIO = SHELL_SCENARIO && !CONVERSATION_SCENARIO
   && !PLUGIN_STYLE_SCENARIO && !COMPOSER_SCENARIO;
-if (COMPOSER_SCENARIO && (PLUGIN_STYLE_SCENARIO || CONVERSATION_SCENARIO || AVATAR_SCENARIO || AGENT_API_SCENARIO)) throw new Error('--composer is an independent normal or safe-start proof.');
-if (PLUGIN_STYLE_SCENARIO && (CONVERSATION_SCENARIO || AVATAR_SCENARIO || AGENT_API_SCENARIO)) throw new Error('--plugin-style is an independent normal or safe-start proof.');
-if (CONVERSATION_SCENARIO && (AVATAR_SCENARIO || AGENT_API_SCENARIO || SAFE_ONLY)) throw new Error('--conversation is an independent normal-start proof.');
+if (COMPOSER_SCENARIO && (PLUGIN_STYLE_SCENARIO || CONVERSATION_SCENARIO || AGENT_API_SCENARIO)) throw new Error('--composer is an independent normal or safe-start proof.');
+if (PLUGIN_STYLE_SCENARIO && (CONVERSATION_SCENARIO || AGENT_API_SCENARIO)) throw new Error('--plugin-style is an independent normal or safe-start proof.');
+if (CONVERSATION_SCENARIO && (AGENT_API_SCENARIO || SAFE_ONLY)) throw new Error('--conversation is an independent normal-start proof.');
 if (SAFE_ONLY && AGENT_API_SCENARIO) throw new Error('Choose either --safe-only or --agent-api.');
-if (AVATAR_SCENARIO && AGENT_API_SCENARIO) throw new Error('Choose either --avatar or --agent-api.');
 
 if (process.platform !== 'win32') {
   throw new Error('This WebView2 proof is Windows-only; run the Linux WebKit harness separately.');
@@ -1140,7 +1137,6 @@ wire_api = "responses"
     if (!SAFE_ONLY) {
       const apiWorkspace = AGENT_API_SCENARIO ? await setupAgentWorkspace(agentConnection, fixture.primeProjectCanonical) : undefined;
       normalResult = AGENT_API_SCENARIO ? { checks: [], cleanup: {workspaceId: apiWorkspace} }
-        : AVATAR_SCENARIO ? await runAvatarWebview2Proof({ automation, safe: false })
         : CONVERSATION_SCENARIO ? await runConversationWebview2Proof({ automation, captureScreenshot: workspaceCallbacks.captureScreenshot, screenshotPath: join(fixtureRoot, 'workspace-screenshots', 'shared-conversation.png') })
         : PLUGIN_STYLE_SCENARIO ? await runPluginStyleWebview2Proof({ automation, safe: false, fixture, commandBoundMs: COMMAND_BOUND_MS, startupBoundMs: STARTUP_BOUND_MS, captureScreenshot: workspaceCallbacks.captureScreenshot })
         : COMPOSER_SCENARIO ? await runComposerWebview2Proof({ automation, safe: false, fixture, commandBoundMs: COMMAND_BOUND_MS, startupBoundMs: STARTUP_BOUND_MS, captureScreenshot: workspaceCallbacks.captureScreenshot })
@@ -1159,7 +1155,7 @@ wire_api = "responses"
       }
       if (AGENT_API_SCENARIO) normalResult.checks.push(...await runAgentApiProof({ connection: agentConnection, workspaceId: normalResult.cleanup.workspaceId, automation, commandBoundMs: COMMAND_BOUND_MS, startupBoundMs: STARTUP_BOUND_MS }));
 
-      if (!AVATAR_SCENARIO && !CONVERSATION_SCENARIO && !PLUGIN_STYLE_SCENARIO && !COMPOSER_SCENARIO) {
+      if (!CONVERSATION_SCENARIO && !PLUGIN_STYLE_SCENARIO && !COMPOSER_SCENARIO) {
       if (AGENT_API_SCENARIO) {
         // The Settings switch, on a host that has no PIUI_AGENT_API_* at all.
         const { PIUI_AGENT_API_PORT: _port, PIUI_AGENT_API_TOKEN: _token, ...switchEnvironment } = runtimeEnvironment;
@@ -1206,7 +1202,6 @@ wire_api = "responses"
     const safeResult = AGENT_API_SCENARIO || CONVERSATION_SCENARIO ? {checks: []}
       : COMPOSER_SCENARIO ? (SAFE_ONLY ? await runComposerWebview2Proof({ automation, safe: true, fixture, commandBoundMs: COMMAND_BOUND_MS, startupBoundMs: STARTUP_BOUND_MS, captureScreenshot: workspaceCallbacks.captureScreenshot }) : { checks: [] })
       : PLUGIN_STYLE_SCENARIO ? (SAFE_ONLY ? await runPluginStyleWebview2Proof({ automation, safe: true, fixture, commandBoundMs: COMMAND_BOUND_MS, startupBoundMs: STARTUP_BOUND_MS, captureScreenshot: workspaceCallbacks.captureScreenshot }) : { checks: [] })
-      : AVATAR_SCENARIO ? (SAFE_ONLY ? await runAvatarWebview2Proof({ automation, safe: true }) : { checks: [] })
       : await runShellWebview2Proof({ automation, expectedPageUrl: pageOrigin,
           harness: { fixture, ownedChild: app }, mode: 'safe', freshSafe: SAFE_ONLY,
           commandBoundMs: COMMAND_BOUND_MS, startupBoundMs: STARTUP_BOUND_MS, captureScreenshot: workspaceCallbacks.captureScreenshot });
@@ -1220,7 +1215,7 @@ wire_api = "responses"
     passReport = {
       status: 'pass',
       target: 'isolated Tauri WebView2 dev harness',
-      scenario: COMPOSER_SCENARIO ? (SAFE_ONLY ? 'shared-composer-safe-clean-start' : 'shared-composer-native-presentation') : PLUGIN_STYLE_SCENARIO ? (SAFE_ONLY ? 'plugin-style-safe-clean-start' : 'plugin-style-native-owner') : CONVERSATION_SCENARIO ? 'shared-conversation-native-and-cloud-presentation' : AVATAR_SCENARIO ? (SAFE_ONLY ? 'avatar-safe-clean-start' : 'avatar-signed-out-and-synthetic-renderer') : SAFE_ONLY ? 'shell-safe-clean-start' : AGENT_API_SCENARIO ? 'agent-api-v1' : 'shell-default-view',
+      scenario: COMPOSER_SCENARIO ? (SAFE_ONLY ? 'shared-composer-safe-clean-start' : 'shared-composer-native-presentation') : PLUGIN_STYLE_SCENARIO ? (SAFE_ONLY ? 'plugin-style-safe-clean-start' : 'plugin-style-native-owner') : CONVERSATION_SCENARIO ? 'shared-conversation-native-and-cloud-presentation' : SAFE_ONLY ? 'shell-safe-clean-start' : AGENT_API_SCENARIO ? 'agent-api-v1' : 'shell-default-view',
       native: normalResult.native,
       timings: { normal: normalResult.timings, safe: safeResult.timings },
       ownedWindowMeasurements,
