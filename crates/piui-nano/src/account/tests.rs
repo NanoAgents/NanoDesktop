@@ -1,5 +1,4 @@
 use std::io::{Read as _, Write as _};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener as StdListener};
 
 use super::*;
 use crate::store::MemoryStore;
@@ -7,10 +6,9 @@ use crate::testing::{FakeNano, wait_for};
 
 /// A loopback origin where nothing listens.
 fn dead_config() -> NanoConfig {
-    let listener = StdListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, 0))).expect("bind");
-    let port = listener.local_addr().expect("addr").port();
-    drop(listener);
-    NanoConfig::from_parts(Some(&format!("http://127.0.0.1:{port}")), "0.3.0").expect("config")
+    // Port 1: a port freed by a dropped listener can go to another test's fake
+    // server while this one still calls it dead.
+    NanoConfig::from_parts(Some("http://127.0.0.1:1"), "0.3.0").expect("config")
 }
 
 fn stored(store: &MemoryStore) -> Option<String> {

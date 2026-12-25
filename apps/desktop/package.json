@@ -10,6 +10,7 @@
     "build": "vite build && vite build --mode site-browser",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
+    "test:changed": "vitest run --changed origin/master",
     "test:watch": "vitest",
     "test:lab": "playwright test",
     "test:lab:prod": "playwright test --project=prod-csp",

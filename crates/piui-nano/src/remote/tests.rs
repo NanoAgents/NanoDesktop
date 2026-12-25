@@ -1372,8 +1372,8 @@ async fn a_server_error_is_retried_until_the_link_comes_up() {
 #[tokio::test]
 async fn an_unreachable_server_is_retried() {
     let env = env().await;
-    let (listener, url) = bind().await;
-    drop(listener);
+    // Nothing listens on port 1, and no parallel test can take it.
+    let url = Url::parse("http://127.0.0.1:1/api/desktop/v1/remote/link").expect("url");
     let (_handle, _sender, mut events) = start(&env, settings(url));
     expect_state(&mut events, LinkState::Connecting).await;
     expect_state(&mut events, LinkState::Retrying).await;

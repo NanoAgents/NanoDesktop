@@ -87,6 +87,8 @@ export default defineConfig(({ mode }) => ({
   },
   test: {
     environment: 'node',
+    // Threads start faster than forked processes; each file stays isolated.
+    pool: 'threads',
     include: ['src/**/*.test.ts', 'scripts/**/*.test.mjs'],
     setupFiles: ['src/test/setupLocale.ts'],
     // Playwright specs (e2e/) run with `pnpm test:lab`, never under Vitest.

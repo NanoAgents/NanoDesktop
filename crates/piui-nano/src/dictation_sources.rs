@@ -1269,12 +1269,8 @@ mod tests {
 
     #[tokio::test]
     async fn reports_an_unreachable_or_unreadable_provider() {
-        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
-            .await
-            .expect("bind");
-        let port = listener.local_addr().expect("addr").port();
-        drop(listener);
-        let plan = custom_plan(&format!("http://127.0.0.1:{port}/v1"), None, None);
+        // Nothing listens on port 1, and no parallel test can take it.
+        let plan = custom_plan("http://127.0.0.1:1/v1", None, None);
         assert_eq!(
             transcribe(plan, b"AUDIO".to_vec(), "audio/webm").await,
             Err(DictationError::Offline)

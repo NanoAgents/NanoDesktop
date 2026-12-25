@@ -14,6 +14,7 @@ separately from real-harness evidence.
 | --- | --- | --- |
 | `pnpm check` | svelte-check: TypeScript and Svelte in `apps/desktop/src` | any OS |
 | `pnpm --filter @piui/desktop check:e2e` | Types of the Playwright specs (`apps/desktop/e2e`) | any OS |
+| `pnpm test:changed` | Vitest tests that import a file changed since `origin/master` | any OS |
 | `pnpm test` | Vitest unit tests (`src/**/*.test.ts`, `scripts/**/*.test.mjs`); `e2e/` is excluded | any OS |
 | `pnpm contract:test` | Contract fixtures, schema validators, backward compatibility | any OS |
 | `pnpm system:check examples/systems/*.piui.json` | Portable system files through the UI parser | any OS |
@@ -181,19 +182,24 @@ only) for native-window screenshots.
 `release.yml`):
 
 - **Frontend quality** (Ubuntu): repository audit, spec and runtime-evidence
-  validators, svelte-check, e2e spec types, Vitest, contract tests, example
-  system files, bridge tests, agent API tests, build, static smoke, asset budget.
-- **Frontend tests** (Windows): repository audit and Vitest.
+  validators, svelte-check, e2e spec types, example system files, bridge tests,
+  agent API tests, build, static smoke, asset budget.
+- **Frontend tests** (Windows): repository audit and Vitest, contract tests
+  included.
 - **UI Lab E2E** (Ubuntu): installs Playwright Chromium and runs `pnpm test:lab`
-  in six shards, three against the dev server and three against the production
+  in eight shards, four against the dev server and four against the production
   build. On failure a shard uploads `lab-e2e-report-<suite>-<N>` (HTML report, traces, screenshots).
 - **Rust** (Ubuntu and Windows): fmt, clippy with `-D warnings`, and tests for
-  the whole workspace; Ubuntu installs the Tauri system packages. Windows runs
-  lint, the desktop crate's tests and the other crates' tests as separate jobs.
-  Only `master` saves cargo caches.
+  the whole workspace; Ubuntu installs the Tauri system packages. Lint and tests
+  are separate jobs; Windows also splits its tests in two (the desktop crate and
+  the others). Only `master` saves cargo caches.
 - **Tauri WebView2 E2E** (Windows): Prime static spike, E2E Job runner
   containment tests, `pnpm test:e2e` (new shell, debug build). The optimized
   build runs only in `release.yml`.
 
 The jobs do not wait for each other. A release is published only after this
-workflow is green on the tagged commit (`docs/RELEASING.md`).
+workflow is green on the tagged commit (`docs/RELEASING.md`). On a push to
+`master` that merges a branch already containing `master`, the jobs are skipped
+when the pull request run of that branch passed (`scripts/verified-by-pr.mjs`);
+a change to a lockfile, a manifest or `ci.yml` still runs them, to save the
+caches.
