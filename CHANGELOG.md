@@ -6,6 +6,8 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
+## [0.3.48] - 2026-12-26
+
 ### Agent Swarm
 
 - The setup is shorter: who plans, who does the work, how many agents at once and their access. Everything else is under "More settings".
