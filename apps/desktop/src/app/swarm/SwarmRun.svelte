@@ -1,108 +1,116 @@
 <script lang="ts">
-  import { onMount, tick } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
   import Minus from '@lucide/svelte/icons/minus';
   import Plus from '@lucide/svelte/icons/plus';
   import Pause from '@lucide/svelte/icons/pause';
   import Play from '@lucide/svelte/icons/play';
   import Square from '@lucide/svelte/icons/square';
   import Ellipsis from '@lucide/svelte/icons/ellipsis';
+  import Network from '@lucide/svelte/icons/network';
   import Trash from '@lucide/svelte/icons/trash';
-  import ChevronRight from '@lucide/svelte/icons/chevron-right';
-  import MarkdownContent from '../../components/MarkdownContent.svelte';
-  import { language, t } from '../../features/locale/language';
-  import { MAX_SWARM_CONCURRENT, swarmErrorText, swarmHost, type SwarmCommandV1, type SwarmLevelV1, type SwarmRowFactV1, type SwarmRowV1, type SwarmRunV1 } from '../../host-api/swarmClient';
-  import { Button, Dialog, IconButton, Menu, Spinner, StatusDot, type MenuEntry } from '../../lib/ui';
-  import { openLinkInHost } from '../chat/openChatLink';
-  import HarnessMark from '../shell/HarnessMark.svelte';
-  import { resetTime } from '../../shared/conversation/usageLimit';
+  import { t } from '../../features/locale/language';
+  import { MAX_SWARM_CONCURRENT, swarmErrorText, swarmHost, type SwarmActivityV2, type SwarmCommandV2, type SwarmRunV2 } from '../../host-api/swarmClient';
+  import { Button, Dialog, IconButton, Menu, Segmented, StatusDot, type MenuEntry } from '../../lib/ui';
   import type { WorkspaceStore } from '../workspaceStore.svelte';
-  import { modelName } from './rowName';
-  import SwarmLevel from './SwarmLevel.svelte';
+  import { SwarmFeedStore } from './feed.svelte';
+  import { castOf } from './bots';
+  import { figureId, stageOf } from './stage';
+  import SwarmAgentPanel from './SwarmAgentPanel.svelte';
+  import SwarmFeed from './SwarmFeed.svelte';
+  import SwarmModels from './SwarmModels.svelte';
+  import SwarmSay from './SwarmSay.svelte';
+  import SwarmStage from './SwarmStage.svelte';
   import SwarmTask from './SwarmTask.svelte';
-  import {
-    COLLAPSE_AFTER,
-    RUN_STATUS_LABEL,
-    TASK_DOT,
-    TASK_STATUS_LABEL,
-    canApply,
-    canPause,
-    canResume,
-    canRetry,
-    canStop,
-    groupTasks,
-    progress,
-    rowActual,
-    type TaskGroup,
-    type TaskGroupKind,
-  } from './runView';
+  import SwarmTasks from './SwarmTasks.svelte';
+  import { RUN_DOT, RUN_STATUS_LABEL, canApply, canPause, canResume, canRetry, canStop } from './runView';
 
   interface Props {
     store: WorkspaceStore;
-    run: SwarmRunV1;
+    /** One run for the life of the component. */
+    run: SwarmRunV2;
     onRefresh: () => Promise<void>;
     onDeleted: () => void;
   }
   let { store, run, onRefresh, onDeleted }: Props = $props();
 
-  type EditableLevel = 'work' | 'strong' | 'check';
-  const EDITABLE: readonly EditableLevel[] = ['work', 'strong', 'check'];
-  const LEVEL_LABEL: Record<EditableLevel, string> = { work: 'Workers', strong: 'Retries', check: 'Reviewers' };
-  const GROUP_LABEL: Record<TaskGroupKind, string> = { attention: 'Needs attention', active: 'Running', queued: 'Queued', done: 'Done' };
+  type Tab = 'feed' | 'tasks' | 'models';
+  type Selection = { kind: 'agent' | 'task'; id: string };
   const PAUSE_LABEL = { restart: 'Paused after a restart', 'no-rows': 'No model can work', launches: 'Launch limit reached', branch: 'Switch Git to another branch' } as const;
 
   let busy = $state(false);
   let error = $state('');
   let stopOpen = $state(false);
   let deleteOpen = $state(false);
-  let sharesOpen = $state(false);
-  let drafts = $state.raw<Record<EditableLevel, SwarmRowV1[]>>({ work: [], strong: [], check: [] });
-  let selectedId = $state<string>();
+  let tab = $state<Tab>('feed');
+  let selection = $state.raw<Selection>();
+  let pointedId = $state<string>();
   let opener: HTMLElement | undefined;
-  let toggled = $state<Partial<Record<TaskGroupKind, boolean>>>({});
   let now = $state(Date.now());
+  let activity = $state.raw<Record<string, SwarmActivityV2>>({});
 
-  onMount(() => {
-    const timer = setInterval(() => (now = Date.now()), 15_000);
-    return () => clearInterval(timer);
-  });
+  const feed = new SwarmFeedStore(untrack(() => run.id));
 
   const locked = $derived(busy || store.safeMode);
-  const groups = $derived(groupTasks(run.tasks));
-  const bar = $derived(progress(run));
-  const selected = $derived(run.tasks.find((task) => task.id === selectedId));
   const finished = $derived(!canStop(run) && !canResume(run));
   const pauseText = $derived(run.pauseReason && run.pauseReason !== 'person' && run.status === 'paused' ? PAUSE_LABEL[run.pauseReason] : undefined);
-  const workspace = $derived(store.catalog.workspaces.find((item) => item.id === run.workspaceId));
-  const harnesses = $derived(
-    store.catalog.harnesses.map((item) => ({
-      kind: item.kind,
-      name: item.name,
-      ...(item.version ? { version: item.version } : {}),
-      available: item.status === 'available',
-      ...(item.reason ? { reason: item.reason } : {}),
-    })),
-  );
-  const levels = $derived(
-    EDITABLE.map((level) => {
-      const rows = run.recipe[level];
-      // Repeats without rows of their own run on the work rows.
-      const total = rows.reduce((sum, row) => sum + row.share, 0);
-      const actual = rowActual(run.rows, level);
-      return {
-        level,
-        rows: rows.map((row) => ({
-          row,
-          target: total ? Math.round((row.share * 100) / total) : 0,
-          actual: actual[row.id] ?? 0,
-          fact: run.rows.find((fact) => fact.level === level && fact.rowId === row.id),
-        })),
-      };
-    }).filter((item) => item.rows.length > 0),
-  );
-  const menu = $derived<MenuEntry[]>([{ label: $t('Delete'), icon: Trash, danger: true, disabled: locked, onSelect: () => (deleteOpen = true) }]);
-  const sharesValid = $derived(drafts.work.some((row) => row.share > 0));
+  const model = $derived(stageOf(run, now));
+  const cast = $derived(castOf(run.recipe));
+  const agent = $derived(selection?.kind === 'agent' ? run.agents.find((item) => figureId(item.role, item.number) === selection?.id) : undefined);
+  const task = $derived(selection?.kind === 'task' ? run.tasks.find((item) => item.id === selection?.id) : undefined);
+  const panel = $derived(!!agent || !!task);
+  const agentMood = $derived([...(model.lead ? [model.lead] : []), ...model.work, ...model.check].find((figure) => figure.id === selection?.id)?.mood ?? 'idle');
+  const tabs = $derived([
+    { value: 'feed' as const, label: $t('Feed') },
+    { value: 'tasks' as const, label: run.tasks.length ? $t('Tasks: {0}', [run.tasks.length]) : $t('Tasks') },
+    { value: 'models' as const, label: $t('Models') },
+  ]);
+  const menu = $derived<MenuEntry[]>([
+    { label: $t('Swarms'), icon: Network, onSelect: () => store.navigate({ name: 'swarm' }) },
+    { type: 'separator' },
+    { label: $t('Delete'), icon: Trash, danger: true, disabled: locked, onSelect: () => (deleteOpen = true) },
+  ]);
 
-  async function send(command: SwarmCommandV1): Promise<boolean> {
+  $effect(() => {
+    void feed.sync(run.lastSeq);
+  });
+
+  // Events lead the run they belong to, so they win over what it carries.
+  $effect(() => {
+    const { agents } = run;
+    untrack(() => {
+      const next = { ...activity };
+      for (const item of agents) {
+        if (!item.busy) delete next[item.attemptId];
+        else if (item.activity && !next[item.attemptId]) next[item.attemptId] = item.activity;
+      }
+      activity = next;
+    });
+  });
+
+  onMount(() => {
+    let stop: (() => void) | undefined;
+    let gone = false;
+    const timer = setInterval(() => (now = Date.now()), 15_000);
+    swarmHost
+      .onActivity((event) => {
+        if (event.runId !== run.id) return;
+        activity = { ...activity, ...Object.fromEntries(event.items.map((item) => [item.attemptId, item.activity])) };
+      })
+      .then((unlisten) => {
+        if (gone) unlisten();
+        else stop = unlisten;
+      })
+      // The screen works without it: the run itself still says who works on what.
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+      clearInterval(timer);
+      feed.dispose();
+      stop?.();
+    };
+  });
+
+  async function send(command: SwarmCommandV2): Promise<boolean> {
     if (busy) return false;
     busy = true;
     error = '';
@@ -123,75 +131,40 @@
     if (concurrent !== run.recipe.concurrent) void send({ type: 'setConcurrent', runId: run.id, concurrent });
   }
 
-  function editShares(): void {
-    drafts = { work: run.recipe.work, strong: run.recipe.strong, check: run.recipe.check };
-    error = '';
-    sharesOpen = true;
-  }
-
-  async function saveShares(): Promise<void> {
-    for (const level of EDITABLE) {
-      const rows = drafts[level];
-      if (JSON.stringify(rows) === JSON.stringify(run.recipe[level])) continue;
-      if (!(await send({ type: 'setRows', runId: run.id, level, rows: $state.snapshot(rows) }))) return;
-    }
-    sharesOpen = false;
-  }
-
   async function remove(): Promise<void> {
-    if (await send({ type: 'deleteRun', runId: run.id })) {
-      deleteOpen = false;
-      onDeleted();
-    } else deleteOpen = false;
+    const removed = await send({ type: 'deleteRun', runId: run.id });
+    deleteOpen = false;
+    if (removed) onDeleted();
   }
 
-  function rowOf(level: SwarmLevelV1 | undefined, rowId: string | undefined): SwarmRowV1 | undefined {
-    if (!level || level === 'lead' || !rowId) return undefined;
-    return run.recipe[level].find((row) => row.id === rowId) ?? run.recipe.work.find((row) => row.id === rowId);
+  function select(kind: Selection['kind'], id: string, element: HTMLElement): void {
+    if (selection?.kind === kind && selection.id === id) return void closePanel();
+    // From one panel to the other: closing returns to where the first was opened.
+    if (!element.closest('aside')) opener = element;
+    selection = { kind, id };
   }
 
-  function stateText(fact: SwarmRowFactV1 | undefined): string {
-    if (!fact) return '';
-    if (fact.blocked === 'sign-in') return $t('Sign-in needed');
-    if (fact.blocked === 'unavailable') return $t('Unavailable');
-    if (fact.limitedUntil !== undefined && fact.limitedUntil > now) {
-      return $t('waits until {0}', [resetTime(fact.limitedUntil, now, $language)]);
-    }
-    return '';
-  }
-
-  function expanded(group: TaskGroup): boolean {
-    const collapsible = group.kind === 'queued' || group.kind === 'done';
-    return toggled[group.kind] ?? !(collapsible && group.tasks.length > COLLAPSE_AFTER);
-  }
-
-  function select(id: string, element: HTMLElement): void {
-    selectedId = id;
-    opener = element;
-  }
-
-  async function closeTask(): Promise<void> {
-    selectedId = undefined;
+  async function closePanel(): Promise<void> {
+    selection = undefined;
     await tick();
     if (opener?.isConnected) opener.focus();
   }
 
   function keydown(event: KeyboardEvent): void {
-    if (event.key !== 'Escape' || event.defaultPrevented || !selected || stopOpen || deleteOpen || sharesOpen) return;
+    if (event.key !== 'Escape' || event.defaultPrevented || !panel || stopOpen || deleteOpen) return;
     event.preventDefault();
-    void closeTask();
+    void closePanel();
   }
 </script>
 
 <svelte:window onkeydown={keydown} />
 
 <div class="run">
-  <div class="layout" class:layout--task={!!selected}>
+  <div class="layout" class:layout--panel={panel}>
     <div class="main">
-      <header class="head">
-        <h1>{run.title}</h1>
-        <span class="muted" role="status">{$t(RUN_STATUS_LABEL[run.status])}</span>
-        <span class="count">{run.done} / {run.total}</span>
+      <header>
+        <h1 title={run.title}>{run.title}</h1>
+        <span class="state" role="status"><StatusDot status={RUN_DOT[run.status]} />{$t(pauseText ?? RUN_STATUS_LABEL[run.status])}</span>
         <div class="controls">
           {#if !finished}
             <div class="stepper" role="group" aria-label={$t('At once')}>
@@ -226,93 +199,68 @@
         </div>
       </header>
 
-      <div class="bar" role="progressbar" aria-label={$t('Progress')} aria-valuemin={0} aria-valuemax={run.total} aria-valuenow={run.done}>
-        <span class="bar__done" style:--share={bar.done}></span>
-        <span class="bar__active" style:--share={bar.active}></span>
-        <span class="bar__failed" style:--share={bar.failed}></span>
-        <span class="bar__queued" style:--share={bar.queued}></span>
+      <SwarmStage
+        {model}
+        recipe={run.recipe}
+        {run}
+        {activity}
+        selectedId={selection?.kind === 'agent' ? selection.id : undefined}
+        {pointedId}
+        onSelect={(figure, element) => select('agent', figure.id, element)}
+        onFailed={() => (tab = 'tasks')}
+      />
+
+      <div class="tabs"><Segmented bind:value={tab} options={tabs} label={$t('View')} size="sm" /></div>
+
+      <!-- The feed stays, so that coming back finds the place where it was read. -->
+      <div class="pane" hidden={tab !== 'feed'}>
+        <SwarmFeed
+          {feed}
+          {cast}
+          onAgent={(id, element) => select('agent', id, element)}
+          onTask={(id, element) => select('task', id, element)}
+          onTasks={() => (tab = 'tasks')}
+          onPoint={(id) => (pointedId = id)}
+        />
       </div>
+      {#if tab !== 'feed'}
+        <div class="pane pane--scroll">
+          <div class="column">
+            {#if tab === 'tasks'}
+              <SwarmTasks {run} selectedId={selection?.kind === 'task' ? selection.id : undefined} onSelect={(id, element) => select('task', id, element)} />
+            {:else}
+              <SwarmModels {store} {run} {now} {locked} {error} editable={!finished} onSend={send} />
+            {/if}
+          </div>
+        </div>
+      {/if}
 
-      {#if pauseText}<p class="line">{$t(pauseText)}</p>{/if}
-      {#if run.error}<p class="line line--danger" role="alert">{$t(swarmErrorText({ code: run.error }))}</p>{/if}
-      {#if error && !sharesOpen}<p class="line line--danger" role="alert">{$t(error)}</p>{/if}
-
-      {#if run.answer || run.changes?.files || canRetry(run)}
-        <section class="result">
-          {#if run.answer}<MarkdownContent source={run.answer} onOpenLink={openLinkInHost} />{/if}
-          <div class="actions">
+      {#if run.error || error || run.changes?.files || canRetry(run)}
+        <div class="notice">
+          {#if run.error}<span class="danger" role="alert">{$t(swarmErrorText({ code: run.error }))}</span>{/if}
+          {#if error}<span class="danger" role="alert">{$t(error)}</span>{/if}
+          <span class="notice__actions">
+            {#if canRetry(run)}
+              <Button size="sm" disabled={locked} onclick={() => void send({ type: 'retry', runId: run.id })}>{$t('Repeat failed')}</Button>
+            {/if}
             {#if run.changes?.files}
-              <span>{$t('{0} files', [run.changes.files])}</span>
+              <span class="muted">{$t('{0} files', [run.changes.files])}</span>
               {#if canApply(run)}
                 <Button size="sm" variant="primary" disabled={locked} onclick={() => void send({ type: 'apply', runId: run.id })}>{$t('Add to project')}</Button>
               {:else if run.changes.applied}
                 <span class="muted" role="status">{$t('Added to project')}</span>
               {/if}
             {/if}
-            {#if canRetry(run)}
-              <Button size="sm" disabled={locked} onclick={() => void send({ type: 'retry', runId: run.id })}>{$t('Repeat failed')}</Button>
-            {/if}
-          </div>
-        </section>
-      {/if}
-
-      <section aria-labelledby="swarm-models">
-        <div class="section-head">
-          <h2 id="swarm-models">{$t('Models')}</h2>
-          {#if !finished}<Button size="sm" variant="ghost" disabled={locked} onclick={editShares}>{$t('Change shares')}</Button>{/if}
+          </span>
         </div>
-        {#each levels as item (item.level)}
-          {#if levels.length > 1}<h3>{$t(LEVEL_LABEL[item.level])}</h3>{/if}
-          <ul class="models">
-            {#each item.rows as entry (entry.row.id)}
-              {@const state = stateText(entry.fact)}
-              <li>
-                <HarnessMark kind={entry.row.harness} />
-                <span class="ellipsis">{modelName(entry.row, $t('Default model'))}</span>
-                {#if state}<span class="warn">{state}</span>{/if}
-                <span class="running">{#if entry.fact?.running}<span role="img" aria-label={$t('Running')}><StatusDot status="running" /></span>{entry.fact.running}{/if}</span>
-                <span class="count" role="img" aria-label={$t('{0}% of {1}%', [entry.actual, entry.target])}>{entry.actual}% <span class="muted">/ {entry.target}%</span></span>
-              </li>
-            {/each}
-          </ul>
-        {/each}
-      </section>
-
-      {#each groups as group (group.kind)}
-        {@const open = expanded(group)}
-        <section>
-          <h2>
-            <button type="button" class="toggle" aria-expanded={open} onclick={() => (toggled = { ...toggled, [group.kind]: !open })}>
-              <span class="chevron" class:chevron--open={open}><ChevronRight size={14} /></span>
-              {$t(GROUP_LABEL[group.kind])}
-              <span class="count muted">{group.tasks.length}</span>
-            </button>
-          </h2>
-          {#if open}
-            <ul class="tasks">
-              {#each group.tasks as task (task.id)}
-                {@const row = rowOf(task.level, task.rowId)}
-                <li>
-                  <button type="button" class="task" class:task--active={task.id === selectedId} aria-pressed={task.id === selectedId} onclick={(event) => select(task.id, event.currentTarget)}>
-                    <StatusDot status={TASK_DOT[task.status]} label={$t(TASK_STATUS_LABEL[task.status])} />
-                    <span class="ellipsis">{task.title}</span>
-                    {#if row}
-                      <HarnessMark kind={row.harness} decorative={false} />
-                      {#if row.model}<span class="muted small">{row.model.name}</span>{/if}
-                    {/if}
-                    {#if task.attempts > 1}<span class="muted small">{$t('Attempt {0}', [task.attempts])}</span>{/if}
-                    {#if task.note && task.status !== 'done'}<span class="note ellipsis">{task.note}</span>{/if}
-                  </button>
-                </li>
-              {/each}
-            </ul>
-          {/if}
-        </section>
-      {/each}
+      {/if}
+      <SwarmSay lead={!!run.recipe.lead} disabled={store.safeMode} onSay={(text) => send({ type: 'say', runId: run.id, text })} />
     </div>
 
-    {#if selected}
-      <SwarmTask {run} task={selected} onOpenSession={(id) => void store.openSwarmSession(id)} onClose={() => void closeTask()} />
+    {#if agent}
+      <SwarmAgentPanel {store} {run} {agent} mood={agentMood} shape={cast(agent.harness, agent.modelName)} onTask={(id, element) => select('task', id, element)} onClose={() => void closePanel()} />
+    {:else if task}
+      <SwarmTask {run} {task} onOpenSession={(id) => void store.openSwarmSession(id)} onClose={() => void closePanel()} />
     {/if}
   </div>
 </div>
@@ -331,219 +279,117 @@
   {/snippet}
 </Dialog>
 
-<Dialog bind:open={sharesOpen} title={$t('Change shares')} size="lg">
-  <div class="shares">
-    {#each EDITABLE as level (level)}
-      <SwarmLevel
-        label={$t(LEVEL_LABEL[level])}
-        rows={drafts[level]}
-        {harnesses}
-        workspaceId={run.workspaceId}
-        trusted={workspace?.trust === 'trusted'}
-        disabled={locked}
-        problems={[]}
-        onChange={(rows: SwarmRowV1[]) => (drafts = { ...drafts, [level]: rows })}
-      />
-    {/each}
-  </div>
-  {#if error}<p class="line line--danger" role="alert">{$t(error)}</p>{/if}
-  {#snippet footer()}
-    <Button variant="ghost" onclick={() => (sharesOpen = false)}>{$t('Cancel')}</Button>
-    <Button variant="primary" loading={busy} disabled={locked || !sharesValid} onclick={() => void saveShares()}>{$t('Save')}</Button>
-  {/snippet}
-</Dialog>
-
 <style>
-  .shares {
-    display: grid;
-    gap: var(--piui-space-4);
-  }
   .run {
     container-type: inline-size;
     flex: 1;
     min-height: 0;
   }
   .layout {
-    position: relative;
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     height: 100%;
   }
-  .layout--task {
-    grid-template-columns: minmax(0, 1fr) minmax(300px, 40%);
+  .layout--panel {
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 38%);
   }
   .main {
     display: flex;
     flex-direction: column;
-    gap: var(--piui-space-4);
     min-width: 0;
     min-height: 0;
-    padding: var(--piui-space-4);
-    overflow: auto;
   }
-  .main > * {
-    flex: none;
-  }
-  .head,
+  header,
+  .state,
   .controls,
   .stepper,
-  .actions,
-  .section-head,
-  .running {
+  .notice,
+  .notice__actions {
     display: flex;
     align-items: center;
     gap: var(--piui-space-2);
   }
-  .head {
+  header {
+    flex: none;
     flex-wrap: wrap;
-  }
-  h1,
-  h2,
-  h3,
-  p,
-  ul {
-    margin: 0;
+    padding: var(--piui-space-3) var(--piui-space-4) 0;
   }
   h1 {
-    font-size: var(--piui-text-xl);
-    overflow-wrap: anywhere;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    margin: 0;
+    overflow: hidden;
+    font-size: var(--piui-text-lg);
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
-  h2 {
-    font-size: var(--piui-text-md);
-  }
-  h3 {
-    margin-top: var(--piui-space-2);
+  .state {
+    gap: 6px;
     color: var(--piui-text-muted);
     font-size: var(--piui-text-sm);
-  }
-  ul {
-    padding: 0;
-    list-style: none;
   }
   .controls {
     flex-wrap: wrap;
     margin-left: auto;
   }
+  .stepper {
+    gap: 2px;
+    margin-right: var(--piui-space-2);
+  }
+  .stepper .muted {
+    margin-right: var(--piui-space-1);
+  }
   .muted {
     color: var(--piui-text-muted);
-  }
-  .small {
     font-size: var(--piui-text-sm);
-    white-space: nowrap;
-  }
-  .warn {
-    color: var(--piui-warning-text);
-    font-size: var(--piui-text-sm);
-    white-space: nowrap;
   }
   .count {
+    min-width: 2ch;
     font-variant-numeric: tabular-nums;
-    white-space: nowrap;
+    text-align: center;
   }
-  .ellipsis {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-  .bar {
+  .tabs {
     display: flex;
-    height: 6px;
-    overflow: hidden;
-    border-radius: var(--piui-radius-full);
-    background: var(--piui-surface-2);
+    flex: none;
+    justify-content: center;
+    padding: var(--piui-space-2) 0;
   }
-  .bar span {
-    flex: var(--share) 0 0;
+  .pane {
+    display: flex;
+    flex: 1;
+    min-height: 0;
   }
-  .bar__done {
-    background: var(--piui-success);
+  .pane[hidden] {
+    display: none;
   }
-  .bar__active {
-    background: var(--piui-accent);
+  .pane--scroll {
+    display: block;
+    overflow-y: auto;
   }
-  .bar__failed {
-    background: var(--piui-danger);
+  .column,
+  .notice {
+    width: min(var(--piui-chat-column-width), 100%);
+    margin: 0 auto;
+    padding: var(--piui-space-3) var(--piui-chat-inline-padding);
   }
-  .line--danger {
+  .notice {
+    flex: none;
+    flex-wrap: wrap;
+    padding-block: var(--piui-space-2);
+  }
+  .notice__actions {
+    margin-left: auto;
+  }
+  .danger {
     color: var(--piui-danger-text);
   }
-  .section-head {
-    justify-content: space-between;
-  }
-  .models li {
-    display: flex;
-    align-items: center;
-    gap: var(--piui-space-2);
-    min-height: 30px;
-  }
-  .models .ellipsis {
-    flex: 1;
-  }
-  .running {
-    min-width: 36px;
-  }
-  .toggle,
-  .task {
-    display: flex;
-    align-items: center;
-    gap: var(--piui-space-2);
-    border: 0;
-    border-radius: var(--piui-radius-sm);
-    background: none;
-    color: var(--piui-text);
-    font: inherit;
-    text-align: left;
-  }
-  .toggle {
-    padding: 2px 0;
-  }
-  .chevron {
-    display: inline-flex;
-  }
-  .chevron--open {
-    transform: rotate(90deg);
-  }
-  .tasks li {
-    content-visibility: auto;
-    contain-intrinsic-size: auto 32px;
-  }
-  .task {
-    flex-wrap: wrap;
-    width: 100%;
-    min-height: 32px;
-    padding: 4px var(--piui-space-2);
-  }
-  .task .ellipsis {
-    flex: 1;
-  }
-  .task .note {
-    flex-basis: 100%;
-    color: var(--piui-text-muted);
-    font-size: var(--piui-text-sm);
-  }
-  .task:hover {
-    background: var(--piui-hover);
-  }
-  .task--active {
-    background: var(--piui-selected);
-  }
-  .toggle:focus-visible,
-  .task:focus-visible {
-    outline: 2px solid var(--piui-focus);
-    outline-offset: -2px;
-  }
-  .result {
-    display: flex;
-    flex-direction: column;
-    gap: var(--piui-space-3);
-  }
-  @container (max-width: 640px) {
-    .layout--task {
+  @container (max-width: 760px) {
+    .layout--panel {
       grid-template-columns: minmax(0, 1fr);
     }
-    .layout--task .main {
+    .layout--panel .main {
       display: none;
     }
   }

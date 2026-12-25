@@ -190,7 +190,7 @@ Tenancy должна охватывать definition IDs, run IDs, очеред�
 
 **Аватары как серверная услуга.**
 
-Сейчас требование ещё не реализовано. `NanoPet.svelte` ссылается на bundled WebP ([NanoPet.svelte:35–44](../../../../apps/desktop/src/app/nano/NanoPet.svelte#L35)), `nanoPet.ts` описывает копию atlas из вебки ([nanoPet.ts:3–8](../../../../apps/desktop/src/app/nano/nanoPet.ts#L3)), а ChatView показывает компонент по harness и наличию snapshot ([ChatView.svelte:178–181](../../../../apps/desktop/src/app/shell/ChatView.svelte#L178)). Это локальная декоративная реализация, которую нельзя объявить готовой серверной подписочной системой.
+Сейчас требование ещё не реализовано. `NanoPet.svelte` ссылается на bundled WebP (`NanoPet.svelte:35–44`), `nanoPet.ts` описывает копию atlas из вебки (`nanoPet.ts:3–8`), а ChatView показывает компонент по harness и наличию snapshot ([ChatView.svelte:178–181](../../../../apps/desktop/src/app/shell/ChatView.svelte#L178)). Это локальная декоративная реализация, которую нельзя объявить готовой серверной подписочной системой.
 
 Правильная исходная точка для прав уже есть на сервере: `features.avatars` строится через `paidExtras` и наличие AvatarMoodModel, а не просто через вход или строку тарифа (NanoDesktopAccountService.cs:300–309 (`D:/Projects/NanoAgentProject/NanoAgentProject/Services/NanoDesktop/NanoDesktopAccountService.cs:300`)). Новые catalog/asset endpoints должны повторно проверять право выдачи. Дополнительно клиенту нужны поддержанный avatar API, корректный asset и доступный renderer; entitlement без технической поддержки не оправдывает пустую панель.
 

@@ -48,7 +48,9 @@ export function validMark(value: unknown): Mark | undefined {
     }
   }
   if (entry.kind === 'icon') {
-    const { icon, color } = entry;
+    const { icon } = entry;
+    // Yellow left the project colors (ADR-101): a saved one reads as orange.
+    const color = entry.color === 'yellow' ? 'orange' : entry.color;
     if (isProjectIcon(icon) && isProjectColor(color)) return { kind: 'icon', icon, color };
   }
   return undefined;

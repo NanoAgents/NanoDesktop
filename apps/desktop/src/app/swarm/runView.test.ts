@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { SwarmRowFactV1, SwarmRunV1, SwarmTaskStatusV1, SwarmTaskV1 } from '../../../../../contracts/swarm-v1';
-import { canApply, canPause, canResume, canRetry, canStop, groupTasks, progress, rowActual, throttle } from './runView';
+import type { SwarmRowFactV2, SwarmRunV2, SwarmTaskStatusV2, SwarmTaskV2 } from '../../../../../contracts/swarm-v2';
+import { canApply, canPause, canResume, canRetry, canStop, groupTasks, rowActual, throttle } from './runView';
 
-const task = (id: string, status: SwarmTaskStatusV1): SwarmTaskV1 => ({ id, title: id, status, attempts: 1, verified: false });
-const fact = (rowId: string, started: number): SwarmRowFactV1 => ({ level: 'work', rowId, started, running: 0, done: 0, failed: 0 });
+const task = (id: string, status: SwarmTaskStatusV2): SwarmTaskV2 => ({ id, title: id, status, attempts: 1, verified: false });
+const fact = (rowId: string, started: number): SwarmRowFactV2 => ({ level: 'work', rowId, started, running: 0, done: 0, failed: 0 });
 
 describe('swarm run view', () => {
   afterEach(() => vi.useRealTimers());
@@ -19,12 +19,6 @@ describe('swarm run view', () => {
     expect(groupTasks([])).toEqual([]);
   });
 
-  it('splits the progress bar', () => {
-    const tasks = [task('a', 'done'), task('b', 'running'), task('c', 'failed'), task('d', 'queued')];
-    expect(progress({ tasks })).toEqual({ done: 0.25, active: 0.25, failed: 0.25, queued: 0.25 });
-    expect(progress({ tasks: [] })).toEqual({ done: 0, active: 0, failed: 0, queued: 0 });
-  });
-
   it('rounds the real shares to a sum of 100', () => {
     expect(Object.values(rowActual([fact('a', 1), fact('b', 1), fact('c', 1)], 'work'))).toEqual([34, 33, 33]);
     expect(rowActual([fact('a', 47), fact('b', 53)], 'work')).toEqual({ a: 47, b: 53 });
@@ -33,7 +27,7 @@ describe('swarm run view', () => {
   });
 
   it('allows only the actions of the current state', () => {
-    const run = (status: SwarmRunV1['status'], tasks: SwarmTaskV1[] = []) => ({ status, tasks });
+    const run = (status: SwarmRunV2['status'], tasks: SwarmTaskV2[] = []) => ({ status, tasks });
     expect([canPause(run('working')), canResume(run('working')), canStop(run('working'))]).toEqual([true, false, true]);
     expect([canPause(run('paused')), canResume(run('paused')), canStop(run('paused'))]).toEqual([false, true, true]);
     expect([canPause(run('stopped')), canResume(run('stopped')), canStop(run('stopped'))]).toEqual([false, true, false]);

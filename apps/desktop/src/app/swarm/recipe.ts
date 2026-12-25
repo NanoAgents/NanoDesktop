@@ -4,12 +4,12 @@ import {
   MAX_SWARM_CONCURRENT,
   MAX_SWARM_SHARE,
   MAX_SWARM_TASKS,
-  type SwarmAccessV1,
-  type SwarmModelV1,
-  type SwarmProblemCodeV1,
-  type SwarmRecipeV1,
-  type SwarmRowV1,
-} from '../../../../../contracts/swarm-v1';
+  type SwarmAccessV2,
+  type SwarmModelV2,
+  type SwarmProblemCodeV2,
+  type SwarmRecipeV2,
+  type SwarmRowV2,
+} from '../../../../../contracts/swarm-v2';
 import { isBuiltinHarness, isAcpHarness } from '../../../../../contracts/harness-identity-v3';
 
 export const SWARM_RECIPE_MEMORY_KEY = 'piui.swarm.recipe.v1';
@@ -17,7 +17,7 @@ export const SWARM_RECIPE_MEMORY_KEY = 'piui.swarm.recipe.v1';
 const PREFERRED_ORDER: readonly HarnessKind[] = ['claude-code', 'codex', 'nano', 'pi'];
 
 /** English locale keys of the host's problems. */
-export const SWARM_PROBLEM_TEXT: Readonly<Record<SwarmProblemCodeV1, string>> = {
+export const SWARM_PROBLEM_TEXT: Readonly<Record<SwarmProblemCodeV2, string>> = {
   'no-rows': 'Add a model',
   'no-share': 'All shares are zero',
   'no-tasks': 'Add tasks',
@@ -29,15 +29,15 @@ export const SWARM_PROBLEM_TEXT: Readonly<Record<SwarmProblemCodeV1, string>> = 
   invalid: 'Invalid setting',
 };
 
-export const newRow = (harness: HarnessKind): SwarmRowV1 => ({ id: crypto.randomUUID(), harness, share: 0 });
+export const newRow = (harness: HarnessKind): SwarmRowV2 => ({ id: crypto.randomUUID(), harness, share: 0 });
 
-export function accessFits(harness: HarnessKind, access: SwarmAccessV1): boolean {
+export function accessFits(harness: HarnessKind, access: SwarmAccessV2): boolean {
   if (harness === 'claude-code' || harness === 'codex') return true;
   if (harness === 'nano' || harness === 'pi') return access !== 'write';
   return access === 'full';
 }
 
-export function defaultRecipe(available: readonly HarnessKind[], preferred: HarnessKind | ''): SwarmRecipeV1 {
+export function defaultRecipe(available: readonly HarnessKind[], preferred: HarnessKind | ''): SwarmRecipeV2 {
   const harness =
     (preferred && available.includes(preferred) ? preferred : undefined) ??
     PREFERRED_ORDER.find((kind) => available.includes(kind)) ??
@@ -56,6 +56,12 @@ export function defaultRecipe(available: readonly HarnessKind[], preferred: Harn
   };
 }
 
+/** Whether a level has several models, so one can take over from another. */
+export const splitsWork = (recipe: SwarmRecipeV2): boolean => [recipe.work, recipe.strong, recipe.check].some((level) => level.length > 1);
+
+/** Whether a setting behind "More settings" adds agents or steps to the run. */
+export const hasExtras = (recipe: SwarmRecipeV2): boolean => recipe.strong.length > 0 || recipe.check.length > 0 || Boolean(recipe.checkCommand);
+
 export const itemLines = (items: string): string[] => items.split('\n').map((line) => line.trim()).filter(Boolean);
 
 const record = (value: unknown): Record<string, unknown> | undefined =>
@@ -63,7 +69,7 @@ const record = (value: unknown): Record<string, unknown> | undefined =>
 const whole = (value: unknown, min: number, max: number): value is number =>
   typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
 
-function model(value: unknown): SwarmModelV1 | undefined {
+function model(value: unknown): SwarmModelV2 | undefined {
   const source = record(value);
   if (!source) return undefined;
   const { harness, thinkingLevel, serviceTier } = source;
@@ -74,15 +80,15 @@ function model(value: unknown): SwarmModelV1 | undefined {
   if (serviceTier !== undefined && serviceTier !== 'fast') return undefined;
   return {
     harness,
-    ...(chosen ? { model: source.model as NonNullable<SwarmModelV1['model']> } : {}),
+    ...(chosen ? { model: source.model as NonNullable<SwarmModelV2['model']> } : {}),
     ...(thinkingLevel ? { thinkingLevel } : {}),
     ...(serviceTier === 'fast' ? { serviceTier } : {}),
   };
 }
 
-function rows(value: unknown, ids: Set<string>): SwarmRowV1[] | undefined {
+function rows(value: unknown, ids: Set<string>): SwarmRowV2[] | undefined {
   if (!Array.isArray(value)) return undefined;
-  const result: SwarmRowV1[] = [];
+  const result: SwarmRowV2[] = [];
   for (const item of value) {
     const source = record(item);
     const base = model(item);
@@ -94,7 +100,7 @@ function rows(value: unknown, ids: Set<string>): SwarmRowV1[] | undefined {
 }
 
 /** The remembered recipe when its shape is exact and some worker can run; else undefined. */
-export function restoreRecipe(raw: string | null, available: readonly HarnessKind[]): SwarmRecipeV1 | undefined {
+export function restoreRecipe(raw: string | null, available: readonly HarnessKind[]): SwarmRecipeV2 | undefined {
   if (!raw) return undefined;
   let value: unknown;
   try {
@@ -130,7 +136,7 @@ export function restoreRecipe(raw: string | null, available: readonly HarnessKin
   };
 }
 
-export function rememberRecipe(recipe: SwarmRecipeV1, storage: Pick<Storage, 'setItem'> | undefined = undefined): void {
+export function rememberRecipe(recipe: SwarmRecipeV2, storage: Pick<Storage, 'setItem'> | undefined = undefined): void {
   try {
     (storage ?? localStorage).setItem(SWARM_RECIPE_MEMORY_KEY, JSON.stringify(recipe));
   } catch {
@@ -139,10 +145,10 @@ export function rememberRecipe(recipe: SwarmRecipeV1, storage: Pick<Storage, 'se
 }
 
 /** A stable key, to drop answers about an older recipe. */
-export const recipeKey = (recipe: SwarmRecipeV1): string => JSON.stringify(recipe);
+export const recipeKey = (recipe: SwarmRecipeV2): string => JSON.stringify(recipe);
 
 /** A recipe with another access; a read recipe has no check command. */
-export function withAccess(recipe: SwarmRecipeV1, access: SwarmAccessV1): SwarmRecipeV1 {
+export function withAccess(recipe: SwarmRecipeV2, access: SwarmAccessV2): SwarmRecipeV2 {
   const { checkCommand, ...rest } = recipe;
   return { ...rest, access, ...(access !== 'read' && checkCommand ? { checkCommand } : {}) };
 }

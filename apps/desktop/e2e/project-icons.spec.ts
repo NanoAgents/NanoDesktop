@@ -62,7 +62,7 @@ test.describe('project color and icon (ADR-101)', () => {
     await expect(icons).toHaveCount(1);
     await expect(icons.first()).toHaveAccessibleName('Weight');
     await search.fill('');
-    await expect(icons).toHaveCount(29);
+    await expect(icons).toHaveCount(96);
     await dialog.getByRole('radio', { name: 'Terminal' }).click();
     await expect(dialog.getByRole('radio', { name: 'Terminal' })).toHaveAttribute('aria-checked', 'true');
 

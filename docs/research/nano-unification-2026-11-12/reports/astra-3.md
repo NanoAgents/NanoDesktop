@@ -165,7 +165,7 @@ Local-only nodes сохраняются в definition и видны в browser e
 
 **Аватар должен стать account service, независимым от выбранного harness.**
 
-**Факт:** текущий NanoPet берёт локальный WebP atlas, а описание nanoPet.ts прямо говорит о копировании из вебки. ChatView включает его по harness === nano, а не по avatar entitlement. [NanoPet.svelte:42](../../../../apps/desktop/src/app/nano/NanoPet.svelte#L42), [nanoPet.ts:3](../../../../apps/desktop/src/app/nano/nanoPet.ts#L3), [ChatView.svelte:179](../../../../apps/desktop/src/app/shell/ChatView.svelte#L179). Это конкретное расхождение с новым запросом. Документированный будущий host download/cache ещё не означает, что server-owned avatar system уже существует. [NANO_DESKTOP.md:337](../../../NANO_DESKTOP.md#L337).
+**Факт:** текущий NanoPet берёт локальный WebP atlas, а описание nanoPet.ts прямо говорит о копировании из вебки. ChatView включает его по harness === nano, а не по avatar entitlement. `NanoPet.svelte:42`, `nanoPet.ts:3`, [ChatView.svelte:179](../../../../apps/desktop/src/app/shell/ChatView.svelte#L179). Это конкретное расхождение с новым запросом. Документированный будущий host download/cache ещё не означает, что server-owned avatar system уже существует. [NANO_DESKTOP.md:337](../../../NANO_DESKTOP.md#L337).
 
 Предлагаю следующее владение:
 

@@ -41,7 +41,7 @@ export function routeAvailable(route: Route): boolean {
     case 'settings': return false;
     case 'board': return hostSupports('board_command_v1', 'teammates_command_v1');
     case 'team': return hostSupports('teammates_command_v1', 'board_command_v1');
-    case 'swarm': return hostSupports('swarm_command_v1');
+    case 'swarm': return hostSupports('swarm_command_v2');
     default: return true;
   }
 }

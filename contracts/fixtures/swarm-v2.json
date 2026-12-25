@@ -327,6 +327,31 @@
       "taskId": "t1"
     },
     {
+      "type": "feed",
+      "runId": "run-1"
+    },
+    {
+      "type": "feed",
+      "runId": "run-1",
+      "before": 40,
+      "limit": 20
+    },
+    {
+      "type": "feed",
+      "runId": "run-1",
+      "after": 12
+    },
+    {
+      "type": "entry",
+      "runId": "run-1",
+      "seq": 3
+    },
+    {
+      "type": "say",
+      "runId": "run-1",
+      "text": "Also port c"
+    },
+    {
       "type": "pause",
       "runId": "run-1"
     },
@@ -400,7 +425,9 @@
     "check",
     "runs",
     "run",
-    "task"
+    "task",
+    "feed",
+    "entry"
   ],
   "results": [
     {
@@ -607,14 +634,51 @@
           }
         ],
         "running": 0,
-        "leadSessionId": "session-9",
         "answer": "Half is done.",
         "error": "LEAD_FAILED",
         "changes": {
           "branch": "swarm/run-1",
           "files": 2,
           "applied": false
-        }
+        },
+        "agents": [
+          {
+            "role": "lead",
+            "number": 1,
+            "busy": false,
+            "done": 1,
+            "attemptId": "a1",
+            "level": "lead",
+            "harness": "claude-code",
+            "modelName": "Lead model",
+            "sessionId": "session-9",
+            "outcome": "answer",
+            "startedAt": "2026-12-24T10:00:00Z",
+            "endedAt": "2026-12-24T10:01:00Z"
+          },
+          {
+            "role": "work",
+            "number": 1,
+            "busy": true,
+            "done": 1,
+            "attemptId": "a3",
+            "level": "strong",
+            "rowId": "w1",
+            "harness": "codex",
+            "modelName": "Work model",
+            "sessionId": "session-3",
+            "taskId": "t2",
+            "outcome": "running",
+            "startedAt": "2026-12-24T10:02:00Z",
+            "activity": {
+              "kind": "tool",
+              "toolName": "bash",
+              "label": "Command",
+              "title": "pnpm test"
+            }
+          }
+        ],
+        "lastSeq": 5
       }
     },
     {
@@ -649,11 +713,89 @@
       }
     },
     {
+      "type": "feed",
+      "more": true,
+      "entries": [
+        {
+          "seq": 2,
+          "at": "2026-12-24T10:01:00Z",
+          "kind": "plan",
+          "from": {
+            "role": "lead",
+            "number": 1,
+            "harness": "claude-code",
+            "modelName": "Lead model"
+          },
+          "count": 2,
+          "titles": [
+            "Port a",
+            "Port b"
+          ]
+        },
+        {
+          "seq": 3,
+          "at": "2026-12-24T10:02:00Z",
+          "kind": "report",
+          "from": {
+            "role": "work",
+            "number": 1,
+            "harness": "codex",
+            "modelName": "Work model"
+          },
+          "taskId": "t1",
+          "taskTitle": "Port a",
+          "text": "Ported.",
+          "cut": true
+        },
+        {
+          "seq": 4,
+          "at": "2026-12-24T10:03:00Z",
+          "kind": "returned",
+          "from": {
+            "role": "check",
+            "number": 1,
+            "harness": "claude-code"
+          },
+          "about": {
+            "role": "work",
+            "number": 1,
+            "harness": "codex",
+            "modelName": "Work model"
+          },
+          "taskId": "t1",
+          "taskTitle": "Port a",
+          "text": "No test."
+        },
+        {
+          "seq": 5,
+          "at": "2026-12-24T10:04:00Z",
+          "kind": "status",
+          "from": {
+            "role": "host"
+          },
+          "status": "paused",
+          "pauseReason": "no-rows"
+        }
+      ]
+    },
+    {
+      "type": "entry",
+      "entry": {
+        "seq": 3,
+        "at": "2026-12-24T10:02:00Z",
+        "kind": "message",
+        "from": {
+          "role": "person"
+        },
+        "text": "Also port c"
+      }
+    },
+    {
       "type": "ok"
     }
   ],
   "changed": {
-    "protocol": 1,
+    "protocol": 2,
     "runId": "run-1",
     "workspaceId": "ws",
     "revision": 7
@@ -669,5 +811,27 @@
     "APPLY_CONFLICT",
     "LEAD_FAILED",
     "SIGN_IN_REQUIRED"
-  ]
+  ],
+  "activity": {
+    "protocol": 2,
+    "runId": "run-1",
+    "workspaceId": "ws",
+    "items": [
+      {
+        "attemptId": "a3",
+        "activity": {
+          "kind": "thinking"
+        }
+      },
+      {
+        "attemptId": "a4",
+        "activity": {
+          "kind": "tool",
+          "toolName": "read",
+          "label": "Read",
+          "title": "src/a.ts"
+        }
+      }
+    ]
+  }
 }

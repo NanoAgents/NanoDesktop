@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accessFits, defaultRecipe, itemLines, newRow, recipeKey, rememberRecipe, restoreRecipe, SWARM_RECIPE_MEMORY_KEY, withAccess } from './recipe';
+import { accessFits, defaultRecipe, hasExtras, itemLines, newRow, recipeKey, rememberRecipe, restoreRecipe, splitsWork, SWARM_RECIPE_MEMORY_KEY, withAccess } from './recipe';
 
 describe('swarm recipe', () => {
   it('starts on the preferred harness, else in the fixed order', () => {
@@ -15,6 +15,15 @@ describe('swarm recipe', () => {
     expect(restoreRecipe(saved, ['codex'])).toEqual(recipe);
     expect(recipeKey(restoreRecipe(saved, ['codex'])!)).toBeTypeOf('string');
     expect(restoreRecipe(saved, ['pi'])).toBeUndefined();
+  });
+
+  it('knows which recipes use the folded settings', () => {
+    const recipe = defaultRecipe(['codex'], '');
+    expect(hasExtras(recipe)).toBe(false);
+    expect(hasExtras({ ...recipe, check: [newRow('pi')] })).toBe(true);
+    expect(hasExtras({ ...recipe, checkCommand: 'pnpm test' })).toBe(true);
+    expect(splitsWork(recipe)).toBe(false);
+    expect(splitsWork({ ...recipe, work: [...recipe.work, newRow('pi')] })).toBe(true);
   });
 
   it('refuses a wrong shape', () => {

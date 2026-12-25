@@ -26,8 +26,8 @@
     black: 'Black',
     red: 'Red',
     orange: 'Orange',
-    yellow: 'Yellow',
     green: 'Green',
+    teal: 'Teal',
     blue: 'Blue',
     purple: 'Purple',
     pink: 'Pink',
@@ -90,7 +90,7 @@
     display: grid;
     grid-template-columns: repeat(8, 1fr);
     gap: 2px;
-    max-height: 168px;
+    max-height: 208px;
     overflow-y: auto;
   }
   .swatch,

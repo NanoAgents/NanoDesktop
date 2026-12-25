@@ -4,7 +4,7 @@
   import MessageSquare from '@lucide/svelte/icons/message-square';
   import { t } from '../../features/locale/language';
   import type { FusionPairV1 } from '../../host-api/fusionClient';
-  import type { SwarmRecipeV1 } from '../../host-api/swarmClient';
+  import type { SwarmRecipeV2 } from '../../host-api/swarmClient';
   import type { HarnessKind } from '../../../../../contracts/workspace-v15';
   import { Segmented } from '../../lib/ui';
   import type { FusionHarnessOption } from './FusionRolePicker.svelte';
@@ -25,7 +25,7 @@
     pair?: FusionPairV1 | undefined;
     ready?: boolean;
     preferred?: HarnessKind | '';
-    recipe?: SwarmRecipeV1 | undefined;
+    recipe?: SwarmRecipeV2 | undefined;
     items?: string;
     swarmReady?: boolean;
   }

@@ -14,16 +14,20 @@ export interface HarnessMeta {
   hue: string;
 }
 
+// Claude's and Codex's hues are those of their logos.
 const META: Record<string, HarnessMeta> = {
   pi: { label: 'Pi', short: 'Pi', monogram: 'π', hue: '#d9a55b' },
-  codex: { label: 'Codex', short: 'Codex', monogram: 'C', hue: '#8fb3e0' },
+  codex: { label: 'Codex', short: 'Codex', monogram: 'C', hue: '#7a9dff' },
   'prime-agent': { label: 'Prime Agent', short: 'Prime', monogram: 'P', hue: '#b59be6' },
   hermes: { label: 'Hermes', short: 'Hermes', monogram: 'H', hue: '#7fc4b4' },
-  'claude-code': { label: 'Claude Code', short: 'Claude', monogram: '✳', hue: '#e0957a' },
+  'claude-code': { label: 'Claude Code', short: 'Claude', monogram: '✳', hue: '#d97757' },
   nano: { label: 'Nano', short: 'Nano', monogram: 'N', hue: '#d9566b' },
 };
 
-/** Muted hues for ACP agents, picked by a stable hash of the descriptor id. */
+/** OpenCode's logo is black and white and its first colour next to Claude's: this is the accent of its own theme. */
+const ACP_OWN: Record<string, string> = { opencode: '#9d7cd8', antigravity: '#00b95c' };
+
+/** Muted hues for other ACP agents, picked by a stable hash of the descriptor id. */
 const ACP_HUES = ['#9ec27a', '#e0b86a', '#8fc7d6', '#d69ab8', '#b8b37f', '#a3a8e0'];
 
 /** Display names of ACP agents as the host catalog reports them (reactive). */
@@ -43,7 +47,7 @@ function acpMeta(kind: `acp:${string}`): HarnessMeta {
   const label = acpNames.get(kind) ?? id;
   let hash = 0;
   for (const character of id) hash = (hash * 31 + character.charCodeAt(0)) >>> 0;
-  return { label, short: label, monogram: label.slice(0, 1).toUpperCase(), hue: ACP_HUES[hash % ACP_HUES.length] ?? '#a8a0aa' };
+  return { label, short: label, monogram: label.slice(0, 1).toUpperCase(), hue: ACP_OWN[id] ?? ACP_HUES[hash % ACP_HUES.length] ?? '#a8a0aa' };
 }
 
 export function harnessMeta(kind: HarnessKind | string): HarnessMeta {

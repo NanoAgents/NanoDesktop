@@ -1,10 +1,13 @@
-//! Wire types of `contracts/swarm-v1.ts` and recipe validation.
+//! Wire types of `contracts/swarm-v2.ts` and recipe validation.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
-pub const SWARM_PROTOCOL: u8 = 1;
-pub const SWARM_CHANGED_EVENT_V1: &str = "piui://swarm-changed-v1";
+pub const SWARM_PROTOCOL: u8 = 2;
+pub const SWARM_CHANGED_EVENT_V2: &str = "piui://swarm-changed-v2";
+pub const SWARM_ACTIVITY_EVENT_V2: &str = "piui://swarm-activity-v2";
+/// Entries of one `feed` answer.
+pub const MAX_FEED: u32 = 100;
 pub const MAX_CONCURRENT: u32 = 100;
 pub const MAX_TASKS: u32 = 500;
 pub const MAX_ATTEMPTS: u32 = 5;
@@ -483,14 +486,157 @@ pub struct RunView {
     pub tasks: Vec<TaskView>,
     pub rows: Vec<RowFact>,
     pub running: u32,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub lead_session_id: Option<String>,
+    pub agents: Vec<AgentView>,
+    pub last_seq: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub answer: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<SwarmErrorCode>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub changes: Option<Changes>,
+}
+
+/// Who an agent or a speaker of the feed is to the person. `strong` attempts
+/// are made by `work` agents.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Lead,
+    Work,
+    Check,
+    Person,
+    Host,
+}
+
+impl Role {
+    #[must_use]
+    pub const fn of(level: Level) -> Self {
+        match level {
+            Level::Lead => Self::Lead,
+            Level::Work | Level::Strong => Self::Work,
+            Level::Check => Self::Check,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ActivityKind {
+    Thinking,
+    Writing,
+    Tool,
+}
+
+/// What an agent does this second. Never saved; the words are untrusted.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Activity {
+    pub kind: ActivityKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ActivityItem {
+    pub attempt_id: String,
+    pub activity: Activity,
+}
+
+/// A place in the run: its attempts follow one another under one number.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentView {
+    pub role: Role,
+    pub number: u32,
+    pub busy: bool,
+    pub done: u32,
+    pub attempt_id: String,
+    pub level: Level,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub row_id: Option<String>,
+    pub harness: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_name: Option<String>,
+    pub session_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
+    pub outcome: AttemptOutcome,
+    pub started_at: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub activity: Option<Activity>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Speaker {
+    pub role: Role,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub number: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub harness: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model_name: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EntryKind {
+    Goal,
+    Message,
+    Plan,
+    Report,
+    Note,
+    Accepted,
+    Returned,
+    Failed,
+    Limited,
+    Answer,
+    Status,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EntryStatus {
+    Paused,
+    Resumed,
+    Stopped,
+    Done,
+    Failed,
+    Applied,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Entry {
+    pub seq: u64,
+    pub at: String,
+    pub kind: EntryKind,
+    pub from: Speaker,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub about: Option<Speaker>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task_title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub cut: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub count: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub titles: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub status: Option<EntryStatus>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pause_reason: Option<PauseReason>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -544,6 +690,23 @@ pub enum Command {
         run_id: String,
         task_id: String,
     },
+    Feed {
+        run_id: String,
+        #[serde(default)]
+        before: Option<u64>,
+        #[serde(default)]
+        after: Option<u64>,
+        #[serde(default)]
+        limit: Option<u32>,
+    },
+    Entry {
+        run_id: String,
+        seq: u64,
+    },
+    Say {
+        run_id: String,
+        text: String,
+    },
     Pause {
         run_id: String,
     },
@@ -586,6 +749,8 @@ impl Command {
                 | Self::Runs { .. }
                 | Self::Run { .. }
                 | Self::Task { .. }
+                | Self::Feed { .. }
+                | Self::Entry { .. }
         )
     }
 }
@@ -598,5 +763,7 @@ pub enum Reply {
     Runs { runs: Vec<RunSummary> },
     Run { run: Box<RunView> },
     Task { detail: Box<TaskDetail> },
+    Feed { entries: Vec<Entry>, more: bool },
+    Entry { entry: Box<Entry> },
     Ok,
 }

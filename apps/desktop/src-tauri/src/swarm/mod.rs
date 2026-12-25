@@ -15,8 +15,8 @@ use piui_swarm::host::{
     Base, Collected, HostFuture, Launch, Merge, MergeJob, Outcome, RunRef, Signals, SwarmHost,
 };
 use piui_swarm::model::{
-    Access, Agent, Command, Level, Problem, ProblemCode, Recipe, Reply, SWARM_CHANGED_EVENT_V1,
-    SWARM_PROTOCOL,
+    Access, ActivityItem, Agent, Command, Level, Problem, ProblemCode, Recipe, Reply,
+    SWARM_ACTIVITY_EVENT_V2, SWARM_CHANGED_EVENT_V2, SWARM_PROTOCOL,
 };
 use piui_swarm::{Journal, SwarmError, SwarmErrorCode, SwarmService};
 use serde::Serialize;
@@ -30,11 +30,20 @@ const MEGABYTE: u64 = 1024 * 1024;
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct SwarmChangedEventV1 {
+struct SwarmChangedEventV2 {
     protocol: u8,
     run_id: String,
     workspace_id: String,
     revision: u64,
+}
+
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct SwarmActivityEventV2 {
+    protocol: u8,
+    run_id: String,
+    workspace_id: String,
+    items: Vec<ActivityItem>,
 }
 
 pub(crate) fn open(app: &AppHandle, app_data_dir: &Path) -> Result<SwarmService, SwarmError> {
@@ -44,8 +53,8 @@ pub(crate) fn open(app: &AppHandle, app_data_dir: &Path) -> Result<SwarmService,
     service.set_notifier(Arc::new(
         move |run_id: &str, workspace_id: &str, revision: u64| {
             let _ = events.emit(
-                SWARM_CHANGED_EVENT_V1,
-                SwarmChangedEventV1 {
+                SWARM_CHANGED_EVENT_V2,
+                SwarmChangedEventV2 {
                     protocol: SWARM_PROTOCOL,
                     run_id: run_id.to_owned(),
                     workspace_id: workspace_id.to_owned(),
@@ -54,11 +63,25 @@ pub(crate) fn open(app: &AppHandle, app_data_dir: &Path) -> Result<SwarmService,
             );
         },
     ));
+    let events = app.clone();
+    service.set_activity_notifier(Arc::new(
+        move |run_id: &str, workspace_id: &str, items: Vec<ActivityItem>| {
+            let _ = events.emit(
+                SWARM_ACTIVITY_EVENT_V2,
+                SwarmActivityEventV2 {
+                    protocol: SWARM_PROTOCOL,
+                    run_id: run_id.to_owned(),
+                    workspace_id: workspace_id.to_owned(),
+                    items,
+                },
+            );
+        },
+    ));
     Ok(service)
 }
 
 #[tauri::command]
-pub(crate) async fn swarm_command_v1(
+pub(crate) async fn swarm_command_v2(
     state: State<'_, HostState>,
     swarm: State<'_, SwarmService>,
     command: Command,

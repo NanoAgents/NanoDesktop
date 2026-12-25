@@ -32,11 +32,15 @@ describe('icon marks', () => {
   });
 
   it('drops an unknown icon or color and the old palette extras', () => {
-    expect(validMark({ kind: 'icon', icon: 'rocket', color: 'red' })).toBeUndefined();
-    expect(validMark({ kind: 'icon', icon: 'terminal', color: 'teal' })).toBeUndefined();
+    expect(validMark({ kind: 'icon', icon: 'nope', color: 'red' })).toBeUndefined();
+    expect(validMark({ kind: 'icon', icon: 'terminal', color: 'gray' })).toBeUndefined();
     expect(validMark({ kind: 'icon', icon: 'terminal' })).toBeUndefined();
     expect(validMark({ kind: 'icon', icon: 'toString', color: 'red' })).toBeUndefined();
     expect(validMark({ kind: 'icon', icon: 'terminal', color: 'gray' })).toBeUndefined();
+  });
+
+  it('reads a saved yellow project as orange', () => {
+    expect(validMark({ kind: 'icon', icon: 'gift', color: 'yellow' })).toEqual({ kind: 'icon', icon: 'gift', color: 'orange' });
   });
 
   it('does not change shape and emoji marks', () => {

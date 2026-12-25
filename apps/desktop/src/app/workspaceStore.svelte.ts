@@ -7,7 +7,7 @@
  * this store adds per-frame event batching so streaming no longer re-renders
  * the whole transcript for every token.
  */
-import { SWARM_RUN_PREFIX } from '../../../../contracts/swarm-v1';
+import { SWARM_RUN_PREFIX } from '../../../../contracts/swarm-v2';
 import { projectsHost as host } from '../host-api/projectsClient';
 import { SvelteMap } from 'svelte/reactivity';
 import type { Preferences, ProjectSummary } from '../host-api/types';

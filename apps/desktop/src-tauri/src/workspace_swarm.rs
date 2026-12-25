@@ -4,19 +4,26 @@
 
 use super::*;
 use crate::limit_wait::usage_limit;
+use piui_swarm::model::{Activity, ActivityKind};
 use tokio::sync::mpsc;
 
 /// Holds the agents' copies of projects, under the worktree root.
 pub(crate) const COPIES_DIRECTORY: &str = "swarm";
 /// Names the copy a session worked in, inside its native session directory.
 const FOLDER_FILE: &str = "swarm-folder";
-/// `run_id` of an agent's session: this and the run's id (`contracts/swarm-v1.ts`).
+/// `run_id` of an agent's session: this and the run's id (`contracts/swarm-v2.ts`).
 const SWARM_RUN: &str = "swarm-";
+/// Characters of one line of what an agent does.
+const ACTIVITY_CHARS: usize = 160;
 
 /// What a swarm listens for in one of its sessions.
 pub(crate) enum Heard {
-    /// The model produced text.
-    Answering,
+    /// The model produced text, in this block.
+    Answering(String),
+    /// A block of the model's reasoning.
+    Thinking(String),
+    /// A tool at work.
+    Tool(Activity),
     Error(String),
     /// The harness reported a usage limit in its own words.
     Limit(String),
@@ -47,14 +54,43 @@ fn is_swarm(record: &PersistedSession) -> bool {
 
 fn heard(event: &WorkspaceEventPayload) -> Heard {
     match event {
-        WorkspaceEventPayload::TextDelta { .. } => Heard::Answering,
+        WorkspaceEventPayload::TextDelta { block_id, .. } => Heard::Answering(block_id.clone()),
         WorkspaceEventPayload::Block { block } => match block.kind {
-            BlockKind::Assistant if block.text.is_some() => Heard::Answering,
+            BlockKind::Assistant if block.text.is_some() => Heard::Answering(block.id.clone()),
+            BlockKind::Thinking => Heard::Thinking(block.id.clone()),
+            BlockKind::Tool => Heard::Tool(tool(block)),
             _ => usage_limit(block).map_or(Heard::Other, |limit| Heard::Limit(limit.to_owned())),
         },
         WorkspaceEventPayload::Error { message } => Heard::Error(message.clone()),
         WorkspaceEventPayload::Approval { approval } => Heard::Approval(Box::new(approval.clone())),
         _ => Heard::Other,
+    }
+}
+
+/// One line without control characters; `None` when nothing is left.
+fn line(text: &str) -> Option<String> {
+    let line: String = text
+        .trim()
+        .lines()
+        .next()?
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(ACTIVITY_CHARS)
+        .collect();
+    (!line.is_empty()).then_some(line)
+}
+
+fn tool(block: &NativeBlock) -> Activity {
+    let command = || {
+        let first = block.text.as_deref()?.lines().next()?;
+        let command = first.strip_prefix("Command: ");
+        command.or_else(|| first.strip_prefix("$ ")).and_then(line)
+    };
+    Activity {
+        kind: ActivityKind::Tool,
+        tool_name: block.tool_name.as_deref().and_then(line),
+        label: line(&block.label),
+        title: block.title.as_deref().and_then(line).or_else(command),
     }
 }
 
@@ -224,5 +260,58 @@ impl WorkspaceHost {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn block(value: &serde_json::Value) -> WorkspaceEventPayload {
+        WorkspaceEventPayload::Block {
+            block: serde_json::from_value(value.clone()).expect("block"),
+        }
+    }
+
+    #[test]
+    fn a_tool_is_told_in_one_clean_line() {
+        let titled = heard(&block(&serde_json::json!({
+            "id": "t", "kind": "tool", "label": "Read", "status": "streaming",
+            "toolName": "Read", "title": "src/app.ts\nsecond line",
+        })));
+        let Heard::Tool(titled) = titled else {
+            panic!("a tool");
+        };
+        assert_eq!(titled.tool_name.as_deref(), Some("Read"));
+        assert_eq!(titled.title.as_deref(), Some("src/app.ts"));
+
+        let command = format!("Command: npm test {}\nExit code: 0", "x".repeat(400));
+        let command = heard(&block(&serde_json::json!({
+            "id": "c", "kind": "tool", "label": "Command", "status": "streaming", "text": command,
+        })));
+        let Heard::Tool(command) = command else {
+            panic!("a tool");
+        };
+        let title = command.title.expect("the command");
+        assert!(title.starts_with("npm test x"));
+        assert_eq!(title.chars().count(), ACTIVITY_CHARS);
+
+        // Output is no title: it may hold anything.
+        let silent = heard(&block(&serde_json::json!({
+            "id": "o", "kind": "tool", "label": "Tool", "status": "complete", "text": "secret output",
+        })));
+        assert!(matches!(silent, Heard::Tool(Activity { title: None, .. })));
+    }
+
+    #[test]
+    fn thinking_and_writing_are_told_apart() {
+        let thought = block(&serde_json::json!({
+            "id": "a", "kind": "thinking", "label": "Thinking", "status": "streaming",
+        }));
+        assert!(matches!(heard(&thought), Heard::Thinking(id) if id == "a"));
+        let text = block(&serde_json::json!({
+            "id": "b", "kind": "assistant", "label": "Answer", "status": "streaming", "text": "Hi",
+        }));
+        assert!(matches!(heard(&text), Heard::Answering(id) if id == "b"));
     }
 }

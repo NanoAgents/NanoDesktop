@@ -68,6 +68,8 @@
     side?: 'top' | 'bottom';
     align?: 'start' | 'center' | 'end';
     trigger: Snippet<[Record<string, unknown>]>;
+    /** Shown above the search, which still takes the first focus. */
+    header?: Snippet;
     onModel: (key: string) => void;
     onLevel?: (level: string) => void;
     onFast?: (fast: boolean) => void;
@@ -94,6 +96,7 @@
     side = 'bottom',
     align = 'start',
     trigger,
+    header = undefined,
     onModel,
     onLevel = () => {},
     onFast = () => {},
@@ -220,6 +223,7 @@
 
 {#snippet modelList()}
   <span class="piui-models__streak" aria-hidden="true"></span>
+  {@render header?.()}
   <Command.Root label={$t('Model')} loop onkeydown={listKey}>
     <div class="piui-models__search">
       <Search size={14} />
@@ -356,7 +360,19 @@
       {/snippet}
     </Popover.Trigger>
     <Popover.Portal>
-      <Popover.Content class="piui-models" {align} {side} sideOffset={6} collisionPadding={8} style="width: {width}px">
+      <Popover.Content
+        class="piui-models"
+        {align}
+        {side}
+        sideOffset={6}
+        collisionPadding={8}
+        style="width: {width}px"
+        onOpenAutoFocus={(event) => {
+          if (!header) return;
+          event.preventDefault();
+          searchInput?.focus();
+        }}
+      >
         {@render modelList()}
       </Popover.Content>
     </Popover.Portal>
