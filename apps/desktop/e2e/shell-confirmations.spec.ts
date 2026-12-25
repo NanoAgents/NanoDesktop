@@ -98,13 +98,16 @@ test.describe('unavailable confirmation module', () => {
         : kind === 'delete' ? page.getByRole('button', { name: 'Chat actions' }) : lab.tab('Runs');
       await expect(trigger).toBeFocused();
 
+      // An aborted preload may be asked for once more by the import itself.
+      const first = requests;
+      expect(first).toBeGreaterThan(0);
       // A failed module identity is terminal in Chromium. A new intent is also
       // cancelled, without claiming a Retry can recover or performing the action.
       await requestConfirmation(lab, page, kind);
       await expect(page.locator('[data-confirmation-loading]')).toHaveCount(0);
       await expect(page.getByRole('dialog')).toHaveCount(0);
       await expectUnchanged(lab, page, kind);
-      expect(requests).toBe(1);
+      expect(requests).toBe(first);
     });
   }
 });
