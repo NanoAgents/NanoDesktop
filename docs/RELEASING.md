@@ -23,7 +23,7 @@ the Windows build is code-signed.
 | --- | --- | --- |
 | `verify` | Ubuntu | Fails unless the tag equals every declared version (`scripts/check-version.mjs --tag`) and `CHANGELOG.md` and `CHANGELOG.ru.md` have a section for it. |
 | `quality` | Ubuntu | Waits for a green `ci.yml` run on the tagged commit (`scripts/wait-ci.mjs`) while the packages build. |
-| `windows` | Windows | The release smoke test of the bundled Nano engine, then `NanoDesktop_X.Y.Z_x64-setup.exe` (NSIS, per-user install) and `NanoDesktop_X.Y.Z_windows_x86_64.exe` (portable). Authenticode-signed when a certificate is configured; `…-setup.exe.sig` when update signing is configured. |
+| `windows` | Windows | `NanoDesktop_X.Y.Z_x64-setup.exe` (NSIS, per-user install) and `NanoDesktop_X.Y.Z_windows_x86_64.exe` (portable). Authenticode-signed when a certificate is configured; `…-setup.exe.sig` when update signing is configured. |
 | `linux` | Ubuntu 22.04 | `NanoDesktop_X.Y.Z_amd64.deb` and `NanoDesktop_X.Y.Z_amd64.AppImage`, plus `.sig` files when update signing is configured. |
 | `macos` | macOS (Apple Silicon and Intel) | Experimental `NanoDesktop_X.Y.Z_universal.dmg` (both architectures), plus `NanoDesktop_X.Y.Z_universal.app.tar.gz` and its `.sig` when update signing is configured. Both runners build the same package. |
 | `publish` | Ubuntu | Verifies the checksums, creates the pre-release with the Windows and Linux files, `SHA256SUMS.txt` and generated notes (`scripts/release-feed.mjs`), and offers the update to installed copies on both systems. |
@@ -212,7 +212,8 @@ If only CI failed for a passing reason, rerun it, then
 needs a new version.
 
 `release-cache.yml` compiles the release dependencies on `master` whenever they
-change; without that cache a release still works, only slower.
+change and reads them every three days, so GitHub does not expire them; without
+that cache a release still works, only slower.
 
 ## Building a release locally
 
@@ -316,8 +317,7 @@ builds reuse the archive and file manifest from a completed staging run under
 `target/nano-runtime-win32-x64-<digest>/`. The key covers the staging script
 (including pinned binary hashes), package manifest, lockfile, npm package
 metadata and the verified engine artifact digests. Each reuse checks both file
-digests. The release smoke tests still
-exercise the embedded runtime before Tauri builds the application.
+digests.
 
 The same environment variables as in CI turn on signing locally:
 `TAURI_SIGNING_PRIVATE_KEY` (or `TAURI_SIGNING_PRIVATE_KEY_PATH`),

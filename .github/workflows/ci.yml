@@ -19,8 +19,27 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # A merge of an up-to-date branch has the tree its pull request run tested.
+  verified:
+    name: Already checked by the pull request
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/verified-by-pr.mjs "$GITHUB_SHA"
+
   frontend:
     name: Frontend quality
+    needs: verified
+    if: ${{ !cancelled() && needs.verified.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -40,9 +59,7 @@ jobs:
         run: pnpm check
       - name: Type-check the Playwright specs
         run: pnpm --filter @piui/desktop check:e2e
-      - name: Vitest
-        run: pnpm test
-      - name: Check generated system schema (contract specs ran in Vitest)
+      - name: Check generated system schema (contract specs run in the Windows Vitest job)
         run: node scripts/system-schema.mjs --check
       - name: System files (examples)
         run: pnpm system:check examples/systems/*.piui.json
@@ -55,6 +72,8 @@ jobs:
 
   frontend-windows:
     name: Frontend tests (Windows)
+    needs: verified
+    if: ${{ !cancelled() && needs.verified.outputs.skip != 'true' }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -70,14 +89,16 @@ jobs:
       - run: pnpm test
 
   lab-e2e:
-    name: UI Lab E2E (${{ matrix.suite }} ${{ matrix.shard }}/3)
+    name: UI Lab E2E (${{ matrix.suite }} ${{ matrix.shard }}/4)
+    needs: verified
+    if: ${{ !cancelled() && needs.verified.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         suite: [dev server, build]
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
         include:
           - { suite: dev server, projects: --project=lab --project=lab-panel }
           - { suite: build, projects: --project=lab-built --project=prod-csp }
@@ -101,7 +122,7 @@ jobs:
       - name: Install Chromium
         run: pnpm --filter @piui/desktop exec playwright install chromium
       - name: Lab E2E
-        run: pnpm test:lab ${{ matrix.projects }} --shard=${{ matrix.shard }}/3
+        run: pnpm test:lab ${{ matrix.projects }} --shard=${{ matrix.shard }}/4
       - name: Upload the Playwright report and screenshots
         if: failure()
         uses: actions/upload-artifact@v4
@@ -115,13 +136,16 @@ jobs:
 
   rust:
     name: Rust ${{ matrix.name }}
+    needs: verified
+    if: ${{ !cancelled() && needs.verified.outputs.skip != 'true' }}
     strategy:
       fail-fast: false
       matrix:
-        # Windows compiles and tests several times slower than Linux, so its
-        # lint and the two halves of its tests run side by side.
+        # Lint and tests run side by side; Windows, several times slower than
+        # Linux, also splits its tests in two.
         include:
-          - { name: (Linux), os: ubuntu-latest, cache: rust-linux, lint: true, tests: --workspace }
+          - { name: lint (Linux), os: ubuntu-latest, cache: rust-linux-lint, lint: true }
+          - { name: tests (Linux), os: ubuntu-latest, cache: rust-linux, tests: --workspace }
           - { name: lint (Windows), os: windows-latest, cache: rust-lint, lint: true }
           - { name: tests (Windows desktop crate), os: windows-latest, cache: rust-desktop, tests: -p piui-desktop }
           - { name: tests (Windows other crates), os: windows-latest, cache: rust-crates, tests: --workspace --exclude piui-desktop }
@@ -165,6 +189,8 @@ jobs:
 
   tauri-windows:
     name: Tauri WebView2 E2E (Windows)
+    needs: verified
+    if: ${{ !cancelled() && needs.verified.outputs.skip != 'true' }}
     runs-on: windows-latest
     env:
       PIUI_REQUIRE_WINDOWS_REPARSE_TEST: "1"

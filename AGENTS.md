@@ -112,6 +112,21 @@ The UI does not access the `runtime`, `index`, or OS layers directly.
 6. Extensibility.
 7. Visual polish.
 
+## What to run before pushing
+
+CI runs everything. Locally run only what the change touches, then push:
+
+- TypeScript/Svelte: `pnpm check` and `pnpm test:changed`.
+- A UI flow: its Lab specs by file name (`pnpm test:lab chat.spec.ts`). After
+  renaming or removing a visible string or element, `grep` it in
+  `apps/desktop/e2e` and run the specs that use it.
+- Rust: `cargo test -p <changed crate>` and `cargo clippy -p <changed crate>
+  --all-targets -- -D warnings`.
+
+Do not run the whole UI Lab suite, `cargo test --workspace`, `pnpm test:e2e` or
+a release build locally as a gate, and do not wait for CI on `master` before
+tagging a release.
+
 ## Quality commands the repository must provide
 
 ```bash

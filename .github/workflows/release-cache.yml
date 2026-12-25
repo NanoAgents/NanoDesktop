@@ -4,6 +4,7 @@ name: Release cache
 # default branch. This keeps the compiled release dependencies there, so a
 # release compiles only this repository's own crates. The cache key
 # ignores version bumps; an unchanged key ends the job right after the lookup.
+# GitHub drops a cache nobody read for seven days, so a schedule reads them.
 on:
   push:
     branches: [master]
@@ -12,6 +13,8 @@ on:
       - '**/Cargo.toml'
       - rust-toolchain.toml
       - .github/workflows/release-cache.yml
+  schedule:
+    - cron: '17 3 */3 * *'
   workflow_dispatch:
 
 permissions:

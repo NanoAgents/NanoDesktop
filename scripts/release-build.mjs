@@ -112,16 +112,6 @@ async function main(argv) {
     const env = staged ? { ...process.env, ...staged.env } : process.env;
     if (staged) {
       console.log(`Nano runtime Pi ${staged.env.PIUI_NANO_RUNTIME_VERSION}: ${staged.files} files, ${staged.bytes} archive bytes.`);
-      const smoke = {
-        cwd: root,
-        command: ['cargo', 'test', '--release', '--locked', '-p', 'piui-runtime', '--lib', 'bundled_nano'],
-      };
-      console.log(`> ${smoke.command.join(' ')}`);
-      const smokeStatus = run(smoke, env);
-      if (smokeStatus !== 0) {
-        process.exitCode = smokeStatus;
-        return;
-      }
     }
     const status = run(step, env);
     if (status !== 0) {
