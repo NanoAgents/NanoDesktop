@@ -51,7 +51,6 @@ use crate::wire::{
     NanoModeIdV1, NanoServerErrorCodeV1, NanoUsageV1, NanoWorkspaceRoleV1,
 };
 
-pub mod avatar;
 pub mod business;
 
 /// Opens the authorization URL in the system browser. Runs on a blocking
@@ -128,8 +127,6 @@ struct SignIn {
 struct State {
     revision: u64,
     generation: u64,
-    /// Changes only when avatar custody changes, including workspace A -> B -> A.
-    avatar_epoch: u64,
     /// Changes on every account, workspace or cloud entitlement transition.
     cloud_epoch: u64,
     /// Changes on every business ownership boundary transition, including A -> B -> A.
@@ -263,13 +260,9 @@ impl Inner {
     /// Applies `change` and publishes the new status.
     fn mutate<R>(&self, change: impl FnOnce(&mut State) -> R) -> R {
         let mut s = self.lock();
-        let avatar_before = avatar::custody_key(&s);
         let cloud_before = cloud_custody_key(&s);
         let business_before = business_custody_key(&s);
         let result = change(&mut s);
-        if avatar_before != avatar::custody_key(&s) {
-            s.avatar_epoch += 1;
-        }
         if cloud_before != cloud_custody_key(&s) {
             s.cloud_epoch += 1;
         }
@@ -355,7 +348,6 @@ impl NanoAccount {
         let state = State {
             revision: 1,
             generation: 0,
-            avatar_epoch: 0,
             cloud_epoch: 0,
             business_epoch: 0,
             business_custody_stamp: None,

@@ -18,7 +18,6 @@
 //! The remote link of ADR-062 is opened only by `remote.rs`: never in safe
 //! mode, never while signed out, and only while the person's toggle is on.
 
-pub(crate) mod avatar;
 pub(crate) mod background_receive;
 pub(crate) mod browser;
 pub(crate) mod business;
@@ -413,11 +412,6 @@ fn spawn_status_forwarder<R: Runtime>(app: AppHandle<R>, host: Arc<NanoHost>) {
             // Publish custody before account presentation. An old media request can
             // never be adopted by the UI of a newly signed-in account/workspace.
             host.retain_cloud_rich_custody();
-            let _ = app.emit_to(
-                MAIN_WINDOW,
-                piui_nano::account::avatar::NANO_AVATAR_EVENT_V1,
-                host.avatar_scope(),
-            );
             let _ = app.emit_to(
                 MAIN_WINDOW,
                 NANO_ACCOUNT_EVENT_V1,
