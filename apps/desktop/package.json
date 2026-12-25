@@ -10,6 +10,7 @@
     "build": "vite build && vite build --mode site-browser",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
+    "test:changed": "vitest run --changed origin/master",
     "test:watch": "vitest",
     "test:lab": "playwright test",
     "test:lab:prod": "playwright test --project=prod-csp",
@@ -38,6 +39,7 @@
     "bits-ui": "2.19.3",
     "katex": "0.16.21",
     "marked": "18.0.3",
+    "open-bot-avatar": "0.5.2",
     "svelte": "5.57.1"
   },
   "devDependencies": {

@@ -24,8 +24,7 @@ limits come from a Nano account.
 | Nano Cloud window | The user's server agent in the Nano web app, in a separate isolated window. | Whatever the web app does, in its own window and profile. |
 
 Local and cloud sessions never merge: no file, history or credential moves
-between them, and there is no second chat format. The pet avatar is available
-in the first two modes; it is a feature of the account, not of the harness.
+between them, and there is no second chat format.
 Dictation works in every mode with the source chosen in Settings (section 10).
 Local projects can also [open existing native sessions](NATIVE_SESSIONS.md)
 from the installed harnesses without signing into Nano.
@@ -414,21 +413,8 @@ through `contracts/nano-company-v1.ts` (`nano_company_status_v1`,
   no drag-and-drop, no system-browser or public fallback, and a fresh
   disposable profile directory per open cleaned safely after close.
 
-## 10. Pet avatar and dictation
+## 10. Dictation
 
-- Pet avatar: optional decoration for chats using any harness, gated by both
-  `capabilities.avatars` and `features.avatars`. The server selects the avatar
-  from the person's own profile; no selection means no decoration. The host
-  fetches the catalog, versioned animation descriptor and WebP media through its
-  authenticated account client. No sprite library ships with Desktop and no
-  avatar is cached on disk. The host checks identity, MIME type, hash, byte count
-  and atlas geometry before returning media through `nano-avatars-v1`.
-  The WebView decodes in memory and paints a Canvas; reduced motion uses a still
-  frame. The bitmap is released when the last visible chat releases it or its
-  account/workspace/entitlement context ends. Pending requests and late decodes
-  cannot publish media into a new context. Failed media leaves chat readable.
-  Signed-out and safe-mode screens make no avatar request and have no empty
-  avatar slot or unavailable avatar preference.
 - Dictation: a composer feature that works for every harness. The WebView
   records with `MediaRecorder` (push-to-talk, no length limit, visible
   recording state and a live level wave, ADR-100) in segments of five minutes

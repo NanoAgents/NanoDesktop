@@ -6,6 +6,29 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
+### Agent Swarm
+
+- The setup is shorter: who plans, who does the work, how many agents at once and their access. Everything else is under "More settings".
+- One button picks both the agent and its model. Shares appear when you add a second model.
+- A swarm now reads as a chat: it is listed among the project's chats, its agents are seen at work at the top, and their reports, notes and reviews run below.
+- Every agent is a little bot: its colour is the harness, its shape the model (Sol is a sun, Luna a moon, DeepSeek a whale). A lead wears a crown, a reviewer glasses. Click one to see its work beside the feed.
+- The swarm screen takes far less of the processor, and a long feed no longer slows it down.
+- Write to a swarm while it works or after: the lead answers and adds tasks.
+- Agents leave short notes for those that start after them.
+
+### Interface
+
+- Claude Code, Codex, OpenCode, Gemini CLI, Qwen Code and Antigravity show their logos instead of letters.
+
+### Project colors and icons
+
+- Project colors are easier to tell apart: teal replaces yellow, and a yellow project turns orange.
+- There are 67 more project icons.
+
+### A quieter chat header
+
+- The animated Nano avatar no longer appears at the top of a chat, and its setting is gone.
+
 ### Agents that manage the app
 
 - Settings → General has a switch that lets your agent control Nano Desktop, on every system, without a restart; "Copy instructions for the agent" tells it how.

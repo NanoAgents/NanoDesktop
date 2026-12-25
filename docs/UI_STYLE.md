@@ -57,6 +57,17 @@ gauges, current selection and popovers, never a whole screen of glow.
   A new entry point for an advanced feature joins `SIMPLE_HIDDEN` and is hidden
   through `interfaceMode.hides`; approvals, trust, errors, Stop and anything in
   use are never hidden.
+- The swarm setup reads as a sentence: who plans, who does the work, how many
+  agents at once, with what access. One button picks an agent and its model, and
+  "Add model" opens the same picker. Shares appear with the second model. The
+  rest folds under "More settings", which opens by itself while a reviewer, a
+  retry model or a check command is in use.
+- A swarm is a chat (ADR-108): a row among the project's chats, then a stage, a
+  feed and a message field. On the stage and in the feed the colour and the mark
+  are the harness (`harnessMeta`) and the shape of the bot is the model
+  (`docs/SWARM_BOTS_RU.md`), the same in every role; a lead wears a crown, a
+  reviewer glasses. A bot moves because its agent works; nothing moves for
+  decoration alone. What moves is drawn on the stage's one canvas, not by CSS.
 - Show one contextual inspector. Chat details belong to chats; agent settings
   belong to the selected graph node. Do not stack unrelated inspectors.
 - Chat tabs share one width (120–220px), including pinned tabs. Use hover and

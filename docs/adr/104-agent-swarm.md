@@ -1,7 +1,7 @@
 # ADR-104 — Agent Swarm
 
 Status: accepted, 2026-12-24. Design and research: `docs/AGENT_SWARM_PLAN_RU.md`.
-Contract: `contracts/swarm-v1.ts`.
+Contract: `contracts/swarm-v2.ts`.
 
 ## Context
 

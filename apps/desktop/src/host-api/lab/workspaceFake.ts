@@ -1,4 +1,4 @@
-import { SWARM_RUN_PREFIX } from '../../../../../contracts/swarm-v1';
+import { SWARM_RUN_PREFIX } from '../../../../../contracts/swarm-v2';
 import {
   accountCatalogModel, accountDefaultModel, accountModels, accountRuntimeModels, claudeSignInRequired,
   defaultSessionTitle, harnessResources, permissionModes, reportsServiceTier,

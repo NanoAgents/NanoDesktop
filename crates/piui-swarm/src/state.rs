@@ -1,12 +1,19 @@
 //! A run as the fold of its journal.
 
+use crate::feed::Record;
 use crate::host::Base;
 use crate::model::{
-    Access, Agent, AttemptOutcome, AttemptView, Block, Changes, Level, PauseReason, Recipe,
-    RunStatus, RunSummary, SwarmErrorCode, TaskDetail, TaskStatus, TaskView,
+    Access, Agent, AgentView, AttemptOutcome, AttemptView, Block, Changes, Level, PauseReason,
+    Recipe, Role, RunStatus, RunSummary, SwarmErrorCode, TaskDetail, TaskStatus, TaskView,
 };
+use crate::prompt;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::sync::Arc;
+
+/// Notes of other tasks a work prompt carries.
+const NOTES: usize = 20;
+const NOTES_BYTES: usize = 6 * 1024;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -159,6 +166,9 @@ pub enum Event {
     },
     Planned {
         tasks: Vec<Task>,
+        /// The lines of the person's own message.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        person: bool,
     },
     Started {
         attempt: Attempt,
@@ -207,6 +217,14 @@ pub enum Event {
     Answered {
         text: String,
     },
+    /// The person wrote to the run.
+    Said {
+        text: String,
+    },
+    /// The lead wrote back.
+    Replied {
+        text: String,
+    },
     /// Everything up to `tip` is in the project folder.
     Applied {
         tip: String,
@@ -250,6 +268,32 @@ pub struct RunState {
     /// Lead answers in a row the host could not use.
     pub lead_misses: u32,
     pub blocked: BTreeMap<(Level, String), Block>,
+    /// Who holds each numbered place, by its last attempt.
+    places: BTreeMap<(Role, u32), Place>,
+    /// The place number every attempt took.
+    pub(crate) numbers: BTreeMap<String, u32>,
+    pub(crate) feed: Vec<Record>,
+    /// What the person wrote, and how much of it the lead has answered.
+    pub said: Vec<Arc<str>>,
+    pub heard: usize,
+    /// Messages the current lead attempt was given.
+    lead_hears: usize,
+    pub(crate) lead_attempt: Option<String>,
+    /// The current lead attempt ended with an answer.
+    lead_answered: bool,
+    pub(crate) lead_spoke: bool,
+    /// Work happened that the lead's result does not cover.
+    pub unsummed: bool,
+    /// Tasks that existed at the person's last message.
+    pub counted_from: usize,
+    /// A message is waking the run.
+    pub(crate) woken: bool,
+}
+
+#[derive(Clone, Debug)]
+struct Place {
+    attempt: String,
+    done: u32,
 }
 
 impl RunState {
@@ -267,6 +311,18 @@ impl RunState {
             return None;
         };
         Some(Self {
+            places: BTreeMap::new(),
+            numbers: BTreeMap::new(),
+            feed: vec![Record::goal(at)],
+            said: Vec::new(),
+            heard: 0,
+            lead_hears: 0,
+            lead_attempt: None,
+            lead_answered: false,
+            lead_spoke: false,
+            unsummed: false,
+            counted_from: 0,
+            woken: false,
             id: id.to_owned(),
             workspace_id: workspace_id.clone(),
             title: title.clone(),
@@ -297,6 +353,7 @@ impl RunState {
     pub fn apply(&mut self, at: &str, event: &Event) {
         self.revision += 1;
         self.updated_at = at.to_owned();
+        self.tell(at, event);
         match event {
             Event::Created { .. } => {}
             Event::Opened { base } => {
@@ -305,9 +362,15 @@ impl RunState {
                 }
                 self.base = Some(base.clone());
             }
-            Event::Planned { tasks } => {
+            Event::Planned { tasks, person } => {
                 self.waves += 1;
                 self.lead_misses = 0;
+                self.unsummed |= !tasks.is_empty();
+                if *person {
+                    self.heard = self.said.len();
+                } else {
+                    self.lead_heard();
+                }
                 for task in tasks {
                     self.index.insert(task.id.clone(), self.tasks.len());
                     self.tasks.push(task.clone());
@@ -320,20 +383,20 @@ impl RunState {
                     task.stage = Stage::Working;
                     task.attempt = Some(attempt.id.clone());
                 }
+                if attempt.level == Level::Lead {
+                    self.lead_hears = self.said.len();
+                    self.lead_attempt = Some(attempt.id.clone());
+                    self.lead_answered = false;
+                }
+                self.seat(attempt);
                 self.order.push(attempt.id.clone());
                 self.attempts.insert(attempt.id.clone(), attempt.clone());
             }
-            Event::Ended { attempt_id, end } => {
-                if let Some(attempt) = self.attempts.get_mut(attempt_id) {
-                    attempt.end = Some(end.clone());
-                    if attempt.level == Level::Lead
-                        && matches!(end.outcome, AttemptOutcome::Answer | AttemptOutcome::Failed)
-                    {
-                        self.lead_misses += 1;
-                    }
-                }
+            Event::Ended { attempt_id, end } => self.ended(attempt_id, end),
+            Event::Task { task } => {
+                self.unsummed |= task.stage.settled();
+                self.put(task);
             }
-            Event::Task { task } => self.put(task),
             Event::Merging {
                 task_id,
                 old,
@@ -348,6 +411,7 @@ impl RunState {
                 });
             }
             Event::Merged { task, tip, files } => {
+                self.unsummed = true;
                 self.put(task);
                 self.tip = Some(tip.clone());
                 self.changed_files = *files;
@@ -365,6 +429,7 @@ impl RunState {
             }
             Event::Standing { standing } => {
                 self.standing = *standing;
+                self.woken = false;
                 if *standing == Standing::Active {
                     self.settled_launches = self.order.len();
                     self.blocked.clear();
@@ -383,9 +448,155 @@ impl RunState {
             } => {
                 self.blocked.insert((*level, row_id.clone()), *block);
             }
-            Event::Answered { text } => self.answer = Some(text.clone()),
+            Event::Answered { text } => {
+                self.answer = Some(text.clone());
+                self.unsummed = false;
+                self.lead_misses = 0;
+                self.lead_heard();
+            }
+            Event::Said { text } => {
+                self.said.push(text.as_str().into());
+                self.woken = self.standing != Standing::Active;
+                self.waves = 0;
+                self.counted_from = self.tasks.len();
+                self.lead_misses = 0;
+            }
+            Event::Replied { .. } => {
+                self.lead_misses = 0;
+                self.lead_heard();
+            }
             Event::Applied { tip } => self.applied = Some(tip.clone()),
         }
+    }
+
+    fn lead_heard(&mut self) {
+        if self.lead_answered {
+            self.heard = self.heard.max(self.lead_hears);
+        }
+    }
+
+    /// Whether the person wrote something nobody has answered.
+    #[must_use]
+    pub fn unheard(&self) -> bool {
+        self.said.len() > self.heard
+    }
+
+    /// The same once the current lead attempt's answer is recorded.
+    #[must_use]
+    pub fn unheard_after_answer(&self) -> bool {
+        let given = if self.lead_answered {
+            self.lead_hears
+        } else {
+            0
+        };
+        self.said.len() > self.heard.max(given)
+    }
+
+    /// Gives a new attempt a number of its role: a free one the same model held
+    /// before, else the next new one, so a number never changes its model.
+    fn seat(&mut self, attempt: &Attempt) {
+        let role = Role::of(attempt.level);
+        let mut number = 1;
+        while self.places.get(&(role, number)).is_some_and(|place| {
+            self.attempts.get(&place.attempt).is_some_and(|last| {
+                last.end.is_none()
+                    || (role != Role::Lead
+                        && (last.agent.harness != attempt.agent.harness
+                            || last.agent.model_name() != attempt.agent.model_name()))
+            })
+        }) {
+            number += 1;
+        }
+        let done = self
+            .places
+            .get(&(role, number))
+            .map_or(0, |place| place.done);
+        let place = Place {
+            attempt: attempt.id.clone(),
+            done,
+        };
+        self.places.insert((role, number), place);
+        self.numbers.insert(attempt.id.clone(), number);
+    }
+
+    fn ended(&mut self, attempt_id: &str, end: &End) {
+        let Some(attempt) = self.attempts.get_mut(attempt_id) else {
+            return;
+        };
+        attempt.end = Some(end.clone());
+        let role = Role::of(attempt.level);
+        let lead = attempt.level == Level::Lead;
+        let spoke = matches!(end.outcome, AttemptOutcome::Answer | AttemptOutcome::Failed);
+        if lead {
+            self.lead_misses += u32::from(spoke);
+            if end.outcome == AttemptOutcome::Answer && end.text.is_some() {
+                self.lead_answered = true;
+                self.lead_spoke = true;
+            }
+        } else {
+            self.unsummed |= spoke;
+        }
+        if end.outcome == AttemptOutcome::Answer
+            && let Some(number) = self.numbers.get(attempt_id)
+            && let Some(place) = self.places.get_mut(&(role, *number))
+        {
+            place.done += 1;
+        }
+    }
+
+    /// Every place taken so far: the lead, then `work`, then `check`.
+    #[must_use]
+    pub fn agents(&self) -> Vec<AgentView> {
+        self.places
+            .iter()
+            .filter_map(|((role, number), place)| {
+                let attempt = self.attempts.get(&place.attempt)?;
+                let end = attempt.end.as_ref();
+                Some(AgentView {
+                    role: *role,
+                    number: *number,
+                    busy: end.is_none(),
+                    done: place.done,
+                    attempt_id: attempt.id.clone(),
+                    level: attempt.level,
+                    row_id: attempt.row_id.clone(),
+                    harness: attempt.agent.harness.clone(),
+                    model_name: attempt.agent.model_name(),
+                    session_id: attempt.session_id.clone(),
+                    task_id: attempt.task_id.clone(),
+                    outcome: end.map_or(AttemptOutcome::Running, |end| end.outcome),
+                    started_at: attempt.started_at.clone(),
+                    ended_at: end.map(|end| end.at.clone()),
+                    activity: None,
+                })
+            })
+            .collect()
+    }
+
+    /// The latest notes of the other tasks' agents, oldest first.
+    #[must_use]
+    pub fn notes(&self, except_task: Option<&str>) -> Vec<&str> {
+        let mut size = 0;
+        let mut notes: Vec<&str> = self
+            .order
+            .iter()
+            .rev()
+            .filter_map(|id| self.attempts.get(id))
+            .filter(|attempt| matches!(attempt.level, Level::Work | Level::Strong))
+            .filter(|attempt| except_task.is_none() || attempt.task_id.as_deref() != except_task)
+            .filter_map(|attempt| prompt::note(attempt.end.as_ref()?.text.as_deref()?))
+            .take(NOTES)
+            .take_while(|note| {
+                size += note.len();
+                size <= NOTES_BYTES
+            })
+            .collect();
+        notes.reverse();
+        notes
+    }
+
+    pub(crate) fn position(&self, task_id: &str) -> Option<usize> {
+        self.index.get(task_id).copied()
     }
 
     fn put(&mut self, task: &Task) {
@@ -419,7 +630,7 @@ impl RunState {
         self.order.iter().filter_map(|id| self.attempts.get(id))
     }
 
-    /// The report of a task's last work attempt.
+    /// The report of a task's last work attempt, without its note.
     #[must_use]
     pub fn report(&self, task: &Task) -> &str {
         task.attempt
@@ -427,6 +638,7 @@ impl RunState {
             .and_then(|id| self.attempts.get(id))
             .and_then(|attempt| attempt.end.as_ref())
             .and_then(|end| end.text.as_deref())
+            .map(prompt::without_note)
             .unwrap_or_default()
     }
 

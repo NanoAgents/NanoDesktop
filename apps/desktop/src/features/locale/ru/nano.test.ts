@@ -34,7 +34,7 @@ it('keeps every placeholder of the Nano copy', () => {
 });
 
 it('shows the same screen strings in Russian that the views ask for', () => {
-  for (const message of ['Nano account', 'Sign in', 'Create account', 'Manage plan', 'Devices', 'Sign out', 'Show Nano avatar', 'Dictate', 'Stop dictation', 'Open Nano Cloud', 'Sign in to use Nano']) {
+  for (const message of ['Nano account', 'Sign in', 'Create account', 'Manage plan', 'Devices', 'Sign out', 'Dictate', 'Stop dictation', 'Open Nano Cloud', 'Sign in to use Nano']) {
     expect(translate(message, 'ru'), message).not.toBe(message);
   }
 });

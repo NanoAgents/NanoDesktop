@@ -18,7 +18,7 @@
   import { statusLabel } from '../../features/workspace/workspaceState';
   import { Badge, Button, EmptyState, IconButton, Menu, Skeleton, matchesShortcut, toasts } from '../../lib/ui';
   import type { ConversationMessageAction } from '../../../../../contracts/conversation-presentation-v1';
-  import { SWARM_RUN_PREFIX } from '../../../../../contracts/swarm-v1';
+  import { SWARM_RUN_PREFIX } from '../../../../../contracts/swarm-v2';
   import { WORK_TRANSFER_STATUS_COMMAND } from '../../../../../contracts/work-transfer-status-v1';
   import { HISTORY_MISSING_TEXT } from '../../host-api/workspaceClient';
   import { readWorkspaceHistory } from '../../host-api/workspaceHistory';
@@ -71,7 +71,6 @@
   import SettingsNotice from '../chat/SettingsNotice.svelte';
   import SidekickOfBadge from '../fusion/SidekickOfBadge.svelte';
   import { fusionMembership } from '../fusion/fusionMembership.svelte';
-  import NanoPetStatus from '../nano/NanoPetStatus.svelte';
   import { nanoAccount } from '../nano/nanoAccount.svelte';
   import { isNativeWorkHarness, NANO_WORK_STATUS_COPY, nanoWorkRecovery } from '../nano/nanoWorkRecovery.svelte';
   import { hostSupports, remoteMode } from '../nano/remoteMode';
@@ -485,9 +484,6 @@
           <SidekickOfBadge leadSessionId={fusion.leadSessionId} />
         {/if}
         <div class="chat__actions">
-          {#if snapshot && !remoteMode}
-            <NanoPetStatus status={session.status} approvals={snapshot.approvals.length} blocks={snapshot.blocks} safeMode={store.safeMode} />
-          {/if}
           {#if running && !composerStops}
             <!-- Fusion stops through the broker: a lead stops the pair, a sidekick stops its round (the store routes it). -->
             {#key snapshot?.session.turnV1?.id}

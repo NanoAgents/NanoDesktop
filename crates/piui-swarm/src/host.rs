@@ -1,6 +1,6 @@
 //! What a swarm needs from the application around it.
 
-use crate::model::{Access, Agent, Level, Problem, Recipe, SwarmError};
+use crate::model::{Access, Activity, Agent, Level, Problem, Recipe, SwarmError};
 use std::future::Future;
 use std::pin::Pin;
 use std::time::Duration;
@@ -65,6 +65,8 @@ pub struct Signals {
     pub stop: watch::Receiver<bool>,
     /// Call once the model produced anything.
     pub answered: Box<dyn FnOnce() + Send>,
+    /// Call when what the agent is doing changes; never saved.
+    pub activity: Box<dyn Fn(Activity) + Send + Sync>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

@@ -34,6 +34,11 @@ offline sprite is replaced by authenticated, entitlement-gated temporary
 display. No account or unavailable capability means no avatar UI slot. Renderer
 failure does not break chat, and status animation does not upload local text.
 
+Amendment, 2026-12-25: the owner removed the avatar from Desktop because it
+distracts. Desktop neither requests nor shows it. `nano-avatars-v1`, its two
+commands and `piui://nano-avatar-v1` no longer exist; the server `avatars`
+flags stay in the account contract and are ignored.
+
 ADR-049's isolated cloud window remains the supported cloud surface during
 migration. Remote content receives no IPC. A future bundled cloud surface
 requires a versioned host-mediated API; common source code alone does not

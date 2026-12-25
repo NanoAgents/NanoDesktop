@@ -1,10 +1,10 @@
-import { swarmErrorText, swarmHost, SwarmError, type SwarmRecipeV1 } from '../../host-api/swarmClient';
+import { swarmErrorText, swarmHost, SwarmError, type SwarmRecipeV2 } from '../../host-api/swarmClient';
 import type { WorkspaceStore } from '../workspaceStore.svelte';
 import { itemLines } from './recipe';
 
 export interface SwarmStartRequest {
   workspaceId: string;
-  recipe: SwarmRecipeV1;
+  recipe: SwarmRecipeV2;
   goal: string;
   /** Used only without a lead, one task per line. */
   items: string;
