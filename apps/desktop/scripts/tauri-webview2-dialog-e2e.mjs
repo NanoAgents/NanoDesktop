@@ -1,6 +1,6 @@
 // Windows WebView2 interaction proof for an isolated Tauri dev harness.
 import { createHash, randomBytes } from 'node:crypto';
-import { runAgentApiProof, setupAgentWorkspace } from './agent-api-e2e.mjs';
+import { runAgentApiProof, runOperatorSwitchProof, runOperatorSwitchRestartProof, setupAgentWorkspace } from './agent-api-e2e.mjs';
 import { execFileSync, spawn } from 'node:child_process';
 import { copyFileSync, createReadStream, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -899,6 +899,8 @@ async function runIsolatedHarness() {
   const buildLog = join(fixtureRoot, 'build.log');
   const appLog = join(fixtureRoot, 'app.log');
   const safeAppLog = join(fixtureRoot, 'safe-app.log');
+  const switchAppLog = join(fixtureRoot, 'switch-app.log');
+  const switchRestartLog = join(fixtureRoot, 'switch-restart-app.log');
   let automation;
   let vite;
   let build;
@@ -1158,6 +1160,26 @@ wire_api = "responses"
       if (AGENT_API_SCENARIO) normalResult.checks.push(...await runAgentApiProof({ connection: agentConnection, workspaceId: normalResult.cleanup.workspaceId, automation, commandBoundMs: COMMAND_BOUND_MS, startupBoundMs: STARTUP_BOUND_MS }));
 
       if (!AVATAR_SCENARIO && !CONVERSATION_SCENARIO && !PLUGIN_STYLE_SCENARIO && !COMPOSER_SCENARIO) {
+      if (AGENT_API_SCENARIO) {
+        // The Settings switch, on a host that has no PIUI_AGENT_API_* at all.
+        const { PIUI_AGENT_API_PORT: _port, PIUI_AGENT_API_TOKEN: _token, ...switchEnvironment } = runtimeEnvironment;
+        const restartWith = async (log) => {
+          await terminateContained(app, 'Tauri WebView2');
+          app = undefined;
+          const minimumGeneration = automation.generation;
+          app = spawnLogged(jobRunner, executable, [], { cwd: REPOSITORY_ROOT, windowsHide: true, env: switchEnvironment }, log);
+          await waitForStarted(app, STARTUP_BOUND_MS, 'Tauri WebView2 without API variables');
+          await waitForAutomationPage(automation, pageOrigin, STARTUP_BOUND_MS, app, fixture, minimumGeneration);
+        };
+        const shared = {
+          automation, connectionFile: join(fixture.tauriAppData, 'operator-api', 'connection.json'),
+          workspaceId: normalResult.cleanup.workspaceId, commandBoundMs: COMMAND_BOUND_MS, startupBoundMs: STARTUP_BOUND_MS,
+        };
+        await restartWith(switchAppLog);
+        const switched = await runOperatorSwitchProof(shared);
+        await restartWith(switchRestartLog);
+        normalResult.checks.push(...switched.checks, ...await runOperatorSwitchRestartProof({ ...shared, previous: switched.connection }));
+      }
       // Stopping the contained normal app closes its site-browser window too.
       // A separate process proves safe mode against the same fixture.
       await terminateContained(app, 'Tauri WebView2');
@@ -1237,7 +1259,7 @@ wire_api = "responses"
       cleanupErrors.push(error);
     }
     if (runFailed || cleanupErrors.length > 0) {
-      printLogTails([viteLog, buildLog, appLog, safeAppLog]);
+      printLogTails([viteLog, buildLog, appLog, switchAppLog, switchRestartLog, safeAppLog]);
     }
     if (cleanupErrors.length > 0) {
       cleanupFailure = new AggregateError(cleanupErrors, 'One or more contained E2E processes failed cleanup.');

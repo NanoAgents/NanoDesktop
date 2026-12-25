@@ -1,6 +1,7 @@
 import type { HostTransport } from '../transport';
 import { attentionHandlers } from './attentionFake';
 import { backgroundHandlers } from './backgroundFake';
+import { operatorAccessHandlers } from './operatorAccessFake';
 import { interactiveAnswersHandlers } from './interactiveAnswersFake';
 import { boardHandlers, createLabBoards, seedLabBoard } from './boardFake';
 import { acpHandlers } from './acpFake';
@@ -285,6 +286,7 @@ export function createLabHost(options: LabHostOptions = {}): LabHost {
     ...piHistoryHandlers(runtime, seed.nativeHistory ?? EMPTY_NATIVE_HISTORY, bus),
     ...extensionHandlers(scenario === 'empty' ? [] : demoExtensions()),
     ...backgroundHandlers(state),
+    ...operatorAccessHandlers(state),
     workspace_computer_use_v1: ({ sessionId, enabled }) => {
       const available = computerUseFixture !== undefined && sessionId === computerUseFixture.id;
       if (available && typeof enabled === 'boolean') computerUseEnabled = enabled;

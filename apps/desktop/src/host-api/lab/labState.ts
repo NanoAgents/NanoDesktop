@@ -130,6 +130,8 @@ export interface LabState {
   /** Host v7.2 durable "pause all automations" switch. */
   automationsPaused?: boolean;
   background?: LabBackground;
+  /** Operator access (ADR-107): no port or file exists in the lab. */
+  operatorAccess?: boolean;
   projects: LabProject[];
   harnesses: HarnessSummary[];
   /** Script interpreters this fake machine lacks (v6.2); all are present unless listed. */
