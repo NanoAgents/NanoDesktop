@@ -30,7 +30,7 @@
 | Есть чистое Rust-ядро координации, host выполняет остальную работу | Устойчивый серверный исполнитель графов с областью доступа каждого пользователя |
 | Вебка имеет собственные Hermes workflows и командные задачи | Добавление графов с сохранением владельцев и семантики этих механизмов |
 
-Эти факты проверены в [transport.ts](../../../apps/desktop/src/host-api/transport.ts#L4), [NanoPet.svelte](../../../apps/desktop/src/app/nano/NanoPet.svelte#L42), [ChatView.svelte](../../../apps/desktop/src/app/shell/ChatView.svelte#L179), [контракте тем](../../PLUGINS.md#L256) и [ядре координации](../../../crates/piui-orchestration/src/lib.rs#L1).
+Эти факты проверены в [transport.ts](../../../apps/desktop/src/host-api/transport.ts#L4), `NanoPet.svelte`, [ChatView.svelte](../../../apps/desktop/src/app/shell/ChatView.svelte#L179), [контракте тем](../../PLUGINS.md#L256) и [ядре координации](../../../crates/piui-orchestration/src/lib.rs#L1).
 
 Дополнительно: Desktop API сейчас объявляет `Voice`, `ImageGeneration` и `Avatars` неподдерживаемыми. При этом entitlements уже могут содержать право на аватары. Значит, **право по подписке и техническая готовность клиента — разные проверки**. Новый UI не должен показывать функцию по одному `loggedIn` или названию тарифа. Возможности API (`D:/Projects/NanoAgentProject/NanoAgentProject/Controllers/NanoDesktopApiController.cs:58`), вычисление прав (`D:/Projects/NanoAgentProject/NanoAgentProject/Services/NanoDesktop/NanoDesktopAccountService.cs:300`).
 

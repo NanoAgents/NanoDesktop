@@ -20,6 +20,11 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 - Claude Code, Codex, OpenCode, Gemini CLI, Qwen Code and Antigravity show their logos instead of letters.
 
+### Project colors and icons
+
+- Project colors are easier to tell apart: teal replaces yellow, and a yellow project turns orange.
+- There are 67 more project icons.
+
 ### A quieter chat header
 
 - The animated Nano avatar no longer appears at the top of a chat, and its setting is gone.
