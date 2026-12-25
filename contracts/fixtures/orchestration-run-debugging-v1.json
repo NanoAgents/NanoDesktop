@@ -55,7 +55,9 @@
     "revision": 12,
     "teamName": "Team",
     "pipelineName": "Pipeline",
-    "archived": true
+    "archived": true,
+    "createdAt": "2026-12-25T10:00:00.000Z",
+    "endedAt": "2026-12-25T10:05:00.000Z"
   },
   "pinnedStep": {
     "id": "plan",

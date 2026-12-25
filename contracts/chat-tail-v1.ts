@@ -13,7 +13,7 @@ export interface TailReviewerV1 {
 export type TailStepV1 =
   /** The person's own command, run in the chat's folder. Its exit code is the verdict. */
   | { kind: 'check'; command: string }
-  /** 1 to 3 read-only chats. Their remarks are advice: the author may reject them with a reason. */
+  /** 1 to 4 read-only chats. Their remarks are advice: the author may reject them with a reason. */
   | { kind: 'review'; reviewers: TailReviewerV1[] }
   /** The author finishes the work itself, with the chat's own permissions. */
   | { kind: 'commit' }
@@ -145,7 +145,14 @@ export const CHAT_TAIL_EVENT_V1 = 'piui://chat-tail-v1';
 export const TAIL_REVIEW_HARNESSES_V1 = ['claude-code', 'codex', 'pi', 'nano'] as const;
 /** Every message the application writes to the author starts with this line. */
 export const TAIL_MESSAGE_PREFIX_V1 = 'Next step from Nano Desktop:';
-export const TAIL_MAX_REVIEWERS_V1 = 3;
+/**
+ * The author reads the person's words too ("then review and PR") and would do those steps itself. The
+ * interface ends the message it sends after `start` with a blank line and one such line, the kinds
+ * separated by commas and closed by `]`, and does not show it in the chat:
+ * `[Nano Desktop does these steps after your answer, do not do them yourself: review, commit, pr]`
+ */
+export const TAIL_NOTE_PREFIX_V1 = '[Nano Desktop does these steps after your answer, do not do them yourself:';
+export const TAIL_MAX_REVIEWERS_V1 = 4;
 
 export interface ChatTailHostCommandsV1 {
   chat_tail_command_v1(command: TailCommandV1): Promise<TailResultV1>;

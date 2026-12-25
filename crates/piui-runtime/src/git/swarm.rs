@@ -72,6 +72,60 @@ pub async fn snapshot(runner: &GitRunner, top: &Path, scratch: &Path) -> Result<
     commit_tree(runner, top, &tree, &head, "Project before the swarm").await
 }
 
+/// Where the work of this folder began, for a change nobody took a snapshot
+/// before: the fork from the default branch, or on that branch itself the last
+/// commit, or the pushed one when everything is committed.
+///
+/// # Errors
+///
+/// [`GitError::NoCommits`] before the first commit; a run or git failure.
+pub async fn work_base(runner: &GitRunner, top: &Path) -> Result<String, GitError> {
+    let head = head_commit(runner, top).await?;
+    let fork = async |other: &str| {
+        let output = read(
+            runner,
+            top,
+            args(["merge-base", "HEAD", other]),
+            SMALL_OUTPUT,
+        )
+        .await
+        .ok()?;
+        commit_id(output).ok()
+    };
+    for branch in [
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/main",
+        "refs/remotes/origin/master",
+        "refs/heads/main",
+        "refs/heads/master",
+    ] {
+        let Some(base) = fork(branch).await else {
+            continue;
+        };
+        let clean = succeeded(
+            read(
+                runner,
+                top,
+                args(["status", "--porcelain", "--untracked-files=normal"]),
+                DIFF_OUTPUT_LIMIT,
+            )
+            .await?,
+        )?
+        .stdout
+        .is_empty();
+        let current = read(
+            runner,
+            top,
+            args(["symbolic-ref", "--short", "-q", "HEAD"]),
+            SMALL_OUTPUT,
+        )
+        .await?;
+        let on_default = matches!(current.stdout.trim_ascii(), b"main" | b"master");
+        return Ok(if on_default && !clean { head } else { base });
+    }
+    Ok(head)
+}
+
 /// The index file of a work tree.
 async fn index_of(runner: &GitRunner, top: &Path) -> Result<PathBuf, GitError> {
     let output = succeeded(
@@ -512,6 +566,31 @@ mod tests {
         )
         .await;
         (root, runner, top)
+    }
+
+    #[tokio::test]
+    async fn finished_work_begins_at_the_fork_or_the_last_commit() {
+        let (_root, runner, top) = project().await;
+        let main = head_commit(&runner, &top).await.unwrap();
+        std::fs::write(top.join("a.txt"), "changed\n").unwrap();
+        assert_eq!(work_base(&runner, &top).await.unwrap(), main);
+        git(&runner, &top, &["checkout", "-q", "-b", "feature"]).await;
+        git(
+            &runner,
+            &top,
+            &[
+                "-c",
+                "user.name=t",
+                "-c",
+                "user.email=t@t",
+                "commit",
+                "-qam",
+                "work",
+            ],
+        )
+        .await;
+        std::fs::write(top.join("a.txt"), "more\n").unwrap();
+        assert_eq!(work_base(&runner, &top).await.unwrap(), main);
     }
 
     #[tokio::test]

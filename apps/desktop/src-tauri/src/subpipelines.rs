@@ -509,7 +509,7 @@ fn source_compatible(
 }
 
 /// Child runs of `run_id`'s running sub-pipeline steps (only `step_id` when
-/// given) that are still running: what a cancellation cancels first.
+/// given) that have not ended: what a cancellation cancels first.
 pub(crate) fn running_children(
     workspace: &WorkspaceOrchestration,
     run_id: &str,
@@ -525,10 +525,10 @@ pub(crate) fn running_children(
         .filter(|task| step_id.is_none_or(|id| task.step_id() == id))
         .filter_map(|task| task.execution().map(|execution| execution.id.clone()))
         .filter(|child| {
-            workspace
-                .runs
-                .iter()
-                .any(|run| run.id() == child && run.status() == RunStatus::Running)
+            workspace.runs.iter().any(|run| {
+                run.id() == child
+                    && matches!(run.status(), RunStatus::Running | RunStatus::Uncertain)
+            })
         })
         .collect()
 }

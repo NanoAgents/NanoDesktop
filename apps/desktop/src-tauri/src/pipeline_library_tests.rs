@@ -123,6 +123,42 @@ fn a_damaged_newest_generation_is_skipped() {
 }
 
 #[test]
+fn a_damaged_generation_is_kept_beside_the_library_and_a_newer_one_blocks_writes() {
+    let root = root("preserve");
+    let library = PipelineLibrary::open(&root).expect("opens");
+    library
+        .save_template(draft("Keep", PipelineTemplateScopeV1::Global), NOW)
+        .expect("saves");
+    drop(library);
+    let directory = root.join(DIRECTORY);
+    let kept = |suffix: &str| {
+        fs::read_dir(&directory)
+            .expect("lists")
+            .flatten()
+            .filter(|entry| entry.file_name().to_string_lossy().contains(suffix))
+            .count()
+    };
+    fs::write(generation_path(&directory, 50), b"{cut short").expect("writes damage");
+    drop(PipelineLibrary::open(&root).expect("reopens"));
+    assert_eq!(kept(".json.bad-"), 1);
+
+    let newer = br#"{"version":99,"generation":60}"#;
+    fs::write(generation_path(&directory, 60), newer).expect("writes newer");
+    let locked = PipelineLibrary::open(&root).expect("still starts");
+    assert_eq!(locked.list("ws").expect("lists").0.len(), 1);
+    assert!(
+        locked
+            .save_template(draft("Next", PipelineTemplateScopeV1::Global), LATER)
+            .is_err()
+    );
+    assert_eq!(
+        fs::read(generation_path(&directory, 60)).expect("kept"),
+        newer
+    );
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
 fn template_validation_refuses_bad_drafts() {
     let root = root("validation");
     let library = PipelineLibrary::open(&root).expect("opens");

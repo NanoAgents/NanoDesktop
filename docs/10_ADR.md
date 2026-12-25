@@ -2256,3 +2256,9 @@ an older version. Amends ADR-039. See [the decision](adr/106-platforms-release-i
 
 Protocol 3 adds the project board, teammates and a built-in guide to the operator API, and Settings gets a switch
 that runs it without shell variables or a restart. See [the decision](adr/107-operator-access-board-and-team.md).
+
+## ADR-109 — The tail of a chat
+
+After an agent's answer the host itself runs a check command, asks read-only reviewers, returns their remarks to
+the same chat and has the author commit, open a pull request or, once approved, deploy. Graphs stay for schedules
+and complex schemes. See [the decision](adr/109-chat-tail.md).

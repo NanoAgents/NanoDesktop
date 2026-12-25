@@ -67,6 +67,7 @@ mod session_tools_test_support;
 mod state;
 mod subpipelines;
 mod swarm;
+mod tail;
 mod teammates_api;
 mod terminal;
 mod workspace_api;
@@ -1042,9 +1043,17 @@ pub fn run() -> Result<(), tauri::Error> {
                     .linked_chats()
                     .map_err(|_| std::io::Error::other("Could not load linked chats"))?;
             session_links_service.set_enabled(linked_chats_enabled);
+            let tail_service = tail::TailService::open(
+                app.handle(),
+                &app_data_dir,
+                session_links::SessionLinksService::host(app.handle()),
+                session_links_service.clone(),
+            )
+            .map_err(|_| std::io::Error::other("Could not open the next steps of chats"))?;
             state
                 .workspace
-                .set_session_links_hooks(session_links_service.hooks());
+                .set_session_links_hooks(tail_service.hooks(session_links_service.hooks()));
+            app.manage(tail_service.clone());
             app.manage(session_links_service.clone());
             let board_run_engine = board_runs::BoardRunEngine::default();
             app.manage(board_run_engine.clone());
@@ -1146,6 +1155,7 @@ pub fn run() -> Result<(), tauri::Error> {
                 board_run_engine.start(app.handle().clone());
                 fusion_service.resume();
                 session_links_service.resume();
+                tail_service.resume();
                 subpipeline_engine.start(app.handle().clone());
                 harness_registry_api::start_background_discovery(app.handle().clone());
             }
@@ -1189,6 +1199,7 @@ pub fn run() -> Result<(), tauri::Error> {
             fusion::fusion_command_v1,
             swarm::swarm_command_v1,
             session_links::session_links_command_v1,
+            tail::chat_tail_command_v1,
             teammates_api::teammates_command_v1,
             harness_registry_api::harness_registry_v1,
             harness_connect_api::harness_connect_v1,

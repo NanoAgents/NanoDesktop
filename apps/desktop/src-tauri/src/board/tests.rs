@@ -219,6 +219,29 @@ fn file_store_keeps_three_generations_and_skips_damaged_or_foreign_ones() {
 }
 
 #[test]
+fn file_store_never_replaces_a_board_written_by_a_newer_version() {
+    let root = root();
+    let store = FileBoardStore::open(&root).expect("opens");
+    let board = Board::empty(PROJECT, "2026-09-28T10:00:00.000Z");
+    store.save(&board).expect("saves");
+    let directory = root.join(DIRECTORY).join(PROJECT);
+    let newer = br#"{"version":99,"generation":2}"#;
+    fs::write(generation_path(&directory, 2), newer).expect("writes newer");
+    assert!(
+        store
+            .load(PROJECT)
+            .expect("loads the older board")
+            .is_some()
+    );
+    assert!(store.save(&board).is_err());
+    assert_eq!(
+        fs::read(generation_path(&directory, 2)).expect("kept"),
+        newer
+    );
+    let _ = fs::remove_dir_all(root);
+}
+
+#[test]
 fn workspace_ids_never_escape_the_store_directory() {
     assert_eq!(workspace_directory_name("abc-1_2").unwrap(), "abc-1_2");
     for hostile in ["../evil", "..", "a/b", "a\\b", "x-abc", "C:"] {

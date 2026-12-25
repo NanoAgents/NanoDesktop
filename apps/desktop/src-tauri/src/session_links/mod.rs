@@ -48,6 +48,10 @@ impl SessionLinksService {
     pub(crate) fn set_enabled(&self, enabled: bool) {
         self.broker.set_enabled(enabled);
     }
+    /// The typed session primitives, shared with chat tails.
+    pub(crate) fn host(app: &AppHandle) -> Arc<dyn LinksHost> {
+        Arc::new(TauriLinksHost { app: app.clone() })
+    }
     pub(crate) fn hooks(&self) -> Arc<dyn SessionLinksHooks> {
         Arc::new(self.clone())
     }
@@ -55,10 +59,6 @@ impl SessionLinksService {
         let broker = self.broker.clone();
         tauri::async_runtime::spawn(async move { broker.resume_deliveries().await });
     }
-    #[allow(
-        dead_code,
-        reason = "host entry point reserved for the subsequent branch brief"
-    )]
     pub(crate) async fn adopt_child(
         &self,
         parent: &str,

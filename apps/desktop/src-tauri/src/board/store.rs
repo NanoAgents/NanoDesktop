@@ -7,10 +7,13 @@
 //! into the project folder. Behind [`BoardStore`] so ADR-031 can replace it.
 
 use super::model::{Board, BoardError};
+use crate::orchestration_store::{Generation, read_generation, set_aside};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 const DOCUMENT_VERSION: u32 = 1;
 pub(crate) const DIRECTORY: &str = "boards-v1";
@@ -41,13 +44,19 @@ struct Document {
 /// Generation files in the application data folder.
 pub(crate) struct FileBoardStore {
     root: PathBuf,
+    /// Projects whose board a newer version wrote or that cannot be read:
+    /// nothing is written for them until the next start.
+    read_only: Mutex<BTreeSet<String>>,
 }
 
 impl FileBoardStore {
     pub(crate) fn open(app_data_dir: &Path) -> io::Result<Self> {
         let root = app_data_dir.join(DIRECTORY);
         fs::create_dir_all(&root)?;
-        Ok(Self { root })
+        Ok(Self {
+            root,
+            read_only: Mutex::default(),
+        })
     }
 
     fn directory(&self, workspace_id: &str) -> Result<PathBuf, BoardError> {
@@ -87,6 +96,7 @@ impl BoardStore for FileBoardStore {
             Err(_) => return Err(BoardError::Io),
         };
         let mut newest: Option<(u64, Board)> = None;
+        let mut locked: Option<u64> = None;
         for entry in entries.flatten() {
             let path = entry.path();
             let Some(generation) = generation_from_path(&path) else {
@@ -98,26 +108,41 @@ impl BoardStore for FileBoardStore {
             {
                 continue;
             }
-            let Ok(bytes) = fs::read(&path) else {
-                continue;
-            };
-            let Ok(document) = serde_json::from_slice::<Document>(&bytes) else {
-                continue;
-            };
-            // A damaged or foreign generation is skipped, never partially applied.
-            if document.version != DOCUMENT_VERSION
-                || document.generation != generation
-                || document.board.workspace_id != workspace_id
-            {
-                continue;
+            // A damaged or foreign generation is set aside, never partially applied.
+            match read_generation::<Document>(&path, DOCUMENT_VERSION) {
+                Generation::Read(document)
+                    if document.version == DOCUMENT_VERSION
+                        && document.generation == generation
+                        && document.board.workspace_id == workspace_id =>
+                {
+                    newest = Some((generation, document.board));
+                }
+                Generation::Read(_) | Generation::Damaged if set_aside(&path) => {}
+                _ => locked = locked.max(Some(generation)),
             }
-            newest = Some((generation, document.board));
+        }
+        if locked > newest.as_ref().map(|(generation, _)| *generation) {
+            self.read_only
+                .lock()
+                .map_err(|_| BoardError::Io)?
+                .insert(workspace_id.to_owned());
         }
         Ok(newest.map(|(_, board)| board))
     }
 
     fn save(&self, board: &Board) -> Result<(), BoardError> {
         let directory = self.directory(&board.workspace_id)?;
+        self.load(&board.workspace_id)?;
+        if self
+            .read_only
+            .lock()
+            .map_err(|_| BoardError::Io)?
+            .contains(&board.workspace_id)
+        {
+            return Err(BoardError::Forbidden(
+                "This board was written by a newer version or cannot be read. Restart Nano Desktop or update it.",
+            ));
+        }
         fs::create_dir_all(&directory).map_err(|_| BoardError::Io)?;
         let generation = newest_generation(&directory)
             .checked_add(1)
@@ -149,7 +174,12 @@ fn newest_generation(directory: &Path) -> u64 {
         .map(|entries| {
             entries
                 .flatten()
-                .filter_map(|entry| generation_from_path(&entry.path()))
+                // Set-aside files keep their number: it is never reused.
+                .filter_map(|entry| {
+                    let name = entry.file_name();
+                    let number = name.to_str()?.strip_prefix(GENERATION_PREFIX)?.get(..20)?;
+                    number.parse::<u64>().ok()
+                })
                 .max()
                 .unwrap_or(0)
         })

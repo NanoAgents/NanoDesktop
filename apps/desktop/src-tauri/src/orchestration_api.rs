@@ -559,7 +559,10 @@ impl OrchestrationApiState {
                     .trigger
                     .latest_at_or_before(now)
                     .unwrap_or(next_due);
-                let missed = next_due < host_started_at || nominal_at > next_due;
+                // Later than this, the computer slept through the deadline.
+                let missed = next_due < host_started_at
+                    || nominal_at > next_due
+                    || now - next_due > chrono::Duration::seconds(LATE_SCHEDULE_SECONDS);
                 let active_overlap = schedule_busy(&workspaces[workspace_index], &current);
                 let occurrence_key =
                     occurrence_id(&current.value.id, current.trigger_revision, nominal_at);
@@ -1623,6 +1626,11 @@ pub struct RunSummary {
     /// Hidden from the default run list (v6.4, additive; omitted when false).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub archived: bool,
+    /// Host clock (RFC 3339, additive); absent on runs saved before.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub created_at: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<String>,
 }
 
 pub(crate) struct ScheduleClaim {
@@ -2135,6 +2143,14 @@ pub(crate) fn set_schedule_enabled(
     state: &OrchestrationApiState,
     request: SetScheduleEnabledRequest,
 ) -> Result<ScheduleSnapshot, OrchestrationApiError> {
+    set_schedule_enabled_at(state, request, Utc::now())
+}
+
+pub(crate) fn set_schedule_enabled_at(
+    state: &OrchestrationApiState,
+    request: SetScheduleEnabledRequest,
+    now: DateTime<Utc>,
+) -> Result<ScheduleSnapshot, OrchestrationApiError> {
     validate_workspace_id(&request.workspace_id)?;
     state
         .store
@@ -2167,8 +2183,19 @@ pub(crate) fn set_schedule_enabled(
                             .any(|pipeline| pipeline.value.id == command.value.pipeline_id)
                 })
                 .map(|command| command.revision);
+            // A time that passed while the rule was off does not run it now.
+            let overdue = request.enabled
+                && !schedule.enabled
+                && schedule
+                    .next_due_at
+                    .is_some_and(|due| now - due > chrono::Duration::seconds(ENABLE_GRACE_SECONDS));
+            let next_due_at = if overdue {
+                schedule.value.trigger.first_after(now)
+            } else {
+                schedule.next_due_at
+            };
             // Event rules have no due time; a timed rule without one is spent.
-            let spent = schedule.value.trigger.event().is_none() && schedule.next_due_at.is_none();
+            let spent = schedule.value.trigger.event().is_none() && next_due_at.is_none();
             if request.enabled
                 && (spent
                     || launch_command_revision.is_none()
@@ -2196,6 +2223,7 @@ pub(crate) fn set_schedule_enabled(
                     .ok_or(StoreError::Invalid)?;
                 schedule.enabled = request.enabled;
                 schedule.enabled_launch_command_revision = enabled_launch_command_revision;
+                schedule.next_due_at = next_due_at;
             }
             Ok(schedule.snapshot())
         })
@@ -2617,6 +2645,8 @@ pub(crate) fn orchestration_list_runs(
             team_name: run.definition().team.name.clone(),
             pipeline_name: run.definition().pipeline.name.clone(),
             archived: workspace.archived_run_ids.contains(run.id()),
+            created_at: run.created_at().map(str::to_owned),
+            ended_at: run.ended_at().map(str::to_owned),
         })
         .collect();
     runs.sort_by(|left, right| left.id.cmp(&right.id));
@@ -3072,8 +3102,20 @@ fn schedule_busy(workspace: &WorkspaceOrchestration, schedule: &StoredSchedule) 
                 occurrence
                     .run_id
                     .as_deref()
-                    .is_some_and(|id| run_is_active(&workspace.runs, id))
+                    .and_then(|id| workspace.runs.iter().find(|run| run.id() == id))
+                    .is_some_and(run_is_working)
             }))
+}
+
+/// Active, or uncertain with a step that still works. A run that only has an
+/// unknown outcome left does not hold its automation back.
+pub(crate) fn run_is_working(run: &Run) -> bool {
+    run.status() == RunStatus::Running
+        || (run.status() == RunStatus::Uncertain
+            && run
+                .tasks()
+                .iter()
+                .any(|task| task.status() == TaskStatus::Running))
 }
 
 fn run_is_active(runs: &[Run], run_id: &str) -> bool {
@@ -3081,6 +3123,11 @@ fn run_is_active(runs: &[Run], run_id: &str) -> bool {
         .find(|run| run.id() == run_id)
         .is_some_and(|run| matches!(run.status(), RunStatus::Running | RunStatus::Uncertain))
 }
+
+/// A deadline this much later than planned was missed, not merely late.
+const LATE_SCHEDULE_SECONDS: i64 = 120;
+/// Switching a rule on just after its time still runs it.
+const ENABLE_GRACE_SECONDS: i64 = 60;
 
 /// Longest automation name copied into a run's trigger.
 const MAX_TRIGGER_LABEL_BYTES: usize = 256;
@@ -3975,7 +4022,7 @@ mod graph_tests {
             )
             .unwrap();
             let set = |enabled, revision| {
-                set_schedule_enabled(
+                set_schedule_enabled_at(
                     &state,
                     SetScheduleEnabledRequest {
                         workspace_id: "workspace".into(),
@@ -3983,6 +4030,7 @@ mod graph_tests {
                         expected_revision: revision,
                         enabled,
                     },
+                    DateTime::<Utc>::MIN_UTC,
                 )
                 .unwrap()
             };
@@ -4122,7 +4170,7 @@ mod graph_tests {
         )
         .unwrap();
         assert!(!saved.enabled);
-        let enabled = set_schedule_enabled(
+        let enabled = set_schedule_enabled_at(
             &state,
             SetScheduleEnabledRequest {
                 workspace_id: "workspace".into(),
@@ -4130,6 +4178,7 @@ mod graph_tests {
                 expected_revision: saved.revision,
                 enabled: true,
             },
+            DateTime::<Utc>::MIN_UTC,
         )
         .unwrap();
         let first = state
@@ -4316,7 +4365,7 @@ mod graph_tests {
             },
         )
         .unwrap();
-        let enabled = set_schedule_enabled(
+        let enabled = set_schedule_enabled_at(
             &state,
             SetScheduleEnabledRequest {
                 workspace_id: "workspace".into(),
@@ -4324,6 +4373,7 @@ mod graph_tests {
                 expected_revision: saved.revision,
                 enabled: true,
             },
+            DateTime::<Utc>::MIN_UTC,
         )
         .unwrap();
         assert!(enabled.enabled);
@@ -4393,7 +4443,7 @@ mod graph_tests {
             },
         )
         .unwrap();
-        let enabled = set_schedule_enabled(
+        let enabled = set_schedule_enabled_at(
             &state,
             SetScheduleEnabledRequest {
                 workspace_id: "workspace".into(),
@@ -4401,6 +4451,7 @@ mod graph_tests {
                 expected_revision: saved.revision,
                 enabled: true,
             },
+            DateTime::<Utc>::MIN_UTC,
         )
         .unwrap();
         let now: DateTime<Utc> = "2026-09-09T12:30:00Z".parse().unwrap();
@@ -4461,6 +4512,85 @@ mod graph_tests {
     }
 
     #[test]
+    fn switching_on_and_waking_late_never_run_a_passed_deadline() {
+        let root =
+            std::env::temp_dir().join(format!("piui-schedule-late-{}", uuid::Uuid::new_v4()));
+        let state = OrchestrationApiState::open(&root).unwrap();
+        save_graph(&state, request()).unwrap();
+        let time = |value: &str| value.parse::<DateTime<Utc>>().unwrap();
+        let switch_on = |id: &str, trigger: crate::orchestration_schedule::ScheduleTrigger| {
+            let saved = save_schedule(
+                &state,
+                SaveScheduleRequest {
+                    workspace_id: "workspace".into(),
+                    expected_revision: None,
+                    value: ScheduleDefinition {
+                        id: id.into(),
+                        name: "Late".into(),
+                        launch_command_id: "command".into(),
+                        trigger,
+                        missed_run_policy: MissedRunPolicy::Skip,
+                        overlap_policy: OverlapPolicy::Allow,
+                        inputs: BTreeMap::new(),
+                        board_target: None,
+                    },
+                },
+            )
+            .unwrap();
+            set_schedule_enabled_at(
+                &state,
+                SetScheduleEnabledRequest {
+                    workspace_id: "workspace".into(),
+                    id: id.into(),
+                    expected_revision: saved.revision,
+                    enabled: true,
+                },
+                time("2026-09-09T12:30:00Z"),
+            )
+        };
+        let enabled = switch_on(
+            "hourly",
+            crate::orchestration_schedule::ScheduleTrigger::Interval {
+                every: 1,
+                unit: crate::orchestration_schedule::IntervalUnit::Hours,
+                anchor_at: time("2026-09-09T10:00:00Z"),
+                time_zone: "UTC".into(),
+            },
+        )
+        .unwrap();
+        assert_eq!(enabled.next_due_at, Some(time("2026-09-09T13:00:00Z")));
+        assert!(
+            switch_on(
+                "once",
+                crate::orchestration_schedule::ScheduleTrigger::Once {
+                    at: time("2026-09-09T11:00:00Z"),
+                    time_zone: "UTC".into(),
+                },
+            )
+            .is_err(),
+            "a passed one-time rule cannot be switched on"
+        );
+        // The computer slept past one deadline; no later one has come yet.
+        let late = state
+            .claim_due_schedule(
+                "workspace",
+                "hourly",
+                enabled.revision,
+                time("2026-09-09T13:50:00Z"),
+                time("2026-09-09T12:00:00Z"),
+                None,
+            )
+            .unwrap();
+        assert!(late.run.is_none());
+        assert_eq!(
+            late.schedule.last_occurrence.unwrap().outcome,
+            ScheduleOccurrenceOutcome::SkippedMissed
+        );
+        drop(state);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn durable_schedule_claim_failure_keeps_due_occurrence_unclaimed() {
         let root =
             std::env::temp_dir().join(format!("piui-schedule-claim-io-{}", uuid::Uuid::new_v4()));
@@ -4488,7 +4618,7 @@ mod graph_tests {
             },
         )
         .unwrap();
-        let enabled = set_schedule_enabled(
+        let enabled = set_schedule_enabled_at(
             &state,
             SetScheduleEnabledRequest {
                 workspace_id: "workspace".into(),
@@ -4496,6 +4626,7 @@ mod graph_tests {
                 expected_revision: saved.revision,
                 enabled: true,
             },
+            DateTime::<Utc>::MIN_UTC,
         )
         .unwrap();
 
@@ -4686,7 +4817,7 @@ mod run_input_tests {
         state: &OrchestrationApiState,
         expected_revision: u64,
     ) -> Result<ScheduleSnapshot, OrchestrationApiError> {
-        set_schedule_enabled(
+        set_schedule_enabled_at(
             state,
             SetScheduleEnabledRequest {
                 workspace_id: "workspace".into(),
@@ -4694,6 +4825,7 @@ mod run_input_tests {
                 expected_revision,
                 enabled: true,
             },
+            DateTime::<Utc>::MIN_UTC,
         )
     }
 

@@ -536,6 +536,10 @@ export interface OrchestrationRunV6 {
    * pinned data; without it the snapshot holds no pins.
    */
   readonly usePinnedData?: boolean;
+  /** Additive: host clock, RFC 3339. Absent on runs saved before. */
+  readonly createdAt?: string;
+  /** Absent while the run is running or uncertain. */
+  readonly endedAt?: string;
 }
 
 /**

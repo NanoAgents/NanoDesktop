@@ -345,6 +345,12 @@ impl WorkspaceHost {
         }
     }
 
+    /// Whether the person's own messages still wait for their turn.
+    pub(crate) fn queue_pending(&self, id: &str) -> bool {
+        self.record(id)
+            .is_ok_and(|record| record.composer.pending())
+    }
+
     pub(super) fn drain_queue(&self, id: &str) {
         let host = self.clone();
         let id = id.to_owned();
