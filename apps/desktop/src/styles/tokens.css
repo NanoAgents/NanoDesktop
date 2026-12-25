@@ -596,26 +596,26 @@
 /* Marks: colours a person gives to chats and projects. They are data, not theme tokens, so a palette plugin leaves them alone. */
 :root {
   --piui-mark-red: #f87171;
-  --piui-mark-orange: #fb923c;
+  --piui-mark-orange: #fb9a1f;
   --piui-mark-yellow: #facc15;
   --piui-mark-green: #4ade80;
-  --piui-mark-teal: #2dd4bf;
-  --piui-mark-blue: #60a5fa;
-  --piui-mark-purple: #a78bfa;
-  --piui-mark-pink: #f472b6;
+  --piui-mark-teal: #22d3ee;
+  --piui-mark-blue: #5b8cff;
+  --piui-mark-purple: #c084fc;
+  --piui-mark-pink: #f06ccc;
   --piui-mark-gray: #9ca3af;
   --piui-mark-black: #86868f;
 }
 
 :root[data-theme="light"] {
   --piui-mark-red: #dc2626;
-  --piui-mark-orange: #c2410c;
-  --piui-mark-yellow: #a16207;
+  --piui-mark-orange: #c26a00;
+  --piui-mark-yellow: #847100;
   --piui-mark-green: #15803d;
-  --piui-mark-teal: #0f766e;
+  --piui-mark-teal: #0891b2;
   --piui-mark-blue: #2563eb;
   --piui-mark-purple: #7c3aed;
-  --piui-mark-pink: #db2777;
+  --piui-mark-pink: #d0248f;
   --piui-mark-gray: #6b7280;
   --piui-mark-black: #27272a;
 }
@@ -623,13 +623,13 @@
 @media (prefers-color-scheme: light) {
   :root[data-theme="system"] {
     --piui-mark-red: #dc2626;
-    --piui-mark-orange: #c2410c;
-    --piui-mark-yellow: #a16207;
+    --piui-mark-orange: #c26a00;
+    --piui-mark-yellow: #847100;
     --piui-mark-green: #15803d;
-    --piui-mark-teal: #0f766e;
+    --piui-mark-teal: #0891b2;
     --piui-mark-blue: #2563eb;
     --piui-mark-purple: #7c3aed;
-    --piui-mark-pink: #db2777;
+    --piui-mark-pink: #d0248f;
     --piui-mark-gray: #6b7280;
     --piui-mark-black: #27272a;
   }

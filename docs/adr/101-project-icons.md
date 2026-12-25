@@ -5,8 +5,9 @@ Status: accepted. Extends ADR-064.
 ## Decision
 
 A project wears an icon on a colored badge: eight colors (black, red, orange,
-yellow, green, blue, purple, pink) and 29 Lucide icons, chosen in the project
-settings dialog (name, color, icon, search). The badge replaces the grey folder
+green, teal, blue, purple, pink) and 96 Lucide icons, chosen in the project
+settings dialog (name, color, icon, search). Yellow was brown in the light theme,
+next to red and orange; a saved yellow reads as orange. The badge replaces the grey folder
 in the sidebar and the harness mark on the tabs of that project's chats, so
 chats of different projects differ at a glance. Personal chats and chats of an
 unknown project keep the harness mark. An open chat names its harness in its
@@ -30,7 +31,7 @@ chats get none.
 
 An entry a build does not know (an icon or color added later) is kept apart and
 written back untouched, as before. No storage version changes. The search words
-of each icon, English and Russian, are data in `projectIcons.ts`, not interface
+of each icon, English and Russian, are data in `projectIconSearch.ts`, not interface
 text.
 
 ## Checks
