@@ -515,6 +515,7 @@ async fn single(
             Signals {
                 stop: stopped,
                 answered: Box::new(|| {}),
+                activity: Box::new(|_| {}),
             },
         )
         .await

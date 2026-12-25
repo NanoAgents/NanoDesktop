@@ -1,20 +1,20 @@
 import type {
-  SwarmLevelV1,
-  SwarmRowFactV1,
-  SwarmRunStatusV1,
-  SwarmRunV1,
-  SwarmTaskStatusV1,
-  SwarmTaskV1,
-} from '../../../../../contracts/swarm-v1';
+  SwarmLevelV2,
+  SwarmRowFactV2,
+  SwarmRunStatusV2,
+  SwarmRunV2,
+  SwarmTaskStatusV2,
+  SwarmTaskV2,
+} from '../../../../../contracts/swarm-v2';
 
 export type TaskGroupKind = 'attention' | 'active' | 'queued' | 'done';
-export interface TaskGroup { kind: TaskGroupKind; tasks: SwarmTaskV1[] }
+export interface TaskGroup { kind: TaskGroupKind; tasks: SwarmTaskV2[] }
 
 export const COLLAPSE_AFTER = 12;
 
 const GROUP_ORDER: readonly TaskGroupKind[] = ['attention', 'active', 'queued', 'done'];
 
-function groupOf(status: SwarmTaskStatusV1): TaskGroupKind {
+function groupOf(status: SwarmTaskStatusV2): TaskGroupKind {
   switch (status) {
     case 'failed':
     case 'uncertain':
@@ -35,24 +35,14 @@ function groupOf(status: SwarmTaskStatusV1): TaskGroupKind {
 }
 
 /** Non-empty groups, in the order a person needs them. */
-export function groupTasks(tasks: readonly SwarmTaskV1[]): TaskGroup[] {
-  const groups: Record<TaskGroupKind, SwarmTaskV1[]> = { attention: [], active: [], queued: [], done: [] };
+export function groupTasks(tasks: readonly SwarmTaskV2[]): TaskGroup[] {
+  const groups: Record<TaskGroupKind, SwarmTaskV2[]> = { attention: [], active: [], queued: [], done: [] };
   for (const task of tasks) groups[groupOf(task.status)].push(task);
   return GROUP_ORDER.filter((kind) => groups[kind].length > 0).map((kind) => ({ kind, tasks: groups[kind] }));
 }
 
-/** Shares of the progress bar, 0 to 1. */
-export interface SwarmProgress { done: number; active: number; failed: number; queued: number }
-
-export function progress(run: Pick<SwarmRunV1, 'tasks'>): SwarmProgress {
-  const counts: Record<TaskGroupKind, number> = { attention: 0, active: 0, queued: 0, done: 0 };
-  for (const task of run.tasks) counts[groupOf(task.status)] += 1;
-  const total = run.tasks.length || 1;
-  return { done: counts.done / total, active: counts.active / total, failed: counts.attention / total, queued: counts.queued / total };
-}
-
 /** Whole percents of the level's started attempts by row id; they sum to 100 (largest remainder) or are all 0. */
-export function rowActual(facts: readonly SwarmRowFactV1[], level: SwarmLevelV1): Record<string, number> {
+export function rowActual(facts: readonly SwarmRowFactV2[], level: SwarmLevelV2): Record<string, number> {
   const rows = facts.filter((fact) => fact.level === level);
   const total = rows.reduce((sum, fact) => sum + fact.started, 0);
   if (total === 0) return Object.fromEntries(rows.map((fact) => [fact.rowId, 0]));
@@ -66,9 +56,9 @@ export function rowActual(facts: readonly SwarmRowFactV1[], level: SwarmLevelV1)
   return Object.fromEntries(parts.map((part) => [part.id, part.floor]));
 }
 
-type Run = Pick<SwarmRunV1, 'status'>;
+type Run = Pick<SwarmRunV2, 'status'>;
 
-const ACTIVE: readonly SwarmRunStatusV1[] = ['planning', 'working', 'summing'];
+const ACTIVE: readonly SwarmRunStatusV2[] = ['planning', 'working', 'summing'];
 
 export function canPause(run: Run): boolean {
   return ACTIVE.includes(run.status);
@@ -79,10 +69,10 @@ export function canResume(run: Run): boolean {
 export function canStop(run: Run): boolean {
   return canPause(run) || run.status === 'paused';
 }
-export function canRetry(run: Pick<SwarmRunV1, 'status' | 'tasks'>): boolean {
+export function canRetry(run: Pick<SwarmRunV2, 'status' | 'tasks'>): boolean {
   return !canPause(run) && run.tasks.some((task) => groupOf(task.status) === 'attention');
 }
-export function canApply(run: Pick<SwarmRunV1, 'status' | 'changes'>): boolean {
+export function canApply(run: Pick<SwarmRunV2, 'status' | 'changes'>): boolean {
   return !canStop(run) && !!run.changes && !run.changes.applied && run.changes.files > 0;
 }
 
@@ -110,7 +100,7 @@ export function throttle(action: () => void, interval: number): { (): void; canc
   return call;
 }
 
-export const RUN_STATUS_LABEL: Record<SwarmRunStatusV1, string> = {
+export const RUN_STATUS_LABEL: Record<SwarmRunStatusV2, string> = {
   planning: 'Planning',
   working: 'Working',
   summing: 'Summing up',
@@ -120,7 +110,17 @@ export const RUN_STATUS_LABEL: Record<SwarmRunStatusV1, string> = {
   stopped: 'Stopped',
 };
 
-export const TASK_STATUS_LABEL: Record<SwarmTaskStatusV1, string> = {
+export const RUN_DOT: Record<SwarmRunStatusV2, 'idle' | 'running' | 'waiting' | 'failed' | 'done'> = {
+  planning: 'running',
+  working: 'running',
+  summing: 'running',
+  paused: 'waiting',
+  done: 'done',
+  failed: 'failed',
+  stopped: 'idle',
+};
+
+export const TASK_STATUS_LABEL: Record<SwarmTaskStatusV2, string> = {
   queued: 'Queued',
   running: 'Running',
   checking: 'Checking',
@@ -130,7 +130,7 @@ export const TASK_STATUS_LABEL: Record<SwarmTaskStatusV1, string> = {
   uncertain: 'Uncertain',
 };
 
-export const TASK_DOT: Record<SwarmTaskStatusV1, 'idle' | 'running' | 'waiting' | 'failed' | 'done'> = {
+export const TASK_DOT: Record<SwarmTaskStatusV2, 'idle' | 'running' | 'waiting' | 'failed' | 'done'> = {
   queued: 'idle',
   running: 'running',
   checking: 'running',

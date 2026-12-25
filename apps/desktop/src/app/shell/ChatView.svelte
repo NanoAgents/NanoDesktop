@@ -18,7 +18,7 @@
   import { statusLabel } from '../../features/workspace/workspaceState';
   import { Badge, Button, EmptyState, IconButton, Menu, Skeleton, matchesShortcut, toasts } from '../../lib/ui';
   import type { ConversationMessageAction } from '../../../../../contracts/conversation-presentation-v1';
-  import { SWARM_RUN_PREFIX } from '../../../../../contracts/swarm-v1';
+  import { SWARM_RUN_PREFIX } from '../../../../../contracts/swarm-v2';
   import { WORK_TRANSFER_STATUS_COMMAND } from '../../../../../contracts/work-transfer-status-v1';
   import { HISTORY_MISSING_TEXT } from '../../host-api/workspaceClient';
   import { readWorkspaceHistory } from '../../host-api/workspaceHistory';

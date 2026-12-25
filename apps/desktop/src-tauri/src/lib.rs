@@ -1187,7 +1187,7 @@ pub fn run() -> Result<(), tauri::Error> {
             operator_access::operator_access_v1,
             operator_access::operator_access_set_v1,
             fusion::fusion_command_v1,
-            swarm::swarm_command_v1,
+            swarm::swarm_command_v2,
             session_links::session_links_command_v1,
             teammates_api::teammates_command_v1,
             harness_registry_api::harness_registry_v1,

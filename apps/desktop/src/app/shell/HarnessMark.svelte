@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { HARNESS_LOGOS } from '../harnessLogos';
   import { harnessMeta } from '../harnessMeta';
 
   interface Props {
@@ -9,6 +10,7 @@
   }
   let { kind, size = 18, decorative = true }: Props = $props();
   const meta = $derived(harnessMeta(kind));
+  const logo = $derived(HARNESS_LOGOS[kind]);
 </script>
 
 <span
@@ -20,7 +22,7 @@
   role={decorative ? undefined : 'img'}
   aria-label={decorative ? undefined : meta.label}
   aria-hidden={decorative ? 'true' : undefined}
->{meta.monogram}</span>
+>{#if logo}<svg viewBox="0 0 24 24" fill="currentColor" fill-rule="evenodd" aria-hidden="true"><path d={logo} /></svg>{:else}{meta.monogram}{/if}</span>
 
 <style>
   .mark {
@@ -34,6 +36,10 @@
     color: var(--hue);
     font-weight: var(--piui-weight-semibold);
     line-height: 1;
+  }
+  svg {
+    width: 74%;
+    height: 74%;
   }
   :global(:root[data-theme='light']) .mark {
     color: color-mix(in srgb, var(--hue) 55%, #202020);
