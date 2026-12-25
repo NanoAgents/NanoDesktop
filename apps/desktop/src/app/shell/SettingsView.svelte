@@ -32,6 +32,7 @@
   import { LOCATION_CONTEXT, type LocationHandle } from '../location/context';
   import { interactiveAnswers } from '../interactive/interactiveAnswers.svelte';
   import { sessionLinks } from '../links/sessionLinks.svelte';
+  import { OperatorAccessSetting } from '../settings/operatorAccess.svelte';
   import { remoteMode } from '../nano/remoteMode';
   import type { SettingsSection } from '../workspaceStore.svelte';
   import ExtensionsSettings from '../settings/ExtensionsSettings.svelte';
@@ -58,7 +59,8 @@
   const location = getContext<LocationHandle | undefined>(LOCATION_CONTEXT);
   let receiveWorkOpen = $state(false);
   let settingsQuery = $state('');
-  $effect(() => { if (section === 'general') { void interactiveAnswers.load(); void sessionLinks.loadSettings(); } });
+  const operatorAccess = new OperatorAccessSetting();
+  $effect(() => { if (section === 'general') { void interactiveAnswers.load(); void sessionLinks.loadSettings(); if (!remoteMode) void operatorAccess.load(); } });
 
   const allSections: { id: SettingsSection; label: string; icon: typeof Info }[] = [
     { id: 'general', label: 'General', icon: SlidersHorizontal },
@@ -273,6 +275,28 @@
               checked={sessionLinks.settings.enabled}
               disabled={!sessionLinks.settings.loaded || sessionLinks.settings.readOnly}
               onCheckedChange={(enabled) => void sessionLinks.setEnabled(enabled)}
+            />
+          </div>
+          <div class="row">
+            <div>
+              <strong>{$t('Let agents control Nano Desktop')}</strong>
+              <small>{$t('Any program running under your account can then use it.')}</small>
+              {#if operatorAccess.value?.external}<small>{$t('Turned on when the app was started.')}</small>{/if}
+              {#if operatorAccess.error}<small role="alert">{$t(operatorAccess.error)}</small>{/if}
+              {#if operatorAccess.value?.connectionFile}
+                <span>
+                  <Button size="sm" variant="secondary" onclick={() => void operatorAccess.copyInstructions()}>
+                    {$t(operatorAccess.copied ? 'Copied' : 'Copy instructions for the agent')}
+                  </Button>
+                </span>
+              {/if}
+            </div>
+            <Switch
+              label={$t('Let agents control Nano Desktop')}
+              hideLabel
+              checked={operatorAccess.value?.enabled ?? false}
+              disabled={operatorAccess.value === undefined || operatorAccess.busy || operatorAccess.value.readOnly || operatorAccess.value.external}
+              onCheckedChange={(enabled) => void operatorAccess.set(enabled)}
             />
           </div>
         {/if}

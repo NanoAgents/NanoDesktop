@@ -3,6 +3,8 @@ import net from 'node:net';
 import { readFile, writeFile } from 'node:fs/promises';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { resolve, join } from 'node:path';
+import { existsSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { createRequire } from 'node:module';
 import { randomUUID } from 'node:crypto';
 
@@ -16,12 +18,28 @@ function compatibleParams(method, params) {
   }) };
 }
 
+function protocolOf(method) {
+  if (['help', 'board', 'teammates'].includes(method)) return 3;
+  return ['listSchedules', 'saveSchedule', 'setScheduleEnabled', 'deleteSchedule'].includes(method) ? 2 : 1;
+}
+
+/** The file written while the access is on in Settings, then the Windows starter's. */
+export function defaultConnectionFiles(platform = process.platform, env = process.env, home = homedir()) {
+  const inApp = (base) => join(base, 'dev.piui.desktop', 'operator-api', 'connection.json');
+  if (platform === 'win32') return [
+    ...(env.APPDATA ? [inApp(env.APPDATA)] : []),
+    ...(env.LOCALAPPDATA ? [join(env.LOCALAPPDATA, 'PiUI-agent-api', 'connection.json')] : []),
+  ];
+  if (platform === 'darwin') return [inApp(join(home, 'Library', 'Application Support'))];
+  return [inApp(env.XDG_DATA_HOME || join(home, '.local', 'share'))];
+}
+
 export function callApi(connection, method, params = {}, { signal } = {}) {
   if (!Number.isInteger(connection.port) || connection.port <= 0 || connection.port > 65535 || !/^[a-fA-F0-9]{64}$/.test(connection.token)) {
     return Promise.reject(new Error('Invalid local API connection configuration.'));
   }
   return new Promise((resolveResult, reject) => {
-    const protocol = ['listSchedules', 'saveSchedule', 'setScheduleEnabled', 'deleteSchedule'].includes(method) ? 2 : 1;
+    const protocol = protocolOf(method);
     const socket = net.createConnection({ host: '127.0.0.1', port: connection.port, signal });
     let data = '';
     let completed = false;
@@ -46,7 +64,7 @@ export function callApi(connection, method, params = {}, { signal } = {}) {
     });
     socket.on('error', error => {
       if (error.code === 'ECONNREFUSED') {
-        error.message = 'PiUI operator API is offline (ECONNREFUSED). The saved connection may belong to a previous launch. No request was sent. Do not start a second host: close PiUI normally when its work is finished, then use the PiUI (Operator API) shortcut or scripts/start-agent-api.ps1. After closing, -ClearStaleConnection safely removes the old connection file.';
+        error.message = 'Operator API is offline (ECONNREFUSED): the connection file belongs to a previous launch. No request was sent. Do not start a second host: the person turns the access on in Settings, or restarts with the Windows starter (scripts/start-agent-api.ps1).';
       }
       reject(error);
     });
@@ -88,7 +106,7 @@ async function main(args) {
     return { plan: resolve(output), runId: plan.start.runId, saved: false, started: false };
   }
   const connectionFile = process.env.PIUI_AGENT_API_CONNECTION ??
-    (!process.env.PIUI_AGENT_API_PORT && process.platform === 'win32' && process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'PiUI-agent-api', 'connection.json') : undefined);
+    (process.env.PIUI_AGENT_API_PORT ? undefined : defaultConnectionFiles().find((file) => existsSync(file)));
   const connection = connectionFile ? JSON.parse(await readFile(connectionFile, 'utf8'))
     : { port: Number(process.env.PIUI_AGENT_API_PORT), token: process.env.PIUI_AGENT_API_TOKEN };
   if (command === 'call') {

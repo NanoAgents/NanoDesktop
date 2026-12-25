@@ -1,11 +1,20 @@
 //! Opt-in local operator API. Calls the same typed application commands as the UI.
 //! Authentication is connection-scoped; no web/HTTP or arbitrary Tauri invoke surface.
-use crate::{api, orchestration_api as orchestration, workspace_api as workspace};
+use crate::{
+    api, board, orchestration_api as orchestration, teammates_api, workspace_api as workspace,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::sync::{
+    Arc,
+    atomic::{AtomicBool, Ordering},
+};
 use tauri::{AppHandle, Listener, Manager};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
+
+/// What `help` answers, so an agent without the repository can drive the API.
+const GUIDE: &str = include_str!("agent_api_guide.md");
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
@@ -33,14 +42,7 @@ fn parse<T: serde::de::DeserializeOwned>(protocol: u8, value: Value) -> Result<T
 
 async fn dispatch(app: &AppHandle, request: Request) -> Value {
     let protocol = request.protocol;
-    if !matches!(protocol, 1 | 2) {
-        return failure(protocol, "unsupported-protocol");
-    }
-    let schedule_method = matches!(
-        request.method.as_str(),
-        "listSchedules" | "saveSchedule" | "setScheduleEnabled" | "deleteSchedule"
-    );
-    if schedule_method && protocol < 2 {
+    if !matches!(protocol, 1..=3) || protocol < required_protocol(&request.method) {
         return failure(protocol, "unsupported-protocol");
     }
     // These are typed host functions, NOT arbitrary command names from the client.
@@ -56,7 +58,24 @@ async fn dispatch(app: &AppHandle, request: Request) -> Value {
         "ping" => {
             json!({"protocol":protocol,"ok":true,"result":{"api":"piui-agent","version":protocol}})
         }
+        "help" => json!({"protocol":protocol,"ok":true,"result":{"guide":GUIDE}}),
         "waitRun" => wait_run(app, protocol, args!()).await,
+        "board" => encode(
+            protocol,
+            board::board_command_v1(app.state(), app.state(), app.state(), args!()).await,
+        ),
+        "teammates" => encode(
+            protocol,
+            teammates_api::teammates_command_v1(
+                app.clone(),
+                app.state(),
+                app.state(),
+                app.state(),
+                app.state(),
+                args!(),
+            )
+            .await,
+        ),
         "workspace" => encode(
             protocol,
             workspace::workspace_command_v15(app.clone(), app.state(), args!()).await,
@@ -270,6 +289,15 @@ async fn dispatch(app: &AppHandle, request: Request) -> Value {
     }
 }
 
+/// The oldest protocol that knows `method`.
+fn required_protocol(method: &str) -> u8 {
+    match method {
+        "listSchedules" | "saveSchedule" | "setScheduleEnabled" | "deleteSchedule" => 2,
+        "help" | "board" | "teammates" => 3,
+        _ => 1,
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct WaitRun {
@@ -336,7 +364,12 @@ async fn authenticate(reader: &mut BufReader<TcpStream>, token: &[u8]) -> std::i
         .fold(supplied[64] ^ b'\n', |diff, (a, b)| diff | (a ^ b));
     Ok(difference == 0)
 }
-async fn serve(stream: TcpStream, app: AppHandle, token: &str) -> std::io::Result<()> {
+async fn serve(
+    stream: TcpStream,
+    app: AppHandle,
+    token: &str,
+    revoked: &AtomicBool,
+) -> std::io::Result<()> {
     let mut reader = BufReader::new(stream);
     if !authenticate(&mut reader, token.as_bytes()).await? {
         return Ok(());
@@ -344,6 +377,10 @@ async fn serve(stream: TcpStream, app: AppHandle, token: &str) -> std::io::Resul
     let mut line = String::new();
     // Exactly one LF-framed request per connection. Unicode separators are data.
     if reader.read_line(&mut line).await? == 0 {
+        return Ok(());
+    }
+    // Access switched off while this connection waited: nothing runs.
+    if revoked.load(Ordering::SeqCst) {
         return Ok(());
     }
     let result = match serde_json::from_str::<Request>(&line) {
@@ -394,11 +431,24 @@ impl Server {
         else {
             return Ok(None);
         };
+        Self::bind(port, token).map(Some)
+    }
+    /// Loopback only. Port 0 lets the OS choose.
+    pub(crate) fn bind(port: u16, token: String) -> std::io::Result<Self> {
         let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, port))?;
         listener.set_nonblocking(true)?;
-        Ok(Some(Self { listener, token }))
+        Ok(Self { listener, token })
     }
-    pub fn start(self, app: AppHandle) {
+    pub(crate) fn port(&self) -> std::io::Result<u16> {
+        Ok(self.listener.local_addr()?.port())
+    }
+    /// `revoked` stops requests of connections that are already open; aborting
+    /// the returned task closes the port.
+    pub(crate) fn start(
+        self,
+        app: AppHandle,
+        revoked: Arc<AtomicBool>,
+    ) -> tauri::async_runtime::JoinHandle<()> {
         tauri::async_runtime::spawn(async move {
             let Ok(listener) = TcpListener::from_std(self.listener) else {
                 return;
@@ -406,11 +456,12 @@ impl Server {
             while let Ok((stream, _)) = listener.accept().await {
                 let app = app.clone();
                 let token = self.token.clone();
+                let revoked = revoked.clone();
                 tauri::async_runtime::spawn(async move {
-                    let _ = serve(stream, app, &token).await;
+                    let _ = serve(stream, app, &token, &revoked).await;
                 });
             }
-        });
+        })
     }
 }
 
@@ -435,6 +486,18 @@ mod tests {
             )
             .is_err()
         );
+    }
+    #[test]
+    fn board_and_team_methods_need_protocol_three() {
+        for method in ["help", "board", "teammates"] {
+            assert_eq!(required_protocol(method), 3, "{method}");
+            assert!(
+                GUIDE.contains(&format!("`{method}`")),
+                "{method} is undocumented"
+            );
+        }
+        assert_eq!(required_protocol("saveSchedule"), 2);
+        assert_eq!(required_protocol("ping"), 1);
     }
     #[tokio::test]
     async fn socket_authentication_rejects_other_tokens_and_http() {

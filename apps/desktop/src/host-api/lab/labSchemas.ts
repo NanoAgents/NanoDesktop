@@ -324,6 +324,8 @@ export const setScheduleEnabledSchema = object({ workspaceId: string, id: string
 export const automationsStateSchema = object({});
 export const setAutomationsPausedSchema = object({ paused: boolean });
 export const backgroundSettingsSchema = object({});
+export const operatorAccessSchema = object({});
+export const operatorAccessSetSchema = object({ enabled: boolean });
 export const backgroundUpdateSchema = object({ keepInTray: option(boolean), launchAtLogin: option(boolean) });
 export const trayLabelsSchema = object({
   open: string, pause: string, resume: string, quit: string, tooltip: string, pausedTooltip: string,

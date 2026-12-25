@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
-import { callApi, prepareSystem } from './agent-api.mjs';
+import { callApi, defaultConnectionFiles, prepareSystem } from './agent-api.mjs';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -104,12 +104,16 @@ test('client preserves Unicode separators and surfaces host error without leakin
     ] });
     assert.equal(saveGraph.profiles[0].value.networkAccess, false);
     await assert.rejects(callApi(connection, 'fail'), { code: 'conflict' });
+    await callApi(connection, 'board', { type: 'get', workspaceId: 'workspace' });
+    await callApi(connection, 'teammates', { type: 'list', workspaceId: 'workspace' });
     await assert.rejects(callApi({ ...connection, token: 'invalid' }, 'echo'), /configuration/);
     assert.deepEqual(requests, [
       { method: 'echo', protocol: 1 },
       { method: 'listSchedules', protocol: 2 },
       { method: 'saveGraph', protocol: 1 },
       { method: 'fail', protocol: 1 },
+      { method: 'board', protocol: 3 },
+      { method: 'teammates', protocol: 3 },
     ]);
   } finally { await new Promise(resolve => server.close(resolve)); }
 });
@@ -121,4 +125,12 @@ test('offline connection gives recovery instructions without starting or retryin
   await new Promise(resolve => reservation.close(resolve));
   await assert.rejects(callApi({ port, token: 'a'.repeat(64) }, 'ping'), error =>
     error.code === 'ECONNREFUSED' && error.message.includes('No request was sent') && error.message.includes('Do not start a second host'));
+});
+
+test('finds the connection file of the Settings switch before the Windows starter one', () => {
+  const windows = defaultConnectionFiles('win32', { APPDATA: 'roaming', LOCALAPPDATA: 'local' }, 'home');
+  assert.deepEqual(windows, [join('roaming', 'dev.piui.desktop', 'operator-api', 'connection.json'), join('local', 'PiUI-agent-api', 'connection.json')]);
+  assert.deepEqual(defaultConnectionFiles('linux', {}, 'home'), [join('home', '.local', 'share', 'dev.piui.desktop', 'operator-api', 'connection.json')]);
+  assert.deepEqual(defaultConnectionFiles('linux', { XDG_DATA_HOME: 'data' }, 'home'), [join('data', 'dev.piui.desktop', 'operator-api', 'connection.json')]);
+  assert.deepEqual(defaultConnectionFiles('darwin', {}, 'home'), [join('home', 'Library', 'Application Support', 'dev.piui.desktop', 'operator-api', 'connection.json')]);
 });

@@ -2251,3 +2251,8 @@ See [the decision](adr/104-agent-swarm.md).
 Each platform reads its own update feed first and `latest.json` second. Windows and Linux are published
 as soon as they are built and CI is green; macOS joins the same release later. A feed never goes back to
 an older version. Amends ADR-039. See [the decision](adr/106-platforms-release-independently.md).
+
+## ADR-107 — Operator API: board, team and a switch in Settings
+
+Protocol 3 adds the project board, teammates and a built-in guide to the operator API, and Settings gets a switch
+that runs it without shell variables or a restart. See [the decision](adr/107-operator-access-board-and-team.md).

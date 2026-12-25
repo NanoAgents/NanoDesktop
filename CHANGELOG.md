@@ -6,7 +6,10 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
-No changes yet.
+### Agents that manage the app
+
+- Settings → General has a switch that lets your agent control Nano Desktop, on every system, without a restart; "Copy instructions for the agent" tells it how.
+- Such an agent can now create team members, turn on and set up the project board, and work with its cards.
 
 ## [0.3.47] - 2026-12-25
 

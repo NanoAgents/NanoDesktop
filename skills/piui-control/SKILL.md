@@ -1,6 +1,6 @@
 ---
 name: piui-control
-description: Create, launch, inspect and control PiUI native agents, teams and graph pipelines directly through the local API, without UI automation. Use for executing or managing PiUI systems; portable file authoring alone uses piui-systems.
+description: Create, launch, inspect and control PiUI native agents, teams, the project board and graph pipelines directly through the local API, without UI automation. Use for executing or managing PiUI systems; portable file authoring alone uses piui-systems.
 ---
 
 # PiUI operator
@@ -9,9 +9,10 @@ Work in the user's PiUI checkout (on this installation `D:/Projects/PIUI`). Read
 `docs/AGENT_API.md` for activation, method parameters, retries and recovery. The
 CLI is `node scripts/agent-api.mjs`; it uses the existing desktop host, not a new
 harness. Use the already configured `PIUI_AGENT_API_CONNECTION` or the API port/token
-environment. Do not display credentials. If disabled, enable the built host using
-the documented starter after an ordinary close; do not start another instance
-against live app data. Do not kill the user's running sessions to enable access.
+environment, or the connection file the Settings switch writes. Do not display
+credentials. If disabled, ask the person to turn on Settings → General → "Let
+agents control Nano Desktop"; do not start another instance against live app data
+and do not kill the user's running sessions.
 
 ## Workflow
 
@@ -37,6 +38,13 @@ against live app data. Do not kill the user's running sessions to enable access.
 - On loss of connection, query the saved IDs before retrying. Never generate another
   plan to recover an unknown outcome. Existing IDs/revisions preserve identity;
   duplicate starts are refused. Do not fabricate successful results or history refs.
+
+## Team and board
+
+`call teammates` creates, changes and lists project teammates; `call board` turns
+the board on and manages cards (`call help` shows the parameters). Keep
+`wake.onAssign` at `ask` unless the person wants cards to start paid runs by
+themselves, and accept proposals or pending starts only when they say so.
 
 ## Control and changes
 
