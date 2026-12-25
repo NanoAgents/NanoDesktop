@@ -261,7 +261,7 @@ export async function runShellWebview2Proof({
     home: document.querySelector('#home-title')?.textContent?.trim(),
     legacy: document.querySelector('.view-switch, #workspace-main, aside .utilities') !== null,
     classic: document.querySelector('.project-group, dialog.add-project-modal, .settings-nav') !== null,
-    nav: ['New chat', 'Search', 'Inbox', 'Pipelines', 'Runs', 'Automations', 'More'].every((name) => {
+    nav: ['New chat', 'Search', 'Inbox', 'Pipelines', 'More'].every((name) => {
       const scope = ${rail};
       return scope !== null && [...scope.querySelectorAll('button')].some((button) =>
         button.getAttribute('aria-label')?.startsWith(name) && (name === 'Inbox' || button.textContent?.trim() === ''));
@@ -426,6 +426,7 @@ export async function runShellWebview2Proof({
   // 7. Pipelines open their editor in the new shell.
   await click('Pipelines', rail);
   await waitFor(`document.querySelector('section[aria-label="Pipeline editor"]')`, 'pipeline editor', startupBoundMs);
+  await waitFor(`['Runs', 'Automations'].every((name) => [...document.querySelectorAll('nav[aria-label="Pipelines"] button')].some((button) => button.textContent?.trim().startsWith(name)))`, 'runs and automations tabs');
   checks.push('pipelines-view-default-shell');
 
   // 8. Home keeps a usable composer outside safe mode.

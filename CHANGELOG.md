@@ -6,6 +6,8 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
+No changes yet.
+
 ## [0.3.48] - 2026-12-26
 
 ### Agent Swarm
