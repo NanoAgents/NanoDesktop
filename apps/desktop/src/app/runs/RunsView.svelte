@@ -57,6 +57,12 @@
     if (runId && runId !== runs.selectedRunId && !runs.isDeleted(runId)) void runs.open(runId);
   });
 
+  // The first run opens by itself, without an address: its news is seen here.
+  $effect(() => {
+    const key = RUN_KEY + runs.selectedRunId;
+    if (!runId && attention.unseen.has(key) && document.hasFocus()) untrack(() => attention.markSeen(key));
+  });
+
   const run = $derived(runs.run);
   const views = $derived(run ? stepViews(run) : []);
   const counts = $derived(runCounts(views));

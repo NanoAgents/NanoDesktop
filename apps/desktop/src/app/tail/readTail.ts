@@ -36,6 +36,17 @@ const THEN = word('потом|затем|после\\s+(?:этого|чего)|�
 const NO = word('не|без|пока\\s+не|никак\\p{L}*|don[\'’]?t|do\\s+not|without|no');
 /** Told, not asked: a report, a plan or somebody else's action. */
 const TOLD = word('ты|уже|если|что\\s+(?:по|там|с)|посмотри|глянь|найди|прочитай|изучи|тот|этот|этом|последн\\p{L}*|открыт\\p{L}*|прошл\\p{L}*|моего|моем|already|if|look\\s+at');
+/** Before a step: somebody else does it, or it is only explained. */
+const SPEAK = word('я|мы|объясни|расскажи|напиши|скажи|как\\s+\\p{L}+(?:ть|ти)|i|i[\'’]ll|we|explain|tell|how|why');
+/** "after a commit" says when something happened, not what to do. */
+const AFTER_STEP = new RegExp(`${L}(?:after|после)\\s+(?:(?:a|an|the|each|every|кажд\\p{L}*)\\s+)?(?:commit|pr|pull\\s+request|deploy|ком+ит\\p{L}*|пр|деплоя?|выкатки)${R}`, 'giu');
+const ORDER = 'сделай(?:те)?|сделать|создай(?:те)?|открой(?:те)?|открыть|запусти(?:те)?|отдай|отправь|на|open|create|make|do|run|send|start';
+/** The step word is a thing here ("the commit list", "deploy settings") unless an order stands before it and nothing it names follows. */
+const NOUN = /^(?:ком+ит|commit|пр|pr|пулл?[- ]?реквест\p{L}{0,2}|pull\s+request|деплой|deploy|выкатка|review|code\s+review)$/iu;
+const FOLLOWS = new RegExp(`^(?:\\s*$|\\s*[-–—:()"«»]|\\s+(?:${ORDER}|и|а|в|во|с|со|по|из|от|для|через|потом|сразу|вс[её]|это|изменения|правки|кода|плиз|пожалуйста|прод\\p{L}*|and|then|to|on|in|into|it|this|that|them|all|everything|the|a|my|your|changes|with|by|from|for|against|please|prod|production|staging)${R})`, 'iu');
+const NAMED = new RegExp(`${L}(?:the|this|that|its|кнопк\\p{L}*|списо?к\\p{L}*|страниц\\p{L}*|пол[ея])\\s+$`, 'iu');
+const ORDERED_NAME = new RegExp(`${L}(?:${ORDER})\\s+(?:the|this|that)\\s+$`, 'iu');
+const JOINED = new RegExp(`(?:^|\\s)(?:и|and)\\s+(?:(?:${ORDER})\\s+)?(?:an?\\s+)?$`, 'iu');
 const COUNT: Readonly<Record<string, number>> = {
   два: 2, две: 2, двух: 2, двумя: 2, двое: 2, оба: 2, пару: 2, two: 2,
   три: 3, трех: 3, трёх: 3, тремя: 3, трое: 3, three: 3, четыре: 4, четырех: 4, четырёх: 4, четырьмя: 4, four: 4,
@@ -88,6 +99,19 @@ function clauses(text: string): Clause[] {
   return found;
 }
 
+/** Where the clause orders this step, or -1. */
+function orderedAt(kind: Kind, clause: string): number {
+  if (kind === 'check') return clause.search(STEP.check);
+  for (const match of clause.matchAll(new RegExp(STEP[kind].source, 'giu'))) {
+    const before = clause.slice(0, match.index);
+    const after = clause.slice(match.index + match[0].length);
+    const thing = NOUN.test(match[0]) && (!FOLLOWS.test(after) || (NAMED.test(before) && !ORDERED_NAME.test(before)));
+    // "review codex", "review 2 agents": whose review it is follows the word.
+    if (!thing || (kind === 'review' && (clause.search(COUNTED) >= 0 || names(clause).length > 0))) return match.index;
+  }
+  return -1;
+}
+
 const words = (text: string): number => text.split(/\s+/u).filter((item) => /\p{L}{2}/u.test(item)).length;
 
 /**
@@ -99,20 +123,20 @@ export function readTail(text: string): TailIntent | undefined {
   const intent: TailIntent = {};
   let work = false;
   let chained = false;
-  for (const { text: clause, question } of clauses(text)) {
+  for (const { text: said, question } of clauses(text)) {
+    const clause = said.replace(AFTER_STEP, ' ').trim();
     const command = COMMAND.exec(clause);
-    const kinds = KINDS.filter((kind) => STEP[kind].test(clause) || (kind === 'check' && command !== null));
+    const kinds = KINDS.filter((kind) => orderedAt(kind, clause) >= 0 || (kind === 'check' && command !== null));
     const ordered = THEN.test(clause);
-    const refused = question || NO.test(clause) || TOLD.test(clause);
+    const first = Math.min(...kinds.map((kind) => orderedAt(kind, clause)).filter((at) => at >= 0), command?.index ?? Infinity);
+    const lead = clause.slice(0, first);
+    const refused = question || NO.test(clause) || TOLD.test(clause) || SPEAK.test(lead.split(/\s(?:и|and)\s/iu).at(-1)!);
     if (kinds.length === 0 || refused) {
       if (words(clause) >= 2) { work = true; chained = false; }
       continue;
     }
     // The clause itself may hold the work: "сделай фильтр и закоммить".
-    const first = Math.min(...kinds.map((kind) => clause.search(STEP[kind])).filter((at) => at >= 0), command?.index ?? Infinity);
-    const lead = clause.slice(0, first);
-    const joined = /(?:^|\s)(?:и|and)\s+(?:\p{L}+\s+)?$/iu.test(lead);
-    const own = !ordered && joined && words(lead) >= 3;
+    const own = !ordered && JOINED.test(lead) && words(lead) >= 3;
     const staffed = kinds.includes('review') && work && (clause.search(COUNTED) >= 0 || names(clause).length > 0);
     if (!((work && (ordered || chained || staffed)) || own)) { work = work || words(clause) >= 2; continue; }
     work = true;
@@ -120,7 +144,7 @@ export function readTail(text: string): TailIntent | undefined {
     for (const kind of kinds) {
       if (kind === 'check') intent.check ??= command ? { command: command[1]!.trim() } : {};
       else if (kind === 'review') intent.review ??= { names: names(clause), count: Math.max(count(clause), names(clause).length) };
-      else if (kind === 'deploy') intent.deploy ??= clause.slice(clause.search(STEP.deploy)).trim();
+      else if (kind === 'deploy') intent.deploy ??= clause.slice(orderedAt('deploy', clause)).trim();
       else intent[kind] = true;
     }
   }

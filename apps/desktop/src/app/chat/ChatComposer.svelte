@@ -47,7 +47,7 @@
   import { teammates } from '../team/teammatesStore.svelte';
   import { remoteMode } from '../nano/remoteMode';
   import { interfaceMode } from '../shell/interfaceMode.svelte';
-  import { withoutNote } from '../tail/tailMessage';
+  import { keepNote, withoutNote } from '../tail/tailMessage';
   import { lazyTail } from '../tail/lazyTail.svelte';
   import type { TailContext } from '../tail/tailDraft.svelte';
   import { btwQuestion, startBranch } from '../branch/branchChat';
@@ -729,8 +729,16 @@
     const known = userBlockIds(snapshot.blocks);
     const sent = await action({ type: 'promote', sessionId, requestId: item.id });
     if (sent && !composer?.queue.items.some((queued) => queued.id === item.id)) {
-      steerEchoes.add(sessionId, { id: item.id, text: item.text, images: item.attachments?.length ?? 0, known });
+      steerEchoes.add(sessionId, { id: item.id, text: withoutNote(item.text), images: item.attachments?.length ?? 0, known });
     }
+  }
+
+  /** The steps sent with a message leave with it, unless it may have reached the agent. */
+  async function removeQueued(item: ComposerSnapshot['queue']['items'][number]): Promise<void> {
+    const target = sessionId;
+    const removed = await action({ type: 'remove', sessionId: target, requestId: item.id });
+    const tails = lazyTail.code?.tails;
+    if (removed && item.status !== 'uncertain' && withoutNote(item.text) !== item.text && tails?.get(target)?.state === 'armed') await tails.withdraw(target);
   }
 
   const lastQueued = $derived(queue.filter((item) => item.status === 'queued').at(-1));
@@ -855,7 +863,7 @@
                 onclick={async () => {
                   // A queued message that carries images may lose its words, as a new one may be sent without any.
                   const edited = editText.trim() ? editText : $t(item.attachments?.length === 1 ? 'See the attached image.' : 'See the attached images.');
-                  if (await action({ type: 'edit', sessionId, requestId: item.id, text: edited })) closeEditor(item.id);
+                  if (await action({ type: 'edit', sessionId, requestId: item.id, text: keepNote(item.text, edited) })) closeEditor(item.id);
                 }}>{$t('Save')}</Button
               >
             </div>
@@ -897,7 +905,7 @@
                 <IconButton
                   size="sm"
                   label={item.status === 'uncertain' ? $t('Dismiss after checking history') : $t('Remove')}
-                  onclick={() => void action({ type: 'remove', sessionId, requestId: item.id })}><X /></IconButton
+                  onclick={() => void removeQueued(item)}><X /></IconButton
                 >
               {/if}
             </div>

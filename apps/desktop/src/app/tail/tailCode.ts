@@ -6,7 +6,7 @@ import { TAIL_ERROR_COPY, tails } from './tails.svelte';
 
 export { default as TailSteps } from './TailSteps.svelte';
 export { default as TailAdd } from './TailAdd.svelte';
-export { prepareTail } from './tailDraft.svelte';
+export { prepareTail, tailDraft } from './tailDraft.svelte';
 export { tails, withNote };
 
 /** Arms the steps right before the message. Throws the reason of a refusal. */

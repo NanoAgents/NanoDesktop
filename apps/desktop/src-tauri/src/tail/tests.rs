@@ -32,6 +32,9 @@ struct Data {
     folder: u32,
     edits: bool,
     git: bool,
+    /// Commits made; a commit step makes one unless it is refused.
+    commits: u32,
+    refused: bool,
     limit: Option<DateTime<Utc>>,
 }
 
@@ -148,7 +151,12 @@ impl LinksHost for Fake {
         Ok(self.data().turns[id].subscribe())
     }
     fn send(&self, id: String, text: String, _: PromptMode) -> HostFuture<Result<(), HostError>> {
-        self.data().sent.push((id.clone(), text));
+        let mut data = self.data();
+        if text.contains("Commit the work") && !data.refused {
+            data.commits += 1;
+        }
+        data.sent.push((id.clone(), text));
+        drop(data);
         self.turn(&id);
         Box::pin(async { Ok(()) })
     }
@@ -188,6 +196,10 @@ impl TailHost for Fake {
             .git
             .then(|| format!("{}@{}", data.folder, uuid::Uuid::new_v4()));
         Box::pin(async { Ok(commit) })
+    }
+    fn head(&self, _: String) -> HostFuture<Option<String>> {
+        let head = format!("commit {}", self.data().commits);
+        Box::pin(async { Some(head) })
     }
     fn work_base(&self, _: String) -> HostFuture<Option<String>> {
         Box::pin(async { Some("base".into()) })
@@ -503,6 +515,32 @@ async fn words_after_stop_are_not_taken_for_the_stopped_step() {
 }
 
 #[tokio::test]
+async fn a_commit_nobody_made_is_not_counted() {
+    let bench = Bench::new();
+    bench.fake.data().refused = true;
+    bench.fake.says(CHAT, "Done.");
+    bench.fake.says(CHAT, "You denied the command.");
+    bench.write(vec![Step::Commit {}]).await;
+    bench.needs(Reason::NotDone).await;
+    bench.fake.data().refused = false;
+    bench.fake.says(CHAT, "Committed.");
+    bench.tails.resume(CHAT, false).await.unwrap();
+    bench.done().await;
+
+    // Claude Code runs no commands here at all.
+    let bench = Bench::new();
+    let mode = PermissionMode::WorkspaceWrite;
+    {
+        let mut data = bench.fake.data();
+        data.sessions.get_mut(CHAT).unwrap().permission_mode = mode;
+    }
+    let start = |steps| bench.tails.start(CHAT, steps, When::AfterTurn, false);
+    let refused = start(vec![Step::Commit {}]).await;
+    assert_eq!(refused.unwrap_err(), ErrorCode::CommandsRefused);
+    assert!(start(vec![check(), review(1)]).await.is_ok());
+}
+
+#[tokio::test]
 async fn a_turn_that_failed_during_a_pause_is_not_taken_for_finished_work() {
     let bench = Bench::new();
     bench.write(vec![check()]).await;
@@ -554,7 +592,7 @@ async fn an_interrupted_second_reading_is_not_skipped() {
 #[tokio::test]
 async fn a_usage_limit_is_waited_out_in_the_same_chat() {
     let bench = Bench::new();
-    bench.fake.data().limit = Some(Utc::now() + TimeDelta::milliseconds(200));
+    bench.fake.data().limit = Some(Utc::now() + TimeDelta::seconds(1));
     bench.fake.reply(CHAT, TurnOutcome::Failed, "");
     bench.fake.says(CHAT, "Done.");
     bench.fake.data().checks = [Ok(None)].into();

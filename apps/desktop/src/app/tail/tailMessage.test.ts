@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { TAIL_MESSAGE_PREFIX_V1 } from '../../../../../contracts/chat-tail-v1';
 import { buildMessageControls, messageText } from '../branch/messageActions';
-import { serviceMessage, withNote, withoutNote } from './tailMessage';
+import { keepNote, serviceMessage, withNote, withoutNote } from './tailMessage';
 
 describe('messages of the next steps', () => {
   const steps = [{ kind: 'check' as const, command: 'pnpm test' }, { kind: 'commit' as const }];
@@ -11,6 +11,13 @@ describe('messages of the next steps', () => {
     expect(sent).toMatch(/^Do it, then commit\n\n\[Nano Desktop .*: check, commit\]$/);
     expect(withoutNote(sent)).toBe('Do it, then commit');
     expect(withNote('Plain', undefined)).toBe('Plain');
+  });
+
+  it('keeps the images listed after the note, and the note of an edited message', () => {
+    const sent = withNote('Look', steps);
+    expect(withoutNote(`${sent}\n[image]\n[image]`)).toBe('Look\n[image]\n[image]');
+    expect(keepNote(sent, 'Look here')).toBe(withNote('Look here', steps));
+    expect(keepNote('Plain', 'Other')).toBe('Other');
   });
 
   it('keeps a message that only quotes the note', () => {

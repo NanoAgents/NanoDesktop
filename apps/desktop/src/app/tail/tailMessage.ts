@@ -8,7 +8,14 @@ export function withNote(text: string, steps: readonly TailStepV1[] | undefined)
 /** The person's own words of a message: what the chat shows, copies and names itself after. */
 export function withoutNote(text: string): string {
   const at = text.lastIndexOf(TAIL_NOTE_PREFIX_V1);
-  return at >= 0 && /^[a-z, ]*\]\s*$/u.test(text.slice(at + TAIL_NOTE_PREFIX_V1.length)) ? text.slice(0, at).trimEnd() : text;
+  // The bridges list a message's images after its last line.
+  const rest = at >= 0 ? /^[a-z, ]*\]\s*?((?:\n\[image\])*)\s*$/u.exec(text.slice(at + TAIL_NOTE_PREFIX_V1.length)) : null;
+  return rest ? text.slice(0, at).trimEnd() + rest[1]! : text;
+}
+
+/** An edited message with the note the queued one was sent with. */
+export function keepNote(queued: string, edited: string): string {
+  return edited + queued.slice(withoutNote(queued).length);
 }
 
 /** The host's messages by their first words (`src-tauri/src/tail/words.rs`). */

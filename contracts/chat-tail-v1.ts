@@ -43,6 +43,8 @@ export type TailReasonV1 =
   | 'nothing-changed'
   | 'author-failed'
   | 'author-stopped'
+  /** The commit or the pull request is not there after the agent's answer. */
+  | 'not-done'
   /** The command still fails after two rounds of fixes. */
   | 'check-failed'
   /** The command could not be started or did not end in time. */
@@ -132,6 +134,8 @@ export type TailErrorCodeV1 =
   | 'no-git'
   /** This agent cannot be limited to reading. */
   | 'reviewer-unsupported'
+  /** The chat's permissions refuse every command, so its agent cannot commit, open a PR or deploy. */
+  | 'commands-refused'
   | 'busy'
   | 'read-only'
   | 'io'

@@ -16,7 +16,7 @@ import {
 
 export * from '../../../../contracts/chat-tail-v1';
 
-const errorCodes: readonly TailErrorCodeV1[] = ['invalid', 'unknown-session', 'not-allowed', 'no-git', 'reviewer-unsupported', 'busy', 'read-only', 'io', 'unavailable'];
+const errorCodes: readonly TailErrorCodeV1[] = ['invalid', 'unknown-session', 'not-allowed', 'no-git', 'reviewer-unsupported', 'commands-refused', 'busy', 'read-only', 'io', 'unavailable'];
 const stepOrder: readonly TailStepV1['kind'][] = ['check', 'review', 'commit', 'pr', 'deploy'];
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const text = (value: unknown): value is string => typeof value === 'string' && value.trim().length > 0;
@@ -60,7 +60,7 @@ export function isTail(value: unknown): value is TailV1 {
     && oneOf(value.state, ['armed', 'running', 'paused', 'needs-you', 'done', 'stopped'])
     && steps(value.steps) && count(value.step) && value.step <= value.steps.length && count(value.round)
     && maybe(value.activity, (item) => oneOf(item, ['author', 'checking', 'reviewing', 'fixing', 'finishing', 'limit']))
-    && maybe(value.reason, (item) => oneOf(item, ['question', 'nothing-changed', 'author-failed', 'author-stopped', 'check-failed', 'check-unavailable', 'remarks-left', 'review-failed', 'deploy', 'restarted', 'unavailable']))
+    && maybe(value.reason, (item) => oneOf(item, ['question', 'nothing-changed', 'author-failed', 'author-stopped', 'not-done', 'check-failed', 'check-unavailable', 'remarks-left', 'review-failed', 'deploy', 'restarted', 'unavailable']))
     && Array.isArray(value.reviews) && value.reviews.every(review)
     && maybe(value.check, (item) => isRecord(item) && typeof item.ok === 'boolean' && maybe(item.output, isString))
     && maybe(value.changedFiles, count) && maybe(value.url, text) && maybe(value.resumesAt, time)

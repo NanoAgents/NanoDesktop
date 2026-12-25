@@ -261,6 +261,13 @@ impl TailHost for Host {
             }
         })
     }
+    fn head(&self, session_id: String) -> HostFuture<Option<String>> {
+        let app = self.app.clone();
+        Box::pin(async move {
+            let (runner, top) = repository(&app, &session_id).await?;
+            git::head_commit(&runner, &top).await.ok()
+        })
+    }
     fn work_base(&self, session_id: String) -> HostFuture<Option<String>> {
         let app = self.app.clone();
         Box::pin(async move {

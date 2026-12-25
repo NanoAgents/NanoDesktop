@@ -1063,7 +1063,11 @@
 
   /** Clear only this acknowledged request, including across navigation away. */
   function captureDraftAcknowledgement(): () => void {
-    return store.captureDraftAcknowledgement(DRAFT_KEY);
+    const acknowledge = store.captureDraftAcknowledgement(DRAFT_KEY);
+    return () => {
+      acknowledge();
+      lazyTail.code?.tailDraft(DRAFT_KEY).clear();
+    };
   }
 
   async function place(value: string, position: number): Promise<void> {
@@ -1311,16 +1315,19 @@
     const images = attachments.images;
     const acknowledgeDraft = captureDraftAcknowledgement();
     try {
-      const steps = await lazyTail.code?.prepareTail(tailContext);
-      await store.startChat({
-        ...(steps ? { beforeSend: (id: string) => lazyTail.code!.beginNewTail(id, steps, DRAFT_KEY) } : {}),
+      const request = {
         workspaceId,
         harness,
         model,
         permissionMode,
         thinkingLevel: thinkingLevel || undefined,
-        serviceTier: model?.supportsFast ? (fast ? 'fast' : undefined) : undefined,
-        // The picks above are read before this wait.
+        serviceTier: model?.supportsFast ? (fast ? 'fast' as const : undefined) : undefined,
+      };
+      const steps = await lazyTail.code?.prepareTail(tailContext);
+      await store.startChat({
+        ...(steps ? { beforeSend: (id: string) => lazyTail.code!.beginNewTail(id, steps, DRAFT_KEY) } : {}),
+        // The picks are read before the first wait.
+        ...request,
         text: await message,
         ...(title ? { title } : {}),
         ...(images.length ? { attachments: images } : {}),
@@ -1498,10 +1505,13 @@
     {permissionMode}
     permissions={permissionItems}
     worktree={!usesPipeline && !multiMode && !remoteMode}
-    permissionsApply={!multiMode && !usesPipeline}
+    permissionsApply={!multiMode && (!usesPipeline || barDetail?.reply !== undefined)}
     permissionsNote={usesPipeline && !multiMode ? 'Each step has its own permissions.' : undefined}
     disabled={store.safeMode}
-    onWorkspace={(value) => (workspaceId = value)}
+    onWorkspace={(value) => {
+      if (value !== workspaceId) lazyTail.code?.tailDraft(DRAFT_KEY).moved();
+      workspaceId = value;
+    }}
     onPermission={(value) => {
       permissionMode = value;
       remember();

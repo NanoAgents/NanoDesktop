@@ -9,6 +9,7 @@ export const TAIL_ERROR_COPY: Readonly<Record<TailErrorCodeV1, string>> = {
   'not-allowed': 'This chat cannot have next steps.',
   'no-git': 'A review needs a git repository with at least one commit.',
   'reviewer-unsupported': 'This agent cannot be limited to reading.',
+  'commands-refused': 'The permissions of this chat refuse the commands these steps need.',
   busy: 'The next steps of this chat are still running.',
   'read-only': 'Next steps are off in safe mode.',
   io: 'The next steps could not be saved.',

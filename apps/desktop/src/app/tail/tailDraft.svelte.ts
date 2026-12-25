@@ -37,6 +37,12 @@ export class TailDraft {
     }));
   }
 
+  /** Another project: its check command is not this one's. */
+  moved(): void {
+    const { check: _, ...rest } = this.manual;
+    this.manual = rest;
+  }
+
   clear(): void {
     this.manual = {};
     this.opened = undefined;
@@ -87,9 +93,13 @@ export function planInput(context: TailContext): PlanInput {
   const project = tails.project(context.workspaceId);
   const said = context.text.trim() !== '';
   // Words to a chat whose steps already wait are an answer, not a new list.
-  const waiting = context.sessionId !== undefined && ['paused', 'needs-you'].includes(tails.get(context.sessionId)?.state ?? '');
+  const tail = context.sessionId === undefined ? undefined : tails.get(context.sessionId);
+  const waiting = tail !== undefined && ['paused', 'needs-you'].includes(tail.state);
+  const read = said ? readTail(context.text) : undefined;
+  // The words replace the steps that wait only when none of those is lost.
+  const complete = !waiting || (read !== undefined && tail.steps.slice(tail.step).every((step) => read[step.kind] !== undefined));
   return {
-    intent: said ? readTail(context.text) : undefined,
+    intent: complete ? read : undefined,
     always: said && !waiting ? project?.always : undefined,
     manual: tailDraft(context.scope).manual,
     checks: project?.checks ?? [],

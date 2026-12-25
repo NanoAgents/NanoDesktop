@@ -180,16 +180,13 @@
     })),
   );
   const permissionItems = $derived<PickerItem<PermissionMode>[]>(([
-
     { value: 'native', label: $t('Harness default'), description: $t('Use the permissions configured in the harness') },
     { value: 'read-only', label: $t('Read only'), description: $t('The agent can read but not change files') },
     { value: 'workspace-write', label: $t('Edit project'), description: $t('Changes limited to the project folder') },
     { value: 'full-access', label: $t('Full access'), description: $t('No native restrictions — use with care') },
   ] satisfies PickerItem<PermissionMode>[]).filter((item) => !harness || harnessConfiguration(harness).permissionModes.includes(item.value)));
-  // An agent that lacks the chosen mode falls back to asking: never to more rights than were chosen.
-  $effect(() => {
-    if (harness && !profileLoading && !harnessConfiguration(harness).permissionModes.includes(permissionMode)) permissionMode = 'native';
-  });
+  // An agent that lacks the chosen mode waits for a new choice: its own default may allow more.
+  const permissionChosen = $derived(!harness || harnessConfiguration(harness).permissionModes.includes(permissionMode));
   const commandItems = $derived<PickerItem[]>(
     commands.map((command) => {
       const detail = chatPipelines.detailFor(workspaceId, command.id);
@@ -204,7 +201,7 @@
 
   const stepValid = $derived.by(() => {
     if (step === 0) return name.trim().length > 0 && problem === undefined && [...avatar.trim()].length >= 1 && [...avatar.trim()].length <= 8 && [...role].length <= MAX_TEAMMATE_ROLE_CHARS;
-    if (step === 1) return kind === 'simple' ? Boolean(harness) && Boolean(model ?? modelKey) && !profileLoading : Boolean(launchCommandId);
+    if (step === 1) return kind === 'simple' ? Boolean(harness) && Boolean(model ?? modelKey) && !profileLoading && permissionChosen : Boolean(launchCommandId);
     return maxConcurrentRuns >= 1 && maxConcurrentRuns <= 8 && (cardInput === '' || textInputs.some((input) => input.name === cardInput) || kind === 'simple');
   });
 
@@ -452,7 +449,7 @@
           {#snippet trigger(props)}
             <button type="button" class="chip" {...props} aria-label={$t('Permissions')}>
               <ShieldCheck size={14} />
-              <span>{permissionItems.find((item) => item.value === permissionMode)?.label}</span>
+              <span>{permissionItems.find((item) => item.value === permissionMode)?.label ?? $t('Choose permissions')}</span>
               <ChevronDown size={12} />
             </button>
           {/snippet}

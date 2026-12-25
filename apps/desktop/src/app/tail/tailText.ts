@@ -44,6 +44,7 @@ export function tailStatus(tail: TailV1, t: Translate, time: (iso: string) => st
         case 'question': return t('The agent asks you');
         case 'nothing-changed': return t('No files changed');
         case 'author-failed': return t('The agent’s turn failed');
+        case 'not-done': return t('The agent did not finish this step');
         case 'author-stopped': return t('You stopped the agent');
         case 'check-failed': return t('{0} still fails', [command]);
         case 'check-unavailable': return t('{0} did not start or finish', [command]);

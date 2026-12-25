@@ -18,7 +18,7 @@ test.describe('shell navigation', () => {
 
     await lab.openRuns();
     await expect(lab.tab('Runs')).toHaveAttribute('aria-current', 'page');
-    await expect(lab.nav('Pipelines')).not.toHaveAttribute('aria-current', 'page');
+    await expect(lab.nav('Pipelines')).toHaveAttribute('aria-current', 'page');
 
     await lab.openAutomations();
     await expect(lab.tab('Automations')).toHaveAttribute('aria-current', 'page');

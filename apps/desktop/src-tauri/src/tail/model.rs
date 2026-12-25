@@ -116,6 +116,7 @@ pub(crate) enum Reason {
     NothingChanged,
     AuthorFailed,
     AuthorStopped,
+    NotDone,
     CheckFailed,
     CheckUnavailable,
     RemarksLeft,
@@ -191,6 +192,9 @@ pub(crate) struct Document {
     pub base: Option<String>,
     /// The folder the reviewers read last.
     pub reviewed: Option<String>,
+    /// The last commit before the author was asked to commit.
+    #[serde(default)]
+    pub head: Option<String>,
     /// What the author was doing when it stopped or a limit hit.
     pub author: Option<Activity>,
     /// The author's turn still to be read follows this one. A restarted chat
@@ -391,6 +395,7 @@ pub(crate) enum ErrorCode {
     NotAllowed,
     NoGit,
     ReviewerUnsupported,
+    CommandsRefused,
     Busy,
     ReadOnly,
     Io,
@@ -405,6 +410,9 @@ impl ErrorCode {
             Self::NotAllowed => "This chat cannot have next steps.",
             Self::NoGit => "A review needs a git repository with at least one commit.",
             Self::ReviewerUnsupported => "This agent cannot be limited to reading.",
+            Self::CommandsRefused => {
+                "The permissions of this chat refuse the commands these steps need."
+            }
             Self::Busy => "This chat already has steps in progress.",
             Self::ReadOnly => "Next steps are unavailable in safe mode.",
             Self::Io => "The steps could not be saved. Nothing was changed.",

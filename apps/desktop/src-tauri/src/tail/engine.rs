@@ -34,6 +34,8 @@ pub(crate) trait TailHost: LinksHost {
     fn adopt(&self, parent: String, child: String) -> HostFuture<()>;
     /// The chat's folder as one commit. `None` outside git or before the first commit.
     fn snapshot(&self, session_id: String) -> HostFuture<Result<Option<String>, ()>>;
+    /// The last commit of the chat's folder.
+    fn head(&self, session_id: String) -> HostFuture<Option<String>>;
     /// Where finished work began, when no snapshot was taken before it.
     fn work_base(&self, session_id: String) -> HostFuture<Option<String>>;
     /// Changed files and the patch between two snapshots.
@@ -271,6 +273,19 @@ impl Tails {
         if reviewers.iter().any(|reviewer| !reviews(reviewer.harness)) {
             return Err(ErrorCode::ReviewerUnsupported);
         }
+        // Claude Code runs no command in these modes, not even an allowed one.
+        let refuses = match info.permission_mode {
+            PermissionMode::ReadOnly => true,
+            PermissionMode::WorkspaceWrite => info.harness == HarnessKind::ClaudeCode,
+            _ => false,
+        };
+        if refuses
+            && steps
+                .iter()
+                .any(|step| matches!(step, Step::Commit {} | Step::Pr {} | Step::Deploy { .. }))
+        {
+            return Err(ErrorCode::CommandsRefused);
+        }
         if when == When::Now
             && !matches!(info.state, LinkedChatState::Idle | LinkedChatState::Closed)
         {
@@ -318,11 +333,13 @@ impl Tails {
                 ended_at: None,
             },
             base: match (when, now) {
-                (When::AfterTurn, Ok(base)) => base,
-                (When::Now, Ok(Some(_))) => host.work_base(session_id.to_owned()).await,
+                // Work already under way began before this moment.
+                (When::AfterTurn, Ok(base)) if info.state != LinkedChatState::Running => base,
+                (_, Ok(Some(_))) => host.work_base(session_id.to_owned()).await,
                 _ => None,
             },
             reviewed: None,
+            head: None,
             author: None,
             check_fixes: 0,
             turn: (when == When::AfterTurn).then_some(generation),
@@ -565,6 +582,7 @@ impl Tails {
                     | Reason::NothingChanged
                     | Reason::AuthorFailed
                     | Reason::AuthorStopped
+                    | Reason::NotDone
                     | Reason::Restarted),
                 ),
             ) => {
@@ -724,6 +742,8 @@ impl Drive {
                 Step::Review { .. } => self.review().await?,
                 Step::Commit {} => {
                     self.doing(Activity::Finishing)?;
+                    let head = self.host().head(self.session_id.clone()).await;
+                    self.update(|document| document.head = head)?;
                     Some(self.tell(words::COMMIT.to_owned()).await?)
                 }
                 Step::Pr {} => {
@@ -816,8 +836,13 @@ impl Drive {
                 })?;
             }
             Activity::Finishing => {
-                if opens && url.is_none() && document.tail.url.is_none() {
-                    return self.ask(Reason::AuthorFailed);
+                let missing = match step {
+                    Some(Step::Pr {}) => url.is_none() && document.tail.url.is_none(),
+                    Some(Step::Commit {}) => !self.committed(document.head.as_deref()).await,
+                    _ => false,
+                };
+                if missing {
+                    return self.ask(Reason::NotDone);
                 }
                 self.update(|document| {
                     document.tail.activity = None;
@@ -832,6 +857,17 @@ impl Drive {
             }
         }
         Ok(())
+    }
+
+    /// A new commit is there, or nothing was left to commit.
+    async fn committed(&self, before: Option<&str>) -> bool {
+        let id = self.session_id.clone();
+        let Some(head) = self.host().head(id.clone()).await else {
+            return false;
+        };
+        // The snapshot of a clean folder is its last commit.
+        before != Some(head.as_str())
+            || matches!(self.host().snapshot(id).await, Ok(Some(now)) if now == head)
     }
 
     /// Files changed since the base; `None` where git cannot tell.

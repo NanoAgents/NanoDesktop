@@ -35,6 +35,7 @@ const MESSAGES: Readonly<Record<TailErrorCodeV1, string>> = {
   'not-allowed': 'This chat cannot have next steps.',
   'no-git': 'A review needs a git repository with at least one commit.',
   'reviewer-unsupported': 'This agent cannot be limited to reading.',
+  'commands-refused': 'The permissions of this chat refuse the commands these steps need.',
   busy: 'This chat already has steps in progress.',
   'read-only': 'Next steps are unavailable in safe mode.',
   io: 'The steps could not be saved. Nothing was changed.',

@@ -26,7 +26,8 @@ with the application. A graph's `repeat_from` starts a step afresh, so an author
    writers in the same folder show up in it.
 6. A person's message holds a working tail and answers a waiting one. Their words may take the work elsewhere,
    so a commit, pull request or deploy they interrupted is given anew instead of being counted as done. One
-   permission sends one deploy.
+   permission sends one deploy. A commit counts when it is there or nothing is left to commit, a pull request
+   when its address is known. A chat whose permissions refuse every command is refused such steps at once.
 7. A usage limit that resets soon is waited out in the same chat. After a restart a check or a review repeats,
    because it changed nothing; an author's turn with an unknown outcome asks the person instead.
 8. Steps come from the person's words by local rules, without a model or a network. The author reads the same
