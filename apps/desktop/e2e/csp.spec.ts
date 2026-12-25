@@ -128,7 +128,7 @@ test('main screens run under the app CSP without violations', async ({ lab, page
   await clean('node type dialog');
 
   // Leaving the unsaved draft asks first; discard and open Runs.
-  await lab.nav('Runs').click();
+  await lab.tab('Runs').click();
   await page.getByRole('dialog', { name: 'Leave the pipeline editor?' }).getByRole('button', { name: 'Discard changes' }).click();
   const runs = page.getByRole('navigation', { name: 'Runs' });
   await runs.getByRole('button', { name: /^Succeeded Code review/ }).click();

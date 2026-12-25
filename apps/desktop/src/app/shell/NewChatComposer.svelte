@@ -49,6 +49,9 @@
   import { lazyPipelines, type PipelineCode } from '../chatPipelines/lazyPipelines.svelte';
   import type { TemplateChoice, TemplateDraft } from '../chatPipelines/templateRun';
   import type { AgentProfile, RunInputValue } from '../../host-api/orchestrationClient';
+  import { chatModeRequest } from './chatModeRequest';
+  import { lazyTail } from '../tail/lazyTail.svelte';
+  import type { TailContext } from '../tail/tailDraft.svelte';
   import { useWorkspace } from './context';
   import { interfaceMode } from './interfaceMode.svelte';
   import { modelSelectionKey, resolveModelSelection } from '../../host-api/modelSelection';
@@ -100,7 +103,7 @@
   let draftLoading = $state(false);
   let draftError = $state('');
   // Fusion (ADR-043) or Swarm (ADR-104): their picker replaces the single-agent choices.
-  let chatMode = $state<'chat' | 'fusion' | 'swarm'>('chat');
+  let chatMode = $state<'chat' | 'fusion' | 'swarm'>(chatModeRequest.take() ?? 'chat');
   const fusionMode = $derived(chatMode === 'fusion');
   const swarmMode = $derived(chatMode === 'swarm');
   const multiMode = $derived(chatMode !== 'chat');
@@ -613,6 +616,7 @@
   onMount(() => {
     // The picker and the pipeline store are a chunk of their own; a failure shows in lazyPipelines.failed.
     loadPipelineCode();
+    if (!remoteMode) void lazyTail.load();
     // Files dropped on the desktop window belong to the desktop; a remote browser takes text only.
     let disposed = false;
     let unregister: (() => void) | undefined;
@@ -1266,6 +1270,8 @@
       busy = false;
     }
   }
+  // What happens after the answer (ADR-109); only an agent that answers directly has it.
+  const tailContext = $derived<TailContext>({ scope: DRAFT_KEY, workspaceId, text, harness, provider: model?.provider ?? undefined, harnesses: store.catalog.harnesses });
   async function send(): Promise<void> {
     if (!canSend) return;
     if (workspace && !workspace.personal && workspace.trust !== 'trusted') {
@@ -1305,7 +1311,9 @@
     const images = attachments.images;
     const acknowledgeDraft = captureDraftAcknowledgement();
     try {
+      const steps = await lazyTail.code?.prepareTail(tailContext);
       await store.startChat({
+        ...(steps ? { beforeSend: (id: string) => lazyTail.code!.beginNewTail(id, steps, DRAFT_KEY) } : {}),
         workspaceId,
         harness,
         model,
@@ -1490,7 +1498,8 @@
     {permissionMode}
     permissions={permissionItems}
     worktree={!usesPipeline && !multiMode && !remoteMode}
-    permissionsApply={!multiMode}
+    permissionsApply={!multiMode && !usesPipeline}
+    permissionsNote={usesPipeline && !multiMode ? 'Each step has its own permissions.' : undefined}
     disabled={store.safeMode}
     onWorkspace={(value) => (workspaceId = value)}
     onPermission={(value) => {
@@ -1631,6 +1640,7 @@
       {/await}
     {/if}
   </div>
+  {#if lazyTail.code && !usesPipeline && !multiMode && !webDialog}<lazyTail.code.TailSteps context={tailContext} disabled={busy || store.safeMode} />{/if}
   {#if !remoteMode}
     {#await loadPending() then { default: DictationPending }}
       {#key dictationScope}
@@ -1673,6 +1683,7 @@
 
       {#if harness && !usesPipeline}
         {@render modelControl(false)}
+        {#if lazyTail.code && !webDialog}<lazyTail.code.TailAdd context={tailContext} disabled={busy || store.safeMode} />{/if}
       {/if}
       {/if}
 

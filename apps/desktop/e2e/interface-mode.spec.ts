@@ -116,7 +116,7 @@ test.describe('Simple', () => {
     await lab.openSettings();
     await control.getByText('Full', { exact: true }).click();
     await expect(sections.getByRole('button', { name: 'Extensions' })).toBeVisible();
-    await expect(lab.nav('Automations')).toBeVisible();
+    await expect(lab.nav('Pipelines')).toBeVisible();
   });
 
   test('offers agents only in the picker, and short project and chat menus', async ({ lab, page }) => {
@@ -140,8 +140,8 @@ test.describe('Simple', () => {
   test('keeps approvals, the inbox count and a running pipeline in sight', async ({ lab, page }) => {
     await openSimple(lab, page);
     await expect(lab.rail.getByRole('button', { name: /^Inbox \d+ waiting$/ })).toBeVisible();
-    await expect(lab.nav('Runs')).toBeVisible();
-    await expect(lab.nav('Pipelines')).toHaveCount(0);
+    await lab.nav('Pipelines').click();
+    await expect(page.getByRole('navigation', { name: 'Runs' })).toBeVisible();
     await lab.nav('Inbox').click();
     await expect(page.getByRole('button', { name: /Approve|Allow/ }).first()).toBeVisible();
   });

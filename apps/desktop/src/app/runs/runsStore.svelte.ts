@@ -94,7 +94,9 @@ export class RunsStore {
     void this.refresh().then(() => {
       if (this.disposed || generation !== this.generation) return;
       const target = initialRun?.id ?? initialRunId ?? sortRuns(this.summaries)[0]?.id;
-      if (target && this.run?.id !== target) void this.open(target);
+      // The run handed over at its start may be long finished when the person comes back to it.
+      const newest = this.summaries.find((item) => item.id === target)?.revision ?? 0;
+      if (target && (this.run?.id !== target || this.run.revision < newest)) void this.open(target);
     });
     return () => this.dispose();
   }

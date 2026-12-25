@@ -1,7 +1,7 @@
 //! What the agents are told, and how their answers are read. Agent text is
 //! data: it can fill a remark or a link, never a command or a right.
 
-use super::model::{MESSAGE_PREFIX, Review};
+use super::model::{MESSAGE_PREFIX, NOTE_PREFIX, Review};
 
 const DIFF_BYTES: usize = 96 * 1024;
 const TASK_BYTES: usize = 16 * 1024;
@@ -35,6 +35,27 @@ fn diff_block(diff: &str) -> String {
 }
 
 const VERDICT: &str = "Number every remark: the file and line, what goes wrong, and when. Report only real defects of this change: broken behavior, lost data, a missed part of the task, a security hole. No style, no praise, no wishes. State only what you checked.\n\nEnd with exactly one line: `VERDICT: APPROVED` or `VERDICT: CHANGES`. Write the remarks in the language of the task.";
+
+/// The person's words since the message that carried the steps; without one,
+/// the last few. A bare "yes" to a question tells a reviewer nothing.
+pub(super) fn task(said: Vec<String>) -> Option<String> {
+    let mut own: Vec<String> = said
+        .into_iter()
+        .filter(|text| !text.starts_with(MESSAGE_PREFIX))
+        .collect();
+    let from = own
+        .iter()
+        .rposition(|text| text.contains(NOTE_PREFIX))
+        .unwrap_or(own.len().saturating_sub(3));
+    let words = own.split_off(from);
+    let words = words.iter().map(|text| {
+        text.rsplit_once(NOTE_PREFIX)
+            .map_or(text.as_str(), |(task, _)| task)
+            .trim_end()
+    });
+    let words: Vec<&str> = words.collect();
+    (!words.is_empty()).then(|| words.join("\n\n"))
+}
 
 pub(super) fn review(task: &str, diff: &str) -> String {
     format!(
@@ -125,7 +146,11 @@ pub(super) fn request_url(answer: &str) -> Option<String> {
                     "/pull-requests/",
                 ]
                 .iter()
-                .any(|part| word.contains(part))
+                .any(|part| {
+                    // "…/pull/new/branch" only offers to open one.
+                    word.split_once(part)
+                        .is_some_and(|(_, id)| id.starts_with(|c: char| c.is_ascii_digit()))
+                })
         })
         .map(str::to_owned)
 }
@@ -133,6 +158,20 @@ pub(super) fn request_url(answer: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_task_is_everything_the_person_said_since_the_steps() {
+        let said = |texts: &[&str]| task(texts.iter().map(|&text| text.into()).collect());
+        let noted = format!("Add a filter\n\n{NOTE_PREFIX} check]");
+        let sent = format!("{MESSAGE_PREFIX}\n\nCommit");
+        assert_eq!(
+            said(&["Old", &noted, "Yes", &sent]).as_deref(),
+            Some("Add a filter\n\nYes")
+        );
+        assert_eq!(said(&["1", "2", "3", "4"]).as_deref(), Some("2\n\n3\n\n4"));
+        assert_eq!(said(&[&sent]), None);
+        assert_eq!(request_url("https://github.com/a/b/pull/new/fix"), None);
+    }
 
     #[test]
     fn answers_are_read_the_way_agents_write_them() {

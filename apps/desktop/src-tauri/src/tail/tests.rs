@@ -26,6 +26,8 @@ struct Data {
     /// What each next turn answers; an empty queue leaves the turn running.
     replies: HashMap<&'static str, VecDeque<(TurnOutcome, &'static str)>>,
     checks: VecDeque<Result<Option<String>, ()>>,
+    /// Holds the opening of a chat until it is notified.
+    opening: Option<Arc<tokio::sync::Notify>>,
     /// The folder: every author turn that edits moves it on.
     folder: u32,
     edits: bool,
@@ -134,7 +136,13 @@ impl LinksHost for Fake {
         Box::pin(async { Ok(()) })
     }
     fn ensure_live(&self, _: String) -> HostFuture<Result<(), HostError>> {
-        Box::pin(async { Ok(()) })
+        let opening = self.data().opening.clone();
+        Box::pin(async move {
+            if let Some(opening) = opening {
+                opening.notified().await;
+            }
+            Ok(())
+        })
     }
     fn turns(&self, id: &str) -> Result<watch::Receiver<TurnState>, HostError> {
         Ok(self.data().turns[id].subscribe())
@@ -175,7 +183,10 @@ impl TailHost for Fake {
     }
     fn snapshot(&self, _: String) -> HostFuture<Result<Option<String>, ()>> {
         let data = self.data();
-        let commit = data.git.then(|| data.folder.to_string());
+        // Two commits of the same unclean folder differ in their ids.
+        let commit = data
+            .git
+            .then(|| format!("{}@{}", data.folder, uuid::Uuid::new_v4()));
         Box::pin(async { Ok(commit) })
     }
     fn work_base(&self, _: String) -> HostFuture<Option<String>> {
@@ -187,7 +198,9 @@ impl TailHost for Fake {
         from: String,
         to: String,
     ) -> HostFuture<Result<(u32, String), ()>> {
-        Box::pin(async move { Ok((u32::from(from != to), format!("+{from}..{to}"))) })
+        let tree = |commit: &str| commit.split('@').next().map(str::to_owned);
+        let changed = u32::from(tree(&from) != tree(&to));
+        Box::pin(async move { Ok((changed, format!("+{from}..{to}"))) })
     }
     fn check(&self, _: String, _: String) -> HostFuture<Result<Option<String>, ()>> {
         let next = self.data().checks.pop_front();
@@ -239,7 +252,7 @@ impl Bench {
     /// The person's message with these steps under it.
     async fn write(&self, steps: Vec<Step>) {
         self.tails
-            .start(CHAT, steps, When::AfterTurn)
+            .start(CHAT, steps, When::AfterTurn, false)
             .await
             .unwrap();
         self.fake.turn(CHAT);
@@ -331,7 +344,7 @@ async fn an_author_that_rejects_every_remark_is_not_reviewed_again() {
         .says("reviewer", "1. Rename it\nVERDICT: CHANGES");
     bench
         .tails
-        .start(CHAT, vec![review(1)], When::AfterTurn)
+        .start(CHAT, vec![review(1)], When::AfterTurn, false)
         .await
         .unwrap();
     bench.fake.turn(CHAT);
@@ -361,6 +374,23 @@ async fn a_question_or_no_change_stops_before_any_step() {
     bench.fake.says(CHAT, "Nothing to do.");
     bench.write(vec![check()]).await;
     bench.needs(Reason::NothingChanged).await;
+
+    // The project's own steps leave a plain answer alone.
+    let bench = Bench::new();
+    bench.fake.data().edits = false;
+    bench.fake.says(CHAT, "It works like this.");
+    let start = bench
+        .tails
+        .start(CHAT, vec![check()], When::AfterTurn, true);
+    start.await.unwrap();
+    bench.fake.turn(CHAT);
+    for _ in 0..200 {
+        if bench.tails.get(CHAT).is_none() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the steps stayed");
 }
 
 #[tokio::test]
@@ -406,6 +436,119 @@ async fn deploy_is_sent_only_after_approval() {
     bench.tails.resume(CHAT, true).await.unwrap();
     bench.done().await;
     assert!(bench.fake.sent()[0].ends_with("Release it"));
+}
+
+fn deploy() -> Step {
+    Step::Deploy {
+        text: "Release it".into(),
+    }
+}
+
+/// A tail whose deploy was allowed and is under way.
+async fn deploying() -> Bench {
+    let bench = Bench::new();
+    bench.fake.says(CHAT, "Done.");
+    bench.write(vec![deploy()]).await;
+    bench.needs(Reason::Deploy).await;
+    bench.tails.resume(CHAT, true).await.unwrap();
+    bench.until(|_| bench.fake.sent().len() == 1).await;
+    bench
+}
+
+#[tokio::test]
+async fn a_held_deploy_is_never_sent_again_without_a_new_permission() {
+    // Paused by the button: the same turn is read to its end.
+    let bench = deploying().await;
+    bench.tails.pause(CHAT).await.unwrap();
+    bench.fake.says(CHAT, "Released.");
+    bench.fake.turn(CHAT);
+    bench.tails.resume(CHAT, false).await.unwrap();
+    bench.done().await;
+    assert_eq!(bench.fake.sent().len(), 1);
+
+    // The person wrote meanwhile: nobody knows what came of it.
+    let bench = deploying().await;
+    bench.tails.person_message(CHAT).await;
+    bench.fake.says(CHAT, "Released.");
+    bench.fake.turn(CHAT);
+    bench.fake.says(CHAT, "Not released, as you asked.");
+    bench.fake.turn(CHAT);
+    bench.tails.resume(CHAT, false).await.unwrap();
+    bench.needs(Reason::Deploy).await;
+    assert_eq!(bench.fake.sent().len(), 1);
+}
+
+#[tokio::test]
+async fn words_after_stop_are_not_taken_for_the_stopped_step() {
+    let bench = Bench::new();
+    bench.fake.says(CHAT, "Done.");
+    bench.write(vec![Step::Commit {}, Step::Pr {}]).await;
+    bench.until(|_| bench.fake.sent().len() == 1).await;
+    bench.fake.reply(CHAT, TurnOutcome::Interrupted, "");
+    bench.fake.turn(CHAT);
+    bench
+        .until(|tail| tail.reason == Some(Reason::AuthorStopped))
+        .await;
+    bench.tails.person_message(CHAT).await;
+    bench.fake.says(CHAT, "Changed it.");
+    bench.fake.says(CHAT, "Committed.");
+    bench
+        .fake
+        .says(CHAT, "https://github.com/a/b/pull/7. Shall I merge it?");
+    bench.fake.turn(CHAT);
+    bench.done().await;
+    let sent = bench.fake.sent();
+    assert_eq!(sent.len(), 3);
+    assert_eq!(sent[0], sent[1]);
+}
+
+#[tokio::test]
+async fn a_turn_that_failed_during_a_pause_is_not_taken_for_finished_work() {
+    let bench = Bench::new();
+    bench.write(vec![check()]).await;
+    bench.tails.pause(CHAT).await.unwrap();
+    bench.fake.reply(CHAT, TurnOutcome::Failed, "");
+    bench.fake.turn(CHAT);
+    bench.tails.resume(CHAT, false).await.unwrap();
+    bench.needs(Reason::AuthorFailed).await;
+}
+
+#[tokio::test]
+async fn stop_wins_over_a_continue_that_still_opens_the_chat() {
+    let bench = Bench::new();
+    bench.fake.says(CHAT, "Done.");
+    bench.write(vec![deploy()]).await;
+    bench.needs(Reason::Deploy).await;
+    let opening = Arc::new(tokio::sync::Notify::new());
+    bench.fake.data().opening = Some(opening.clone());
+    let tails = bench.tails.clone();
+    let approve = tokio::spawn(async move { tails.resume(CHAT, true).await });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    bench.tails.stop(CHAT).await.unwrap();
+    bench.fake.data().opening = None;
+    opening.notify_one();
+    assert_eq!(approve.await.unwrap().unwrap_err(), ErrorCode::Busy);
+    assert_eq!(bench.tails.get(CHAT).unwrap().state, TailState::Stopped);
+    assert!(bench.fake.sent().is_empty());
+}
+
+#[tokio::test]
+async fn an_interrupted_second_reading_is_not_skipped() {
+    let bench = Bench::new();
+    bench.fake.says(CHAT, "Done.");
+    bench
+        .fake
+        .says("reviewer", "1. Rename it\nVERDICT: CHANGES");
+    bench.fake.says(CHAT, "1. Fixed.");
+    bench.write(vec![review(1)]).await;
+    bench
+        .until(|tail| tail.round == 2 && tail.activity == Some(Activity::Reviewing))
+        .await;
+    bench.tails.pause(CHAT).await.unwrap();
+    bench.fake.says("reviewer", "VERDICT: APPROVED");
+    bench.tails.resume(CHAT, false).await.unwrap();
+    let tail = bench.done().await;
+    assert_eq!(tail.reviews[0].state, ReviewState::Approved);
 }
 
 #[tokio::test]
@@ -456,7 +599,7 @@ async fn after_a_restart_reading_repeats_and_an_unfinished_turn_asks() {
 #[tokio::test]
 async fn unsuitable_steps_are_refused_before_anything_starts() {
     let bench = Bench::new();
-    let start = |steps| bench.tails.start(CHAT, steps, When::AfterTurn);
+    let start = |steps| bench.tails.start(CHAT, steps, When::AfterTurn, false);
     assert_eq!(start(vec![]).await.unwrap_err(), ErrorCode::Invalid);
     let twice = vec![Step::Pr {}, Step::Commit {}];
     assert_eq!(start(twice).await.unwrap_err(), ErrorCode::Invalid);

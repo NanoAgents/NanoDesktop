@@ -273,18 +273,40 @@ pub async fn patch(
     from: &str,
     to: &str,
 ) -> Result<Vec<u8>, GitError> {
-    let arguments = args([
+    diff(runner, top, &["--binary", "--full-index"], from, to).await
+}
+
+/// The same for reading only: a binary file is named without its bytes.
+///
+/// # Errors
+///
+/// A run or git failure, or a patch over the bound.
+pub async fn readable_patch(
+    runner: &GitRunner,
+    top: &Path,
+    from: &str,
+    to: &str,
+) -> Result<Vec<u8>, GitError> {
+    diff(runner, top, &[], from, to).await
+}
+
+async fn diff(
+    runner: &GitRunner,
+    top: &Path,
+    form: &[&str],
+    from: &str,
+    to: &str,
+) -> Result<Vec<u8>, GitError> {
+    let mut arguments = args([
         "diff-tree",
         "-p",
         "-r",
-        "--binary",
-        "--full-index",
         "--no-renames",
         "--no-ext-diff",
         "--no-textconv",
-        from,
-        to,
     ]);
+    arguments.extend(form.iter().map(std::ffi::OsString::from));
+    arguments.extend(args([from, to]));
     let request = GitRequest {
         cwd: top,
         args: arguments,

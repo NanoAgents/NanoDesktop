@@ -21,6 +21,7 @@
   } from '../../host-api/teammatesClient';
   import type { BoardPermissionsV1 } from '../../host-api/boardClient';
   import { chatPipelines } from '../chatPipelines/chatPipelines.svelte';
+  import { harnessConfiguration } from '../../harness-adapters';
   import { harnessMeta } from '../harnessMeta';
   import { nanoAccount } from '../nano/nanoAccount.svelte';
   import ModelPicker, { type ModelOption } from '../shell/ModelPicker.svelte';
@@ -178,12 +179,17 @@
       disabledReason: $t(item.reason ?? 'Not available'),
     })),
   );
-  const permissionItems = $derived<PickerItem<PermissionMode>[]>([
+  const permissionItems = $derived<PickerItem<PermissionMode>[]>(([
+
     { value: 'native', label: $t('Harness default'), description: $t('Use the permissions configured in the harness') },
     { value: 'read-only', label: $t('Read only'), description: $t('The agent can read but not change files') },
     { value: 'workspace-write', label: $t('Edit project'), description: $t('Changes limited to the project folder') },
     { value: 'full-access', label: $t('Full access'), description: $t('No native restrictions — use with care') },
-  ]);
+  ] satisfies PickerItem<PermissionMode>[]).filter((item) => !harness || harnessConfiguration(harness).permissionModes.includes(item.value)));
+  // An agent that lacks the chosen mode falls back to asking: never to more rights than were chosen.
+  $effect(() => {
+    if (harness && !profileLoading && !harnessConfiguration(harness).permissionModes.includes(permissionMode)) permissionMode = 'native';
+  });
   const commandItems = $derived<PickerItem[]>(
     commands.map((command) => {
       const detail = chatPipelines.detailFor(workspaceId, command.id);

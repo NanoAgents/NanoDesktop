@@ -24,7 +24,9 @@ with the application. A graph's `repeat_from` starts a step afresh, so an author
    author with the chat's permissions. Deploy always waits for approval.
 5. The diff is between two snapshots of the folder, taken without touching the person's index or branch. Other
    writers in the same folder show up in it.
-6. A person's message holds a working tail and answers a waiting one.
+6. A person's message holds a working tail and answers a waiting one. Their words may take the work elsewhere,
+   so a commit, pull request or deploy they interrupted is given anew instead of being counted as done. One
+   permission sends one deploy.
 7. A usage limit that resets soon is waited out in the same chat. After a restart a check or a review repeats,
    because it changed nothing; an author's turn with an unknown outcome asks the person instead.
 8. Steps come from the person's words by local rules, without a model or a network. The author reads the same
@@ -32,9 +34,13 @@ with the application. A graph's `repeat_from` starts a step afresh, so an author
 9. State is one JSON file per chat and per project in `chat-tails-v1`: steps, stage, snapshot ids, and
    reviewers' answers and check output cut to 4000 characters and 6000 bytes. An unreadable file is set aside,
    never deleted. Safe mode reads and starts nothing.
+10. A reviewer reads a change nobody vouches for, so the linked-chat tool refuses it.
+11. The project's own steps end without a word when an answer changed no files.
 
 ## Consequences
 
 - Outside git a tail runs a command but not a review.
 - Snapshots are unreferenced commits; git removes them by its own schedule.
 - A chat works on one tail at a time.
+- Pipeline runs now store when they began and ended. A build up to 0.3.47 cannot read such a file and
+  removes it, so going back to one of them loses saved pipelines and runs.

@@ -18,7 +18,8 @@
   import { RUNTIME_LABEL, SCRIPT_EXAMPLES, sourceBytes } from './executors';
   import { t } from '../../features/locale/language';
   import { reasoningLabel } from '../../features/locale/reasoningLabel';
-  import { harnessConfiguration, permissionLabels, profileHarnesses } from '../../harness-adapters';
+  import { ACCESS_LABEL } from './stepAccess';
+  import { harnessConfiguration, profileHarnesses } from '../../harness-adapters';
   import { profileForHarness } from '../../harness-adapters/normalize';
   import type { AgentProfile } from '../../host-api/orchestrationClient';
   import type { GraphNode } from '../../features/orchestration/agentGraph';
@@ -166,7 +167,7 @@
     })),
   );
   const permissionItems = $derived<PickerItem<AgentProfile['permissionMode']>[]>(
-    configuration.permissionModes.map((mode) => ({ value: mode, label: $t(permissionLabels[mode]) })),
+    configuration.permissionModes.map((mode) => ({ value: mode, label: $t(ACCESS_LABEL[mode]) })),
   );
 
   function patch(change: Partial<AgentProfile>, live = false): void {
@@ -451,7 +452,7 @@
             <Picker items={permissionItems} value={profile.permissionMode} label={$t('Permissions')} width={300} onSelect={(value) => patch({ permissionMode: value })}>
               {#snippet trigger(props)}
                 <button type="button" class="select" {...props} disabled={remoteMode || readOnly}>
-                  <span>{$t(permissionLabels[profile.permissionMode])}</span>
+                  <span>{$t(ACCESS_LABEL[profile.permissionMode])}</span>
                   <ChevronDown size={13} />
                 </button>
               {/snippet}

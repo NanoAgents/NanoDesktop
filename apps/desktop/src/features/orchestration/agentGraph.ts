@@ -218,7 +218,14 @@ export function graphIssues(graph: AgentGraph): GraphIssue[] {
   if (!agentNodes.some(node => node.executionMode !== 'callable')) push('Add a scheduled agent to start this system.');
   if (graph.edges.some(edge => (edge.kind === 'result' || edge.kind === 'route') && graph.nodes.some(node => node.executionMode === 'callable' && (node.id === edge.from || node.id === edge.to)))) push('Callable agents exchange results through their caller, not pipeline dependencies.');
   const needsModel = (node: GraphNode): boolean => (node.kind !== 'router' || node.router?.mode === 'agent') && node.executor?.type !== 'script' && node.executor?.type !== 'plugin' && node.executor?.type !== 'pipeline';
-  if (!graph.name.trim() || !graph.nodes.length || agentNodes.some(node => !node.profile.name.trim() || needsModel(node) && !node.profile.model.trim())) push('Enter a name and model for every agent.', agentNodes.filter(node => !node.profile.name.trim() || needsModel(node) && !node.profile.model.trim()).map(node=>node.id));
+  if (!graph.name.trim()) push('Name the pipeline.');
+  const unnamed = agentNodes.filter(node => !node.profile.name.trim());
+  if (unnamed.length) push('Name every step.', unnamed.map(node => node.id));
+  const modelless = agentNodes.filter(node => needsModel(node) && !node.profile.model.trim());
+  if (modelless.length) push('Choose a model for every agent.', modelless.map(node => node.id));
+  // The coordinator's own rule: Nano has no tool to call other agents with.
+  const nanoCallers = graph.nodes.filter(node => node.profile.harness === 'nano' && !nodeHasNoMember(node) && graph.edges.some(edge => edge.kind === 'spawn' && edge.from === node.id));
+  if (nanoCallers.length) push('The Nano agent cannot call other agents. Choose another agent for this step.', nanoCallers.map(node => node.id));
   const definition = compileGraph(graph);
   if (definition.profiles.some(parent => parent.allowedSpawnProfileIds.some(id => { const child = definition.profiles.find(profile => profile.id === id); return !child || !permissionsSubset(parent, child); }))) push('Child permissions must be the same or lower.');
   const indegree = new Map(graph.nodes.map(node => [node.id, 0]));

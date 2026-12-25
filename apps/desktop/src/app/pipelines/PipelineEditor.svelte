@@ -37,6 +37,7 @@
   import OutputInspector from './OutputInspector.svelte';
   import { PipelineEditorStore } from './editorStore.svelte';
   import { forgetLastPipeline, readLastPipeline } from './lastPipeline';
+  import TemplateCard from './TemplateCard.svelte';
   import { TEMPLATES, buildTemplate, type TemplateId } from './templates';
   import Blocks from '@lucide/svelte/icons/blocks';
   import PluginTemplates from '../plugins/PluginTemplates.svelte';
@@ -68,6 +69,7 @@
   const editor = new PipelineEditorStore(untrack(() => workspaceId), untrack(() => safeMode));
 
   let api = $state.raw<FlowApi | undefined>();
+  let nameField = $state<HTMLInputElement | null>(null);
   let filePicker = $state<HTMLInputElement | null>(null);
   let canvasElement = $state<HTMLDivElement | null>(null);
   let addMenuOpen = $state(false);
@@ -268,8 +270,13 @@
     };
   }
 
+  /** Nano cannot call other agents, so an orchestrator starts on the next agent that can. */
+  const templateHarness = (id: TemplateId): AgentProfile['harness'] | undefined =>
+    id === 'orchestrator' && defaultHarness === 'nano' ? (availableHarnesses.find((item) => item.kind !== 'nano')?.kind ?? defaultHarness) : defaultHarness;
+  const sketches = $derived(TEMPLATES.map((template) => ({ ...template, graph: buildTemplate(template.id, templateHarness(template.id) ?? 'codex', (value) => $t(value)) })));
+
   async function useTemplate(id: TemplateId): Promise<void> {
-    const harness = defaultHarness;
+    const harness = templateHarness(id);
     if (!harness) return;
     const graph = buildTemplate(id, harness, (value) => $t(value));
     // The draft opens at once; the harness's own default model fills in when the harness names it
@@ -368,6 +375,7 @@
   <header class="bar">
     <div class="identity">
       <input
+        bind:this={nameField}
         class="name"
         value={editor.graph.name}
         placeholder={$t('Untitled pipeline')}
@@ -387,7 +395,7 @@
 
     <Picker items={systemItems} value={editor.graph.id} label={$t('Open pipeline')} searchPlaceholder={$t('Search pipelines')} emptyText={$t('No saved pipelines')} onSelect={(id) => editor.open(id)}>
       {#snippet trigger(props)}
-        <button type="button" class="switcher" {...props}>
+        <button type="button" class="switcher" aria-label={$t('Open')} {...props}>
           <Workflow size={14} />
           <span>{$t('Open')}</span>
           <ChevronDown size={12} />
@@ -533,10 +541,8 @@
             {#if !remoteMode}<h3 class="templates__title">{$t('Templates')}</h3>{/if}
           {/if}
           {#if !remoteMode}<div class="templates">
-            {#each TEMPLATES as template (template.id)}
-              <button type="button" class="template" onclick={() => void useTemplate(template.id)} disabled={editor.readOnly}>
-                <strong>{$t(template.title)}</strong>
-              </button>
+            {#each sketches as template (template.id)}
+              <TemplateCard title={$t(template.title)} graph={template.graph} disabled={editor.readOnly} onclick={() => void useTemplate(template.id)} />
             {/each}
             <PluginTemplates disabled={editor.readOnly} onImport={(text) => editor.importText(text)} />
           </div>
@@ -555,12 +561,12 @@
         </div>
       {/if}
 
-      {#if problemCount && !selected}
+      {#if problemCount}
         <div class="problems">
           <strong><CircleAlert size={14} /> {$t('{0} problems', [problemCount])}</strong>
           <ul>
             {#each editor.issues as issue, index (index)}
-              <li><button type="button" onclick={() => issue.nodeIds[0] && focusNode(issue.nodeIds[0])}>{editor.describeIssue(issue.message, (value) => $t(value))}</button></li>
+              <li><button type="button" onclick={() => (issue.nodeIds[0] ? focusNode(issue.nodeIds[0]) : nameField?.focus())}>{editor.describeIssue(issue.message, (value) => $t(value))}</button></li>
             {/each}
             {#each editor.preflight as issue, index (index)}
               <li><button type="button" onclick={() => focusNode(issue.nodeId)}>{editor.describeIssue(issue.message, (value) => $t(value))}</button></li>
@@ -639,6 +645,9 @@
   .assignments p, .assignments ul { margin: 0 0 var(--piui-space-2); color: var(--piui-text-muted); }
   .assignments li { overflow-wrap: anywhere; }
   .remote-note { font-size: var(--piui-text-sm); color: var(--piui-text-muted); }
+  @media (max-width: 900px) {
+    .switcher span { display: none; }
+  }
   @media (max-width: 760px) {
     .editor--remote .bar { height: auto; flex-wrap: wrap; padding-block: var(--piui-space-1); }
     .editor--remote .identity { flex: 1 1 100%; }
@@ -654,7 +663,6 @@
     .editor--remote .editor__graph > :global(.splitter) { display: none; }
     .editor--remote .editor__graph > :global(aside) { position: absolute; right: 0; inset-block: 0; width: min(100%, 360px); max-width: 100%; z-index: 8; }
     .editor--remote .templates { grid-template-columns: minmax(0, 1fr); }
-    .editor--remote .start { width: calc(100% - 24px); padding: var(--piui-space-4); }
   }
   .editor {
     display: flex;
@@ -675,10 +683,14 @@
     display: flex;
     align-items: center;
     gap: var(--piui-space-2);
-    min-width: 0;
+    min-width: 96px;
+    overflow: hidden;
   }
   .name {
     width: clamp(160px, 26vw, 360px);
+    min-width: 0;
+    max-width: 100%;
+    text-overflow: ellipsis;
     height: 30px;
     padding: 0 8px;
     border: 1px solid transparent;
@@ -692,6 +704,7 @@
     border-color: var(--piui-border-subtle);
   }
   .name:focus-visible {
+    outline-offset: -1px;
     border-color: var(--piui-focus);
     outline: none;
   }
@@ -788,19 +801,12 @@
   }
   .start {
     position: absolute;
-    top: 50%;
-    left: 50%;
+    inset: 0;
     z-index: 4;
-    width: min(720px, calc(100% - 48px));
-    max-height: calc(100% - 24px);
     overflow-y: auto;
-    padding: var(--piui-space-6);
-    border: 1px solid var(--piui-border-subtle);
-    border-radius: var(--piui-radius-lg);
-    background: color-mix(in srgb, var(--piui-bg-raised) 94%, transparent);
-    box-shadow: var(--piui-shadow-2);
+    padding: clamp(var(--piui-space-6), 7vh, 72px) max(var(--piui-space-4), calc((100% - 720px) / 2)) var(--piui-space-6);
+    background: var(--piui-bg);
     text-align: center;
-    transform: translate(-50%, -50%);
   }
   .start h2 {
     margin: 0;
@@ -818,7 +824,7 @@
   }
   .templates {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
     gap: var(--piui-space-2);
     text-align: left;
   }

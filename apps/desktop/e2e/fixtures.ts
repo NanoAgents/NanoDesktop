@@ -55,7 +55,7 @@ export class Lab {
   }
 
   /** A rail entry by its accessible name; Settings stays in the sidebar footer. */
-  nav(label: 'New chat' | 'Search' | 'Inbox' | 'Pipelines' | 'Runs' | 'Automations' | 'Settings'): Locator {
+  nav(label: 'New chat' | 'Search' | 'Inbox' | 'Pipelines' | 'Settings'): Locator {
     if (label === 'Settings') return this.sidebar.getByRole('button', { name: 'Settings', exact: true });
     // The inbox name carries its count ("Inbox 1 waiting").
     return this.rail.getByRole('button', { name: new RegExp(`^${label}(?: \\d+ waiting)?$`) });
@@ -84,6 +84,11 @@ export class Lab {
     return this.page.getByRole('alert').or(this.page.getByRole('status')).filter({ hasText: text });
   }
 
+  /** Pipelines, Runs and Automations are tabs of one screen. */
+  tab(label: 'Pipelines' | 'Runs' | 'Automations'): Locator {
+    return this.page.getByRole('navigation', { name: 'Pipelines', exact: true }).getByRole('button', { name: label, exact: true });
+  }
+
   async openPipelines(): Promise<Locator> {
     await this.nav('Pipelines').click();
     const editor = this.page.getByRole('region', { name: 'Pipeline editor' });
@@ -92,14 +97,16 @@ export class Lab {
   }
 
   async openRuns(): Promise<Locator> {
-    await this.nav('Runs').click();
+    await this.nav('Pipelines').click();
+    await this.tab('Runs').click();
     const runs = this.page.getByRole('navigation', { name: 'Runs' });
     await expect(runs).toBeVisible({ timeout: LAZY_VIEW_MS });
     return runs;
   }
 
   async openAutomations(): Promise<Locator> {
-    await this.nav('Automations').click();
+    await this.nav('Pipelines').click();
+    await this.tab('Automations').click();
     const section = this.page.getByRole('region', { name: 'Automations' });
     await expect(section).toBeVisible({ timeout: LAZY_VIEW_MS });
     return section;

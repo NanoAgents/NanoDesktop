@@ -6,12 +6,12 @@ test.describe('keyboard-only operation', () => {
     await page.keyboard.press('Tab');
     const skip = page.getByRole('link', { name: 'Skip to main content' });
     await expect(skip).toBeFocused();
-    for (const label of ['New chat', 'Search', 'Inbox', 'Pipelines', 'Runs', 'Automations'] as const) {
+    for (const label of ['New chat', 'Search', 'Inbox', 'Pipelines'] as const) {
       await page.keyboard.press('Tab');
       await expect(lab.nav(label)).toBeFocused();
     }
     await page.keyboard.press('Enter');
-    await expect(page.getByRole('region', { name: 'Automations' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Pipeline editor' })).toBeVisible();
 
     await page.keyboard.press('Tab');
     await expect(lab.rail.getByRole('button', { name: 'Browser', exact: true })).toBeFocused();
@@ -95,8 +95,8 @@ test.describe('keyboard-only operation', () => {
     await page.keyboard.press('Enter');
     await expect(palette).toBeHidden();
     await expect(page.getByRole('region', { name: 'Automations' })).toBeVisible();
-    await expect(lab.nav('Automations')).toHaveAttribute('aria-current', 'page');
-    await expect(lab.nav('Pipelines')).not.toHaveAttribute('aria-current', 'page');
+    await expect(lab.tab('Automations')).toHaveAttribute('aria-current', 'page');
+    await expect(lab.nav('Pipelines')).toHaveAttribute('aria-current', 'page');
   });
 
   test('dialogs trap focus, close with Escape and return focus to their trigger', async ({ lab, page }) => {

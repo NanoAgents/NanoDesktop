@@ -282,6 +282,7 @@ function seedRun(
   const recorded = resolveRunInputs(definition.pipeline.inputs, inputs);
   if (!recorded.ok) throw new Error(`Seed run ${runId} has invalid inputs.`);
   const run = newRun(runId, structuredClone(definition), recorded.values);
+  run.createdAt = new Date(start).toISOString();
   const folder = workspaceId === DEMO_PROJECTS.video ? DEMO_FOLDERS.video : DEMO_FOLDERS.piui;
   const records = new Map<string, LabSessionRecord>();
   const activity: SeedActivity[] = [];
@@ -339,6 +340,7 @@ function seedRun(
     }
     cursor = Date.parse(transcript.lastInstant()) + 45 * SECOND;
   }
+  if (run.status !== 'running') run.endedAt = new Date(cursor).toISOString();
   return { run, sessions: [...records.values()], activity };
 }
 

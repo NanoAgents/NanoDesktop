@@ -28,7 +28,7 @@ pub(crate) trait TailHost: LinksHost {
     fn queued(&self, session_id: &str) -> bool;
     /// When the usage limit that stopped the last turn resets, if soon.
     fn limit(&self, session_id: &str) -> Option<DateTime<Utc>>;
-    /// The person's last own message.
+    /// The person's own words of this task.
     fn task(&self, session_id: String) -> HostFuture<Option<String>>;
     /// Shows a reviewer under its chat; a tail works without it.
     fn adopt(&self, parent: String, child: String) -> HostFuture<()>;
@@ -187,26 +187,42 @@ impl Tails {
         Some(document)
     }
 
-    /// Ends the current drive and starts another one, or none.
-    fn drive(&self, session_id: &str, begin: Option<Begin>) {
-        let mut entries = lock(&self.inner.entries);
-        let Some(entry) = entries.get_mut(session_id) else {
-            return;
+    /// A decision of the person: ends the current drive, changes the tail and
+    /// starts another drive, all at once. Nothing happens when `epoch` is over.
+    fn decide(
+        &self,
+        session_id: &str,
+        epoch: Option<u64>,
+        begin: Option<Begin>,
+        change: impl FnOnce(&mut Document),
+    ) -> Option<Document> {
+        let document = {
+            let mut entries = lock(&self.inner.entries);
+            let entry = entries.get_mut(session_id)?;
+            if epoch.is_some_and(|epoch| epoch != entry.epoch) {
+                return None;
+            }
+            entry.epoch += 1;
+            if let Some(task) = entry.task.take() {
+                task.abort();
+            }
+            change(&mut entry.document);
+            entry.document.tail.revision += 1;
+            let _ = self.inner.store.save(session_id, &entry.document);
+            if let Some(begin) = begin {
+                let drive = Drive {
+                    tails: self.clone(),
+                    session_id: session_id.to_owned(),
+                    epoch: entry.epoch,
+                };
+                entry.task = Some(tokio::spawn(async move {
+                    let _ = drive.run(begin).await;
+                }));
+            }
+            entry.document.clone()
         };
-        entry.epoch += 1;
-        if let Some(task) = entry.task.take() {
-            task.abort();
-        }
-        if let Some(begin) = begin {
-            let drive = Drive {
-                tails: self.clone(),
-                session_id: session_id.to_owned(),
-                epoch: entry.epoch,
-            };
-            entry.task = Some(tokio::spawn(async move {
-                let _ = drive.run(begin).await;
-            }));
-        }
+        self.notify(session_id, Some(document.tail.clone()));
+        Some(document)
     }
 
     pub(super) async fn start(
@@ -214,6 +230,7 @@ impl Tails {
         session_id: &str,
         steps: Vec<Step>,
         when: When,
+        habit: bool,
     ) -> Result<Tail, ErrorCode> {
         if !valid(&steps) {
             return Err(ErrorCode::Invalid);
@@ -221,7 +238,7 @@ impl Tails {
         if !lock(&self.inner.starting).insert(session_id.to_owned()) {
             return Err(ErrorCode::Busy);
         }
-        let result = self.admit(session_id, steps, when).await;
+        let result = self.admit(session_id, steps, when, habit).await;
         lock(&self.inner.starting).remove(session_id);
         result
     }
@@ -231,6 +248,7 @@ impl Tails {
         session_id: &str,
         steps: Vec<Step>,
         when: When,
+        habit: bool,
     ) -> Result<Tail, ErrorCode> {
         let host = &self.inner.host;
         let info = host.session(session_id).map_err(host_error)?;
@@ -267,6 +285,9 @@ impl Tails {
             .await
             .map_err(host_error)?;
         let generation = self.generation(session_id)?;
+        if let Some(old) = self.get(session_id) {
+            self.close_all(&old).await;
+        }
         let document = Document {
             tail: Tail {
                 session_id: session_id.to_owned(),
@@ -304,31 +325,29 @@ impl Tails {
             reviewed: None,
             author: None,
             check_fixes: 0,
+            turn: (when == When::AfterTurn).then_some(generation),
+            answered: false,
             deploy_approved: false,
+            habit,
         };
         self.inner
             .store
             .save(session_id, &document)
             .map_err(|_| ErrorCode::Io)?;
-        let tail = document.tail.clone();
-        {
-            let mut entries = lock(&self.inner.entries);
-            let entry = entries.entry(session_id.to_owned()).or_insert(Entry {
+        lock(&self.inner.entries)
+            .entry(session_id.to_owned())
+            .or_insert(Entry {
                 document: document.clone(),
                 epoch: 0,
                 task: None,
             });
-            entry.document = document;
-        }
-        self.notify(session_id, Some(tail.clone()));
-        self.drive(
-            session_id,
-            Some(match when {
-                When::AfterTurn => Begin::Wait(generation),
-                When::Now => Begin::Steps,
-            }),
-        );
-        Ok(tail)
+        let begin = match when {
+            When::AfterTurn => Begin::Wait(generation),
+            When::Now => Begin::Steps,
+        };
+        self.decide(session_id, None, Some(begin), |current| *current = document)
+            .map(|document| document.tail)
+            .ok_or(ErrorCode::UnknownSession)
     }
 
     fn generation(&self, session_id: &str) -> Result<u64, ErrorCode> {
@@ -338,7 +357,7 @@ impl Tails {
     }
 
     /// The chat whose tail started this reviewer.
-    fn reviewer_of(&self, session_id: &str) -> Option<String> {
+    pub(super) fn reviewer_of(&self, session_id: &str) -> Option<String> {
         lock(&self.inner.entries)
             .values()
             .find(|entry| {
@@ -352,47 +371,33 @@ impl Tails {
             .map(|entry| entry.document.tail.session_id.clone())
     }
 
-    /// Reviewers that still read are stopped; they start over later.
-    async fn stop_reviewers(&self, session_id: &str) {
-        let Some(tail) = self.get(session_id) else {
-            return;
-        };
-        for review in tail.reviews {
-            if review.state == ReviewState::Running
-                && let Some(reviewer) = review.session_id
-            {
-                self.inner.host.close(reviewer).await;
+    async fn close_all(&self, tail: &Tail) {
+        for review in &tail.reviews {
+            if let Some(id) = &review.session_id {
+                self.inner.host.close(id.clone()).await;
             }
         }
-        self.update(session_id, None, |document| {
-            for review in &mut document.tail.reviews {
-                if review.state == ReviewState::Running {
-                    review.state = ReviewState::Waiting;
-                    review.session_id = None;
-                }
-            }
-        });
     }
 
-    async fn halt(&self, session_id: &str, change: impl FnOnce(&mut Tail)) -> Option<Tail> {
-        self.drive(session_id, None);
-        self.update(session_id, None, |document| {
+    /// Ends the work. Reviewers that still read are closed and start over later.
+    async fn halt(&self, session_id: &str, change: impl FnOnce(&mut Document)) -> Option<Tail> {
+        let mut reading = Vec::new();
+        let document = self.decide(session_id, None, None, |document| {
+            document.keep_author();
             let tail = &mut document.tail;
-            if tail.activity != Some(Activity::Limit) {
-                document.author = tail.activity.filter(|activity| {
-                    matches!(
-                        activity,
-                        Activity::Author | Activity::Fixing | Activity::Finishing
-                    )
-                });
-            }
-            tail.activity = None;
-            tail.resumes_at = None;
             tail.reason = None;
-            change(tail);
+            for review in &mut tail.reviews {
+                if review.state == ReviewState::Running {
+                    review.state = ReviewState::Waiting;
+                    reading.extend(review.session_id.take());
+                }
+            }
+            change(document);
         })?;
-        self.stop_reviewers(session_id).await;
-        self.get(session_id)
+        for reviewer in reading {
+            self.inner.host.close(reviewer).await;
+        }
+        Some(document.tail)
     }
 
     pub(super) async fn pause(&self, session_id: &str) -> Result<Tail, ErrorCode> {
@@ -400,9 +405,11 @@ impl Tails {
         if !matches!(tail.state, TailState::Armed | TailState::Running) {
             return Ok(tail);
         }
-        self.halt(session_id, |tail| tail.state = TailState::Paused)
-            .await
-            .ok_or(ErrorCode::UnknownSession)
+        self.halt(session_id, |document| {
+            document.tail.state = TailState::Paused;
+        })
+        .await
+        .ok_or(ErrorCode::UnknownSession)
     }
 
     pub(super) async fn stop(&self, session_id: &str) -> Result<Tail, ErrorCode> {
@@ -410,12 +417,15 @@ impl Tails {
         if !active(tail.state) {
             return Ok(tail);
         }
-        self.halt(session_id, |tail| {
-            tail.state = TailState::Stopped;
-            tail.ended_at = Some(Utc::now());
-        })
-        .await
-        .ok_or(ErrorCode::UnknownSession)
+        let tail = self
+            .halt(session_id, |document| {
+                document.tail.state = TailState::Stopped;
+                document.tail.ended_at = Some(Utc::now());
+            })
+            .await
+            .ok_or(ErrorCode::UnknownSession)?;
+        self.close_all(&tail).await;
+        Ok(tail)
     }
 
     pub(super) fn dismiss(&self, session_id: &str) -> Result<(), ErrorCode> {
@@ -437,15 +447,14 @@ impl Tails {
     }
 
     pub(super) async fn resume(&self, session_id: &str, approve: bool) -> Result<Tail, ErrorCode> {
-        let (state, reason, author) = {
+        // Pressed twice, or stopped while the chat still opens: one wins.
+        let (epoch, known) = {
             let entries = lock(&self.inner.entries);
-            let document = &entries
-                .get(session_id)
-                .ok_or(ErrorCode::UnknownSession)?
-                .document;
-            (document.tail.state, document.tail.reason, document.author)
+            let entry = entries.get(session_id).ok_or(ErrorCode::UnknownSession)?;
+            (entry.epoch, entry.document.clone())
         };
-        if !matches!(state, TailState::Paused | TailState::NeedsYou) {
+        let (reason, author) = (known.tail.reason, known.author);
+        if !matches!(known.tail.state, TailState::Paused | TailState::NeedsYou) {
             return Err(ErrorCode::Invalid);
         }
         if approve != (reason == Some(Reason::Deploy)) {
@@ -456,87 +465,120 @@ impl Tails {
             .await
             .map_err(host_error)?;
         let info = host.session(session_id).map_err(host_error)?;
+        let generation = self.generation(session_id)?;
         let running = matches!(
             info.state,
             LinkedChatState::Running | LinkedChatState::Starting
         ) || host.queued(session_id);
         let cut = matches!(
             reason,
-            Some(Reason::AuthorFailed | Reason::AuthorStopped | Reason::Restarted)
+            None | Some(Reason::AuthorFailed | Reason::AuthorStopped | Reason::Restarted)
         );
-        let begin = if running {
-            // Whatever the author does now ends first.
-            Begin::Wait(self.generation(session_id)?)
-        } else if author.is_some() && cut {
-            Begin::Continue
-        } else {
-            Begin::Steps
+        let begin = match known.turn {
+            // How the author's turn ended is still to be read.
+            Some(turn) if turn < generation || running => Begin::Wait(turn.min(generation)),
+            None if running => Begin::Wait(generation),
+            // A finishing step is given anew: a deploy asks again first.
+            _ if cut && author.is_some_and(|author| author != Activity::Finishing) => {
+                Begin::Continue
+            }
+            _ => Begin::Steps,
         };
-        let tail = self
-            .update(session_id, None, |document| {
-                let tail = &mut document.tail;
-                match reason {
-                    Some(Reason::CheckFailed) => document.check_fixes = 0,
-                    // The person takes the work as it is.
-                    Some(Reason::RemarksLeft) => {
-                        tail.step += 1;
-                        tail.round = 1;
-                    }
-                    Some(Reason::ReviewFailed) => {
-                        for review in &mut tail.reviews {
-                            if review.state == ReviewState::Failed {
-                                review.state = ReviewState::Waiting;
-                                review.session_id = None;
-                            }
+        if reason == Some(Reason::ReviewFailed) {
+            for review in &known.tail.reviews {
+                if review.state == ReviewState::Failed
+                    && let Some(id) = &review.session_id
+                {
+                    host.close(id.clone()).await;
+                }
+            }
+        }
+        let activity =
+            (!matches!(begin, Begin::Steps)).then_some(author.unwrap_or(Activity::Fixing));
+        self.decide(session_id, Some(epoch), Some(begin), |document| {
+            let tail = &mut document.tail;
+            match reason {
+                Some(Reason::CheckFailed) => document.check_fixes = 0,
+                // The person takes the work as it is.
+                Some(Reason::RemarksLeft) => {
+                    tail.step += 1;
+                    tail.round = 1;
+                }
+                Some(Reason::ReviewFailed) => {
+                    for review in &mut tail.reviews {
+                        if review.state == ReviewState::Failed {
+                            review.state = ReviewState::Waiting;
+                            review.session_id = None;
                         }
                     }
-                    Some(Reason::Deploy) => document.deploy_approved = true,
-                    // The finishing step was answered; the person moves on.
-                    Some(Reason::Question) if author == Some(Activity::Finishing) && !running => {
-                        tail.step += 1;
-                    }
-                    _ => {}
                 }
-                tail.state = TailState::Running;
-                tail.reason = None;
-                tail.activity =
-                    (!matches!(begin, Begin::Steps)).then_some(author.unwrap_or(Activity::Fixing));
-            })
-            .ok_or(ErrorCode::UnknownSession)?
-            .tail;
-        self.drive(session_id, Some(begin));
-        Ok(tail)
+                Some(Reason::Deploy) => document.deploy_approved = true,
+                // The finishing step was answered; the person moves on.
+                Some(Reason::Question)
+                    if author == Some(Activity::Finishing)
+                        && !running
+                        && !(matches!(tail.steps.get(tail.step), Some(Step::Pr {}))
+                            && tail.url.is_none()) =>
+                {
+                    tail.step += 1;
+                }
+                _ => {}
+            }
+            tail.state = TailState::Running;
+            tail.reason = None;
+            tail.activity = activity;
+        })
+        .map(|document| document.tail)
+        .ok_or(ErrorCode::Busy)
     }
 
-    /// The person wrote to the chat. Their words answer a waiting tail and
-    /// hold one that is at work.
+    /// The person is about to write to the chat. Their words answer a waiting
+    /// tail and hold one that is at work.
     pub(crate) async fn person_message(&self, session_id: &str) {
-        let Some((tail, author)) = lock(&self.inner.entries)
-            .get(session_id)
-            .map(|entry| (entry.document.tail.clone(), entry.document.author))
-        else {
+        let Some(tail) = self.get(session_id) else {
             return;
+        };
+        let generation = self.generation(session_id).ok();
+        // The words may take the work elsewhere: their answer is read before
+        // the steps go on, and never passes for a commit, a PR or a deploy.
+        let heard = |document: &mut Document| {
+            if document.author == Some(Activity::Finishing) {
+                document.author = Some(Activity::Fixing);
+            }
+            document.turn = document.turn.or(generation);
         };
         match (tail.state, tail.reason) {
             (TailState::Running, _) => {
-                self.halt(session_id, |tail| tail.state = TailState::Paused)
-                    .await;
+                self.halt(session_id, |document| {
+                    document.tail.state = TailState::Paused;
+                    heard(document);
+                })
+                .await;
+            }
+            (TailState::Paused, None) => {
+                self.update(session_id, None, heard);
             }
             (
                 TailState::NeedsYou | TailState::Paused,
                 Some(
-                    Reason::Question
+                    reason @ (Reason::Question
                     | Reason::NothingChanged
                     | Reason::AuthorFailed
                     | Reason::AuthorStopped
-                    | Reason::Restarted,
+                    | Reason::Restarted),
                 ),
             ) => {
-                let Ok(generation) = self.generation(session_id) else {
+                let Some(generation) = generation else {
                     return;
                 };
-                self.update(session_id, None, |document| {
-                    let activity = author.unwrap_or(Activity::Author);
+                let begin = Some(Begin::Wait(generation));
+                self.decide(session_id, None, begin, |document| {
+                    let activity = match document.author {
+                        // Only an answer to its question goes on with the step.
+                        Some(Activity::Finishing) if reason != Reason::Question => Activity::Fixing,
+                        author => author.unwrap_or(Activity::Author),
+                    };
+                    document.turn = Some(generation);
                     document.tail.state = if activity == Activity::Author {
                         TailState::Armed
                     } else {
@@ -545,16 +587,18 @@ impl Tails {
                     document.tail.activity = Some(activity);
                     document.tail.reason = None;
                 });
-                self.drive(session_id, Some(Begin::Wait(generation)));
             }
             _ => {}
         }
     }
 
     pub(crate) async fn session_deleted(&self, session_id: &str) {
-        self.drive(session_id, None);
-        self.stop_reviewers(session_id).await;
-        if lock(&self.inner.entries).remove(session_id).is_some() {
+        let entry = lock(&self.inner.entries).remove(session_id);
+        if let Some(entry) = entry {
+            if let Some(task) = entry.task {
+                task.abort();
+            }
+            self.close_all(&entry.document.tail).await;
             let _ = self.inner.store.forget(session_id);
             self.notify(session_id, None);
         }
@@ -580,27 +624,19 @@ impl Tails {
             })
             .collect();
         for (id, reads) in cut {
-            self.update(&id, None, |document| {
-                let tail = &mut document.tail;
-                for review in &mut tail.reviews {
+            self.decide(&id, None, reads.then_some(Begin::Steps), |document| {
+                for review in &mut document.tail.reviews {
                     if review.state == ReviewState::Running {
                         review.state = ReviewState::Waiting;
                         review.session_id = None;
                     }
                 }
                 if !reads {
-                    if tail.activity != Some(Activity::Limit) {
-                        document.author = tail.activity;
-                    }
-                    tail.state = TailState::NeedsYou;
-                    tail.reason = Some(Reason::Restarted);
-                    tail.activity = None;
-                    tail.resumes_at = None;
+                    document.keep_author();
+                    document.tail.state = TailState::NeedsYou;
+                    document.tail.reason = Some(Reason::Restarted);
                 }
             });
-            if reads {
-                self.drive(&id, Some(Begin::Steps));
-            }
         }
     }
 }
@@ -649,17 +685,9 @@ impl Drive {
 
     fn ask<T>(&self, reason: Reason) -> Go<T> {
         self.update(|document| {
+            document.keep_author();
+            document.turn = None;
             let tail = &mut document.tail;
-            if tail.activity != Some(Activity::Limit) {
-                document.author = tail.activity.filter(|activity| {
-                    matches!(
-                        activity,
-                        Activity::Author | Activity::Fixing | Activity::Finishing
-                    )
-                });
-            }
-            tail.activity = None;
-            tail.resumes_at = None;
             // Stop pressed in the chat is a decision, not a problem.
             tail.state = if reason == Reason::AuthorStopped {
                 TailState::Paused
@@ -683,7 +711,7 @@ impl Drive {
             }
             let document = self.document()?;
             let Some(step) = document.tail.steps.get(document.tail.step).cloned() else {
-                self.close_reviewers(&document.tail).await;
+                self.tails.close_all(&document.tail).await;
                 self.update(|document| {
                     document.tail.state = TailState::Done;
                     document.tail.activity = None;
@@ -706,6 +734,8 @@ impl Drive {
                     return self.ask(Reason::Deploy);
                 }
                 Step::Deploy { text } => {
+                    // One permission, one deploy.
+                    self.update(|document| document.deploy_approved = false)?;
                     self.doing(Activity::Finishing)?;
                     Some(self.tell(words::deploy(&text)).await?)
                 }
@@ -716,13 +746,20 @@ impl Drive {
     /// Sends the author a message; the turn to wait for follows the returned
     /// generation. The send itself outlives a pause: it is never cut halfway.
     async fn tell(&self, text: String) -> Go<u64> {
-        match send(self.host(), &self.session_id, text).await {
-            Ok(generation) => {
+        let host = self.host();
+        let live = host.ensure_live(self.session_id.clone()).await;
+        let generation = self.tails.generation(&self.session_id);
+        if let (Ok(()), Ok(generation)) = (live, generation) {
+            // Known before the message leaves: a pause meanwhile keeps it.
+            self.update(|document| document.turn = Some(generation))?;
+            if let Ok(generation) = send(host, &self.session_id, text).await {
                 self.document()?;
-                Ok(generation)
+                return Ok(generation);
             }
-            Err(()) => self.ask(Reason::Unavailable),
         }
+        // Never said, so there is no turn to go on with.
+        self.update(|document| document.tail.activity = None)?;
+        self.ask(Reason::Unavailable)
     }
 
     /// Waits for the author's turn and moves past what it was doing.
@@ -746,14 +783,31 @@ impl Drive {
             Turn::Answer(answer) => answer,
             Turn::Interrupted => return self.ask(Reason::AuthorStopped),
             Turn::Failed => return self.ask(Reason::AuthorFailed),
-            Turn::Unavailable => return self.ask(Reason::Unavailable),
+            Turn::Unavailable => return self.ask(Reason::AuthorFailed),
         };
-        if words::asks(&answer) {
+        let document = self.document()?;
+        let step = document.tail.steps.get(document.tail.step);
+        let opens = activity == Activity::Finishing && matches!(step, Some(Step::Pr {}));
+        let url = opens.then(|| words::request_url(&answer)).flatten();
+        if url.is_some() {
+            self.update(|document| document.tail.url = url.clone())?;
+        }
+        // An open request ends its step, whatever the author asks after it.
+        if url.is_none() && words::asks(&answer) {
             return self.ask(Reason::Question);
         }
+        self.update(|document| document.turn = None)?;
         match activity {
             Activity::Author => {
                 if self.changed().await? == Some(0) {
+                    if self.document()?.habit {
+                        self.update(|document| {
+                            document.tail.state = TailState::Stopped;
+                            document.tail.activity = None;
+                        })?;
+                        let _ = self.tails.dismiss(&self.session_id);
+                        return Err(Over);
+                    }
                     return self.ask(Reason::NothingChanged);
                 }
                 self.update(|document| {
@@ -762,25 +816,19 @@ impl Drive {
                 })?;
             }
             Activity::Finishing => {
-                let document = self.document()?;
-                let url = words::request_url(&answer);
-                if matches!(
-                    document.tail.steps.get(document.tail.step),
-                    Some(Step::Pr {})
-                ) && url.is_none()
-                {
+                if opens && url.is_none() && document.tail.url.is_none() {
                     return self.ask(Reason::AuthorFailed);
                 }
                 self.update(|document| {
                     document.tail.activity = None;
                     document.tail.step += 1;
-                    if url.is_some() {
-                        document.tail.url = url;
-                    }
                 })?;
             }
             _ => {
-                self.update(|document| document.tail.activity = None)?;
+                self.update(|document| {
+                    document.tail.activity = None;
+                    document.answered = true;
+                })?;
             }
         }
         Ok(())
@@ -861,7 +909,14 @@ impl Drive {
         }
         // The author changed nothing after the remarks: it rejected them all,
         // and its reasons are in the chat.
-        if document.tail.round > 1 && document.reviewed.as_deref() == Some(now.as_str()) {
+        let same = match document.reviewed.clone() {
+            Some(seen) if document.tail.round > 1 && document.answered => {
+                let changes = self.host().changes(id.clone(), seen, now.clone()).await;
+                matches!(changes, Ok((0, _)))
+            }
+            _ => false,
+        };
+        if same {
             self.update(|document| {
                 document.tail.step += 1;
                 document.tail.round = 1;
@@ -883,7 +938,6 @@ impl Drive {
             Err(_) => return self.ask(Reason::Unavailable),
         };
         self.doing(Activity::Reviewing)?;
-        self.update(|document| document.reviewed = Some(now.clone()))?;
         // Dropped with this drive, and the reviewers' waits with it.
         let mut work = tokio::task::JoinSet::new();
         for (index, review) in document.tail.reviews.into_iter().enumerate() {
@@ -901,7 +955,7 @@ impl Drive {
         while let Some(result) = work.join_next().await {
             result.unwrap_or(Err(Over))?;
         }
-        let document = self.document()?;
+        let document = self.update(|document| document.reviewed = Some(now))?;
         let states = |state: ReviewState| {
             document
                 .tail
@@ -929,6 +983,7 @@ impl Drive {
             // A fix can break the check, so it runs again first.
             document.tail.step = 0;
             document.check_fixes = 0;
+            document.answered = false;
         })?;
         self.doing(Activity::Fixing)?;
         self.tell(words::remarks(&remarks)).await.map(Some)
@@ -1020,14 +1075,6 @@ impl Drive {
             None => ReviewState::Remarks,
         };
         set(state, None, Some(words::short(&text)))
-    }
-
-    async fn close_reviewers(&self, tail: &Tail) {
-        for review in &tail.reviews {
-            if let Some(id) = &review.session_id {
-                self.host().close(id.clone()).await;
-            }
-        }
     }
 }
 

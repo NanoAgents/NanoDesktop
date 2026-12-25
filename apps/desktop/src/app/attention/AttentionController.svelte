@@ -1,11 +1,16 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { attentionHost, type AttentionClient } from '../../host-api/attentionClient';
   import { fusionMembership } from '../fusion/fusionMembership.svelte';
+  import { remoteMode } from '../nano/remoteMode';
   import { sessionLinks } from '../links/sessionLinks.svelte';
+  import { lazyTail } from '../tail/lazyTail.svelte';
   import { useWorkspace } from '../shell/context';
   import { attention } from './attention.svelte';
-  import { evaluateAttention, snapshotOf, type AttentionSnapshot, type RuleApproval, type RuleSession } from './attentionRules';
+  import { evaluateAttention, snapshotOf, type AttentionSnapshot, type RuleApproval, type RuleSession, type RuleTail } from './attentionRules';
+  import { orchestrationHost } from '../../host-api/orchestrationClient';
+  import { lazyPipelines } from '../chatPipelines/lazyPipelines.svelte';
+  import { RUN_KEY, watchRuns } from './runWatch';
   import { playSound } from './sounds';
 
   /** Reports are batched: several events in one burst are one call. */
@@ -66,26 +71,53 @@
     timer ??= setTimeout(() => void flush(), REPORT_DELAY_MS);
   }
 
-  function observe(sessions: readonly RuleSession[], approvals: readonly RuleApproval[], loaded: readonly string[], shown: readonly string[], isFocused: boolean): void {
+  function observe(sessions: readonly RuleSession[], approvals: readonly RuleApproval[], loaded: readonly string[], tails: readonly RuleTail[], shown: readonly string[], isFocused: boolean): void {
     attention.setVisible(shown);
-    const current = snapshotOf(sessions, approvals, loaded);
+    const current = snapshotOf(sessions, approvals, loaded, tails, previous);
     const verdict = evaluateAttention(previous, current, {
       sessions,
       visible: attention.visible,
       focused: isFocused,
-      unseen: attention.unseen,
+      unseen: new Map([...attention.unseen].filter(([id]) => !id.startsWith(RUN_KEY))),
       isSidekick: (id) => fusionMembership.peek(id)?.role === 'sidekick',
       isAgentChild: (id) => sessionLinks.isAgentChild(id),
+      isReviewer: (id) => lazyTail.code?.tails.isReviewer(id) === true,
     });
     previous = current;
-    const raised = attention.apply(verdict);
-    if (raised.length > 0) {
+    announce(attention.apply(verdict).length, isFocused);
+  }
+
+  function announce(news: number, isFocused: boolean): void {
+    if (news > 0) {
       // One sound per burst, however many chats changed in this tick.
       if (attention.settings.sound) void playSound(attention.settings.soundId, attention.settings.volume);
       if (attention.settings.flash && !isFocused) flashPending = true;
     }
     schedule();
   }
+
+  // Next steps work in chats that are not open too.
+  if (!remoteMode) onMount(() => void lazyTail.load().then((code) => code?.tails.start()));
+
+  /** The run is on screen: its own page, or the chat that started it. */
+  function runShown(runId: string): boolean {
+    const route = store.route;
+    if (route.name === 'pipelines') return route.runId === runId;
+    if (route.name !== 'chat') return false;
+    const chats = lazyPipelines.code?.chatPipelines.chats ?? {};
+    return [route.sessionId, ...store.shownSessions].some((id) => chats[id]?.runs.some((entry) => entry.runId === runId));
+  }
+  if (!remoteMode) {
+    onMount(() => watchRuns(orchestrationHost, ({ id }, kind) => {
+      const key = RUN_KEY + id;
+      if (kind === undefined || (focused && runShown(id))) attention.markSeen(key);
+      else announce(attention.apply({ raised: [{ sessionId: key, kind }], cleared: [key] }).length, focused);
+    }));
+  }
+  $effect(() => {
+    if (!focused) return;
+    for (const key of attention.unseen.keys()) if (key.startsWith(RUN_KEY) && runShown(key.slice(RUN_KEY.length))) untrack(() => attention.markSeen(key));
+  });
 
   // The sessions, the approvals, what is on screen and the focus are the inputs; the rest is untracked.
   $effect(() => {
@@ -95,11 +127,12 @@
     const approvals: RuleApproval[] = store.inboxApprovals.map((item) => ({ id: item.approval.id, sessionId: item.session.id }));
     // A chat's snapshot arrives after the catalog: the requests it brings are not news.
     const loaded = Object.keys(store.snapshots);
+    const tails = lazyTail.code?.tails.all ?? [];
     const route = store.route;
     // Every chat in a pane counts as seen, not only the selected one.
     const shown = route.name === 'chat' ? [route.sessionId, ...store.shownSessions] : [];
     const isFocused = focused;
-    untrack(() => observe(sessions, approvals, loaded, shown, isFocused));
+    untrack(() => observe(sessions, approvals, loaded, tails, shown, isFocused));
   });
 
   // Turning the badge on or off, or clearing a chat, changes the number without a new observation.

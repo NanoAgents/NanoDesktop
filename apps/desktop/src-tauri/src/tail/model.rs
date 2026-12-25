@@ -193,8 +193,36 @@ pub(crate) struct Document {
     pub reviewed: Option<String>,
     /// What the author was doing when it stopped or a limit hit.
     pub author: Option<Activity>,
+    /// The author's turn still to be read follows this one. A restarted chat
+    /// counts its turns anew.
+    #[serde(skip)]
+    pub turn: Option<u64>,
+    /// The author's turn after the last remarks ended.
+    #[serde(default)]
+    pub answered: bool,
     pub check_fixes: u32,
     pub deploy_approved: bool,
+    /// The project's own steps, not asked for in this message: an answer that
+    /// changed nothing ends them without a word.
+    #[serde(default)]
+    pub habit: bool,
+}
+
+impl Document {
+    /// The work stops: what the author was doing is kept aside.
+    pub(super) fn keep_author(&mut self) {
+        let tail = &mut self.tail;
+        if tail.activity != Some(Activity::Limit) {
+            self.author = tail.activity.filter(|activity| {
+                matches!(
+                    activity,
+                    Activity::Author | Activity::Fixing | Activity::Finishing
+                )
+            });
+        }
+        tail.activity = None;
+        tail.resumes_at = None;
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

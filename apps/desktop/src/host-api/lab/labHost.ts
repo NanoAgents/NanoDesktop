@@ -46,6 +46,7 @@ import { sessionTasksHandlers } from './sessionTasksFake';
 import { sessionToolsHandlers } from './sessionToolsFake';
 import { nativeSessionsHandlers } from './nativeSessionsFake';
 import { createLabSessionLinks } from './sessionLinksFake';
+import { createLabTail } from './chatTailFake';
 import { createLabTeam, seedLabTeam, teammatesHandlers } from './teammatesFake';
 import { withSignedOutClaude } from './scenarios/signedOutClaude';
 import { LabSessions } from './sessionRuntime';
@@ -227,6 +228,7 @@ export function createLabHost(options: LabHostOptions = {}): LabHost {
     codexSandbox: typeof window === 'undefined' ? true : codexSandboxFromSearch(window.location.search),
   });
   const sessionLinks = createLabSessionLinks(runtime, bus, (options.links ?? (typeof window === 'undefined' ? undefined : new URLSearchParams(window.location.search).get('links'))) === 'seed');
+  const tail = createLabTail(runtime, bus, sessionLinks.adopt);
   // The catalog and session fakes gate Nano on this account, as the desktop host does.
   const nanoAccount = createLabNanoAccount(
     options.nano ?? (typeof window === 'undefined' ? 'signed-out' : nanoScenarioFromSearch(window.location.search)),
@@ -337,6 +339,7 @@ export function createLabHost(options: LabHostOptions = {}): LabHost {
     ...fusionHandlers(fusion),
     ...createLabSwarm(runtime, bus).handlers,
     ...sessionLinks.handlers,
+    ...tail.handlers,
     // After the ACP registry: plugin ACP agents join it.
     ...pluginHandlers(runtime, bus),
   };
@@ -354,8 +357,14 @@ export function createLabHost(options: LabHostOptions = {}): LabHost {
         const result = await handler(wire(args));
         const operation = args.command;
         if (typeof operation === 'object' && operation !== null && 'sessionId' in operation && typeof operation.sessionId === 'string') {
-          if (command === 'workspace_composer_v19' && 'type' in operation && operation.type === 'send') sessionLinks.personMessage(operation.sessionId);
-          if (command === 'workspace_lifecycle_v17') sessionLinks.sessionDeleted(operation.sessionId);
+          if (command === 'workspace_composer_v19' && 'type' in operation && operation.type === 'send') {
+            sessionLinks.personMessage(operation.sessionId);
+            tail.personMessage(operation.sessionId);
+          }
+          if (command === 'workspace_lifecycle_v17') {
+            sessionLinks.sessionDeleted(operation.sessionId);
+            tail.sessionDeleted(operation.sessionId);
+          }
         }
         return (result === undefined ? null : wire(result)) as T;
       } catch (error) {

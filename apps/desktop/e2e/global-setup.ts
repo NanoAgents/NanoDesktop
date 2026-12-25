@@ -34,8 +34,9 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
       await ready();
     };
     await visit(rail, /^Pipelines$/, () => page.getByRole('region', { name: 'Pipeline editor' }).waitFor({ timeout: 120_000 }));
-    await visit(rail, /^Runs$/, () => page.getByRole('navigation', { name: 'Runs' }).waitFor({ timeout: 120_000 }));
-    await visit(rail, /^Automations$/, () => page.getByRole('region', { name: 'Automations' }).waitFor({ timeout: 120_000 }));
+    const tabs = page.getByRole('navigation', { name: 'Pipelines', exact: true });
+    await visit(tabs, /^Runs$/, () => page.getByRole('navigation', { name: 'Runs' }).waitFor({ timeout: 120_000 }));
+    await visit(tabs, /^Automations$/, () => page.getByRole('region', { name: 'Automations' }).waitFor({ timeout: 120_000 }));
     await visit(sidebar, /^Settings/, () => page.getByRole('navigation', { name: 'Settings sections' }).waitFor({ timeout: 120_000 }));
     await visit(rail, /^Inbox/, () => page.getByRole('heading', { level: 1, name: 'Inbox' }).waitFor({ timeout: 120_000 }));
     await visit(sidebar, /Fix flaky scheduler test/, () => page.getByRole('region', { name: 'Conversation messages' }).waitFor({ timeout: 120_000 }));

@@ -211,6 +211,7 @@ export function failureText(code: string): string {
     'board-target-permissions': 'The teammate needs the rights to read, create and assign cards.',
     'board-automation-unavailable': 'The project board could not be opened.',
     'review-verdict-missing': 'The reviewer did not return its verdict field.',
+    'review-retry-pending': 'The review asked for changes. The next round starts when the other reviewer finishes.',
     'review-retry-conflict': 'The review could not restart work that was still running.',
     'OPERATOR_ASSERTED_FAILURE': 'A person recorded this step as failed.',
   };

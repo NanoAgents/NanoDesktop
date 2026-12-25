@@ -87,9 +87,11 @@ describe('attention rules', () => {
     expect(run({ sessions: [] }, { sessions: [chat('a', 'idle')] }).raised).toEqual([]);
   });
 
-  it('skips pipeline members', () => {
-    const verdict = run({ sessions: [chat('a', 'running', 'run-1')] }, { sessions: [chat('a', 'idle', 'run-1')], approvals: [ask('p', 'a')] });
+  it('lets a pipeline member speak only for a permission request', () => {
+    const verdict = run({ sessions: [chat('a', 'running', 'run-1')] }, { sessions: [chat('a', 'idle', 'run-1')] });
     expect(verdict.raised).toEqual([]);
+    const asked = run({ sessions: [chat('a', 'running', 'run-1')] }, { sessions: [chat('a', 'running', 'run-1')], approvals: [ask('p', 'a')] });
+    expect(asked.raised).toEqual([{ sessionId: 'a', kind: 'decision' }]);
   });
 
   it('skips Fusion sidekick chats and not their lead', () => {
@@ -188,5 +190,45 @@ describe('attention rules', () => {
       expect(verdict.cleared).toEqual(['a']);
       expect(verdict.raised).toEqual([{ sessionId: 'a', kind: 'finished' }]);
     });
+  });
+});
+
+describe('attention of the next steps', () => {
+  type Tail = import('./attentionRules').RuleTail;
+  const steps = (state: Tail['state'], reason?: Tail['reason']): Tail[] => [{ sessionId: 'a', state, reason }];
+  /** Plays observations in order and returns what each raised. */
+  function play(frames: [RuleSession['status'], Tail[]][], context: Partial<AttentionContext> = {}): string[] {
+    let previous: ReturnType<typeof snapshotOf> | undefined;
+    return frames.map(([status, tails]) => {
+      const sessions = [chat('a', status)];
+      const current = snapshotOf(sessions, [], undefined, tails, previous);
+      const verdict = evaluateAttention(previous, current, { sessions, visible: new Set(), focused: false, unseen: new Map(), isSidekick: () => false, ...context });
+      previous = current;
+      return verdict.raised.map((item) => item.kind).join();
+    });
+  }
+
+  it('says once that everything is done, whichever ends first', () => {
+    expect(play([['running', steps('armed')], ['idle', steps('running')], ['running', steps('running')], ['idle', steps('running')], ['idle', steps('done')]])).toEqual(['', '', '', '', 'finished']);
+    expect(play([['running', steps('running')], ['running', steps('done')], ['idle', steps('done')], ['idle', steps('done')]])).toEqual(['', '', 'finished', '']);
+  });
+
+  it('asks for a decision or reports a failure', () => {
+    expect(play([['idle', steps('running')], ['idle', steps('needs-you', 'deploy')]])).toEqual(['', 'decision']);
+    expect(play([['idle', steps('running')], ['idle', steps('needs-you', 'check-failed')]])).toEqual(['', 'failed']);
+  });
+
+  it('goes back to ordinary turns when the person continues by hand', () => {
+    expect(play([['running', steps('running')], ['running', steps('paused')], ['idle', steps('paused')]])).toEqual(['', '', 'finished']);
+    expect(play([['running', steps('done')], ['idle', steps('done')]])).toEqual(['', 'finished']);
+  });
+
+  it('keeps a question until the steps go on, and leaves reviewers silent', () => {
+    const sessions = [chat('a', 'idle')];
+    const asked = snapshotOf(sessions, [], undefined, steps('needs-you', 'question'));
+    const context: AttentionContext = { sessions, visible: new Set(), focused: false, unseen: new Map([['a', 'decision']]), isSidekick: () => false };
+    expect(evaluateAttention(asked, asked, context).cleared).toEqual([]);
+    expect(evaluateAttention(asked, snapshotOf(sessions, [], undefined, steps('running')), context).cleared).toEqual(['a']);
+    expect(play([['running', []], ['failed', []]], { isReviewer: () => true })).toEqual(['', '']);
   });
 });

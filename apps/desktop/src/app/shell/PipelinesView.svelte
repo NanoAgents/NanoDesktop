@@ -40,6 +40,12 @@
     projects.map((item) => ({ value: item.id, label: item.personal ? $t('Personal chats') : item.name })),
   );
   const librarySection = $derived(section === 'agents' || section === 'teams' || section === 'pipelines');
+  /** What is built, what it did and when it starts by itself: one place. */
+  const tabs = $derived(([
+    { section: 'systems', label: 'Pipelines', current: section === 'systems' || librarySection },
+    { section: 'runs', label: 'Runs', current: section === 'runs' },
+    { section: 'schedules', label: 'Automations', current: section === 'schedules' },
+  ] as const).filter((tab) => pipelineSectionAvailable(tab.section)));
   // The Library menu belongs to the editor and the library lists; Runs and Automations have no use for it.
   const showLibrary = $derived(section !== 'runs' && section !== 'schedules' && ['agents', 'teams', 'pipelines'].some((item) => pipelineSectionAvailable(item as PipelineSection)));
 
@@ -93,6 +99,9 @@
       // A run belongs to its project. Opening another project's history starts at its own list.
       if (section === 'runs' && runId) store.navigate({ name: 'pipelines', section: 'runs' });
       startedRun = undefined;
+      // What was opened for the other project does not follow into this one.
+      editCommand = undefined;
+      editDraft = undefined;
       epoch += 1;
     });
   }
@@ -123,6 +132,11 @@
         </button>
       {/snippet}
     </Picker>
+    <nav class="tabs" aria-label={$t('Pipelines')}>
+      {#each tabs as tab (tab.section)}
+        <button type="button" class="tab" aria-current={tab.current ? 'page' : undefined} onclick={() => setSection(tab.section)}>{$t(tab.label)}</button>
+      {/each}
+    </nav>
     <div class="spacer"></div>
     {#if showLibrary}
       <Menu
@@ -241,6 +255,11 @@
     border-bottom: 1px solid var(--piui-border-subtle);
     flex: none;
   }
+  .tabs { display: flex; gap: 2px; min-width: 0; }
+  .tab { height: 30px; padding: 0 10px; border: 0; border-radius: var(--piui-radius-sm); background: transparent; color: var(--piui-text-muted); white-space: nowrap; }
+  .tab:hover { background: var(--piui-hover); color: var(--piui-text); }
+  .tab[aria-current='page'] { background: var(--piui-selected); color: var(--piui-text); font-weight: var(--piui-weight-medium); }
+  @media (max-width: 560px) { .head { gap: var(--piui-space-1); padding: 0 var(--piui-space-1); } .tab { padding: 0 6px; } .project { max-width: 30vw; } }
   .spacer {
     flex: 1;
   }

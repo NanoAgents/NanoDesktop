@@ -9,6 +9,7 @@ import type { AgentGraph } from '../../features/orchestration/agentGraph';
 import type { AgentProfile } from '../../host-api/orchestrationClient';
 import type { PipelineTemplateV1 } from '../../host-api/pipelineLibraryClient';
 import type { PipelineName } from '../../host-api/subpipelines';
+import { remoteMode } from '../nano/remoteMode';
 import { harnessMeta } from '../harnessMeta';
 import { TEMPLATES, type TemplateId } from '../pipelines/templateCatalog';
 import { acceptsChat, replyStep } from './chatPipeline';
@@ -48,7 +49,7 @@ export function choiceFromKey(key: string, templates: readonly PipelineTemplateV
 
 /** The detail the composer shows for an unsaved draft; ids stay empty until it is saved. */
 export async function previewDetail(graph: AgentGraph): Promise<ChatPipelineDetail> {
-  const { compileGraph } = await import('../../features/orchestration/agentGraph');
+  const { compileGraph, nodeHasNoMember } = await import('../../features/orchestration/agentGraph');
   const { pipeline } = compileGraph(graph);
   const inputs = pipeline.inputs ?? [];
   const step = replyStep(pipeline.steps);
@@ -61,6 +62,7 @@ export async function previewDetail(graph: AgentGraph): Promise<ChatPipelineDeta
     pipelineId: '',
     inputs,
     accepts: acceptsChat(inputs),
+    steps: graph.nodes.filter((node) => !nodeHasNoMember(node)).map((node) => ({ id: node.id, name: node.profile.name, permissionMode: node.profile.permissionMode })),
     ...(step && profile
       ? {
           reply: {
@@ -82,7 +84,7 @@ export async function draftFromTemplate(
 ): Promise<TemplateDraft> {
   const graph =
     choice.kind === 'builtin'
-      ? (await import('../pipelines/templates')).buildTemplate(choice.id, harness, translate)
+      ? (await import('../pipelines/templates')).buildTemplate(choice.id, harness, translate, { readOnly: remoteMode })
       : (await import('./templateLibrary')).graphFromTemplate(choice.template, pipelines);
   return { key: templateKey(choice), name: graph.name, graph, detail: await previewDetail(graph) };
 }

@@ -1,5 +1,6 @@
 import type { DesktopTimelineBlock } from '../../../../../contracts/runtime-protocol';
 import type { ConversationMessageControls } from '../../../../../contracts/conversation-presentation-v1';
+import { serviceMessage, withoutNote } from '../tail/tailMessage';
 import type { BranchCut } from './branchChat';
 
 /**
@@ -47,6 +48,8 @@ export function buildMessageControls(blocks: readonly MessageBlock[], options: M
   for (const block of blocks) {
     const user = block.kind === 'user' && hasText(block);
     if (!user && !ends.has(block.id)) continue;
+    // Written by the app to the agent: not the person's message to copy or send again.
+    if (user && serviceMessage(block.text ?? '')) continue;
     const actions: ConversationMessageControls['actions'] = [{ kind: 'copy' }];
     if (options.readOnly !== true) {
       // A message still waiting for the agent has nothing to cut before yet.
@@ -71,11 +74,11 @@ export async function messageText(
   block: Pick<DesktopTimelineBlock, 'id' | 'kind' | 'text' | 'truncated'>,
   readHistory: (() => Promise<readonly Pick<DesktopTimelineBlock, 'id' | 'kind' | 'text' | 'truncated'>[]>) | undefined = undefined,
 ): Promise<string> {
-  if (!block.truncated || readHistory === undefined) return block.text ?? '';
+  if (!block.truncated || readHistory === undefined) return withoutNote(block.text ?? '');
   const history = await readHistory();
   const full = history.find((candidate) => candidate.id === block.id && candidate.kind === block.kind && !candidate.truncated);
   if (!full?.text) throw new Error('Full message unavailable');
-  return full.text;
+  return withoutNote(full.text);
 }
 
 /** The draft of "Edit and send again": the person's whole message, or undefined when a cut-short one could not be read in full. */

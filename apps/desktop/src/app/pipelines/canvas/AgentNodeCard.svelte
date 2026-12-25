@@ -35,6 +35,7 @@
   import Pin from '@lucide/svelte/icons/pin';
   import Workflow from '@lucide/svelte/icons/workflow';
   import SquareArrowOutUpRight from '@lucide/svelte/icons/square-arrow-out-up-right';
+  import StepAccess from '../StepAccess.svelte';
   import NodeInputs from './NodeInputs.svelte';
   import { firstCodeLine, RUNTIME_LABEL } from '../executors';
   import { useTranslation } from '../../../features/locale/context';
@@ -123,8 +124,9 @@
     <p class="task task--empty">{llm ? $t('No prompt yet') : $t('No task yet')}</p>
   {/if}
   <NodeInputs inputs={data.inputs} fresh={data.flash?.from} />
-  {#if callable || node.requireApproval || data.problems > 0 || llm || script || subpipeline || node.pinnedOutput}
+  {#if !script && !subpipeline || callable || node.requireApproval || data.problems > 0 || llm || script || subpipeline || node.pinnedOutput}
     <footer>
+      {#if !script && !subpipeline}<span class="chip"><StepAccess mode={profile.permissionMode} /></span>{/if}
       {#if node.pinnedOutput}<span class="chip chip--pinned"><Pin size={11} /> {$t('Pinned')}</span>{/if}
       {#if llm}<span class="chip"><MessageSquareText size={11} /> {$t('Model call')}</span>{/if}
       {#if script}<span class="chip"><Code size={11} /> {$t('Script')}</span>{/if}

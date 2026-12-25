@@ -249,7 +249,7 @@
         {/if}
         <Button size="sm" variant="danger" disabled={!!busyKey || runs.safeMode} onclick={() => void runs.decide(view.stepId, false)}>{$t('Reject')}</Button>
       {/if}
-      {#if view.state === 'uncertain' && view.sessionId && hostSupports('orchestration_retry_uncertain_task_v6')}
+      {#if view.state === 'uncertain' && hostSupports('orchestration_retry_uncertain_task_v6')}
         <Button size="sm" variant="primary" disabled={!!busyKey || runs.safeMode} onclick={() => (confirmRetry = true)}>
           {#snippet leading()}<RotateCcw />{/snippet}
           {$t('Retry step')}

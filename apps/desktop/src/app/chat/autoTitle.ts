@@ -1,5 +1,6 @@
 import type { NanoAccountStatusV1, NanoChatTitleMessageV1, NanoChatTitleRequestV1 } from '../../../../../contracts/nano-account-v1';
 import type { DesktopTimelineBlock } from '../../../../../contracts/runtime-protocol';
+import { serviceMessage, withoutNote } from '../tail/tailMessage';
 import type { SessionSnapshot } from '../../../../../contracts/workspace-v15';
 
 /**
@@ -94,7 +95,7 @@ export function completedExchanges(blocks: readonly DesktopTimelineBlock[]): Exc
   for (const block of blocks) {
     if (block.kind === 'user') {
       close();
-      user = block.text ?? '';
+      user = serviceMessage(block.text ?? '') ? undefined : withoutNote(block.text ?? '');
       answer = [];
     } else if (block.kind === 'assistant' && user !== undefined && block.status === 'complete' && block.text) {
       answer.push(block.text);

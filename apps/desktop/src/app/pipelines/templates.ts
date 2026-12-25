@@ -3,13 +3,22 @@
  * real edges and settings — nothing hidden is attached to the name.
  */
 import { emptyGraph, newGraphNode, newRouterNode, type AgentGraph, type GraphEdge, type GraphNode } from '../../features/orchestration/agentGraph';
-import type { AgentProfile, PipelineInput } from '../../host-api/orchestrationClient';
+import type { AgentProfile, PipelineInput, PipelineOutput } from '../../host-api/orchestrationClient';
+import { harnessConfiguration } from '../../harness-adapters';
 import { profileForHarness } from '../../harness-adapters/normalize';
 
 export { TEMPLATES, type TemplateId, type TemplateInfo } from './templateCatalog';
 import { TEMPLATES, type TemplateId } from './templateCatalog';
 
 type Translate = (value: string) => string;
+
+/** Changes files in the project; an agent without such a mode keeps its own permissions. */
+export function editing(harness: AgentProfile['harness']): AgentProfile['permissionMode'] {
+  return harnessConfiguration(harness).permissionModes.includes('workspace-write') ? 'workspace-write' : 'native';
+}
+
+/** `readOnly`: a browser may start only pipelines that change nothing. */
+export interface TemplateOptions { readonly readOnly?: boolean }
 
 function agent(index: number, harness: AgentProfile['harness'], name: string, task: string, x: number, y: number): GraphNode {
   const node = newGraphNode(index);
@@ -20,15 +29,22 @@ function agent(index: number, harness: AgentProfile['harness'], name: string, ta
   return node;
 }
 
-export function buildTemplate(id: TemplateId, harness: AgentProfile['harness'], t: Translate): AgentGraph {
+export function buildTemplate(id: TemplateId, harness: AgentProfile['harness'], t: Translate, options: TemplateOptions = {}): AgentGraph {
   const graph = emptyGraph();
   const edges: GraphEdge[] = [];
   let nodes: GraphNode[] = [];
+  /** These steps do the work; the others only read. */
+  const edit = (...changed: GraphNode[]): void => {
+    if (options.readOnly) return;
+    for (const node of changed) node.profile = { ...node.profile, permissionMode: editing(harness) };
+  };
+  let outputs: PipelineOutput[] | undefined;
   switch (id) {
     case 'chain': {
       const plan = agent(0, harness, t('Planner'), t('Break the goal into concrete steps with acceptance criteria.'), 40, 120);
       const build = agent(1, harness, t('Builder'), t('Carry out the plan. Report what changed and how it was verified.'), 340, 120);
       const review = agent(2, harness, t('Reviewer'), t('Check the result against the acceptance criteria. List only real problems with evidence.'), 640, 120);
+      edit(build);
       nodes = [plan, build, review];
       edges.push({ from: plan.id, to: build.id, kind: 'result' }, { from: build.id, to: review.id, kind: 'result' });
       break;
@@ -49,6 +65,8 @@ export function buildTemplate(id: TemplateId, harness: AgentProfile['harness'], 
       worker.profile = { ...worker.profile, whenToCall: t('For one well-defined implementation task.') };
       tester.executionMode = 'callable';
       tester.profile = { ...tester.profile, whenToCall: t('To verify delivered work independently.') };
+      // A caller may only start agents with the same or fewer rights than its own.
+      edit(lead, worker, tester);
       nodes = [lead, worker, tester];
       edges.push({ from: lead.id, to: worker.id, kind: 'spawn' }, { from: lead.id, to: tester.id, kind: 'spawn' });
       break;
@@ -62,6 +80,9 @@ export function buildTemplate(id: TemplateId, harness: AgentProfile['harness'], 
       ];
       // Explicit, visible bound: a person decides after three rejected rounds.
       review.review = { field: 'approved', retryFromStepId: dev.id, maxIterations: 3 };
+      edit(dev);
+      // The answer is the work, not the reviewer's verdict.
+      outputs = [{ name: 'result', kind: 'text', sourceStepId: dev.id }];
       nodes = [dev, review];
       edges.push({ from: dev.id, to: review.id, kind: 'result' });
       break;
@@ -84,6 +105,7 @@ export function buildTemplate(id: TemplateId, harness: AgentProfile['harness'], 
       };
       const fix = agent(2, harness, t('Bug fixer'), t('Reproduce and fix the bug. Add a regression test.'), 660, 40);
       const build = agent(3, harness, t('Feature builder'), t('Design and build the feature with tests.'), 660, 260);
+      edit(fix, build);
       nodes = [classify, router, fix, build];
       edges.push(
         { from: classify.id, to: router.id, kind: 'result' },
@@ -102,5 +124,5 @@ export function buildTemplate(id: TemplateId, harness: AgentProfile['harness'], 
       required: true,
     },
   ];
-  return { ...graph, name: t(TEMPLATES.find((item) => item.id === id)?.title ?? 'Pipeline'), inputs, nodes, edges };
+  return { ...graph, name: t(TEMPLATES.find((item) => item.id === id)?.title ?? 'Pipeline'), inputs, ...(outputs ? { outputs } : {}), nodes, edges };
 }

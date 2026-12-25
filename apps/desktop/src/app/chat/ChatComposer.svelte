@@ -47,6 +47,9 @@
   import { teammates } from '../team/teammatesStore.svelte';
   import { remoteMode } from '../nano/remoteMode';
   import { interfaceMode } from '../shell/interfaceMode.svelte';
+  import { withoutNote } from '../tail/tailMessage';
+  import { lazyTail } from '../tail/lazyTail.svelte';
+  import type { TailContext } from '../tail/tailDraft.svelte';
   import { btwQuestion, startBranch } from '../branch/branchChat';
   import { announceBranch } from '../branch/branchFeedback';
   import { useWorkspace } from '../shell/context';
@@ -266,6 +269,11 @@
       : $t('No matches'),
   );
   const activeIndex = $derived(menu && menu.items.length ? menuIndex % menu.items.length : 0);
+  // What happens after the answer (ADR-109): read from the words, sent right before the message.
+  if (!remoteMode) onMount(() => void lazyTail.load());
+  const tailContext = $derived<TailContext>({
+    scope: sessionId, sessionId, workspaceId, text, harness, provider: snapshot.session.model?.provider ?? undefined, harnesses: store.catalog.harnesses,
+  });
   const queue = $derived(composer?.queue.items.filter((item) => item.status !== 'sent' && item.status !== 'cancelled') ?? []);
 
   // The next message may go through a saved pipeline instead (ADR-040); after
@@ -643,8 +651,11 @@
     busy = true;
     error = '';
     let accepted = false;
+    let armed = false;
     let selectionId: string | undefined;
     try {
+      // Read before the first wait: the words may change while the message is on its way.
+      const steps = choosing ? undefined : await lazyTail.code?.prepareTail({ ...tailContext, text: messageText });
       const handed = choosing ? { text: displayText, runIds: [] } : await chatPipelines.withResults(target, displayText);
       const selection = choosing
         ? await chatPipelines.prepareAutomatic(targetWorkspace, target, displayText, handed.text)
@@ -670,16 +681,21 @@
       const attempt = firstAttempt?.id === request.id ? firstAttempt : (firstAttempt = { id: request.id, known });
       steerEchoes.submit(target, id, request.id, message, known, attempt.known);
       steerEchoes.settle(target, current.blocks, turnRunning);
+      if (steps) {
+        await lazyTail.code?.beginTail(target, steps);
+        armed = true;
+      }
       const next = await composerRequest({
         type: 'send',
         sessionId: target,
         requestId: request.id,
-        text: message,
+        text: steps ? lazyTail.code!.withNote(message, steps) : message,
         mode: request.mode,
         ...(request.attachments?.length ? { attachments: request.attachments } : {}),
       });
       if (sameChat()) accept(next);
       accepted = true;
+      void lazyTail.code?.tailSent(target, armed);
       void store.reconcileSession(target).then(() => {
         const current = store.snapshots[target];
         const activeTurn = current !== undefined && ['starting', 'running', 'stopping'].includes(current.session.status);
@@ -694,6 +710,7 @@
       }
     } catch (cause) {
       if (selectionId) chatPipelines.cancelAutomatic(target, selectionId);
+      if (armed) void lazyTail.code?.tails.withdraw(target);
       error = errorMessage(cause);
       if (sameChat()) await read();
       else toasts.error($t(error));
@@ -846,7 +863,7 @@
             <span class="queue__mark" aria-hidden="true"><CornerDownRight size={14} /></span>
             <div class="queue__body">
               <!-- A message whose delivery is unknown is shown whole, to compare it with the chat before removing it. -->
-              <p class="queue__text" class:queue__text--whole={item.status === 'uncertain'} title={item.text}>{item.text}</p>
+              <p class="queue__text" class:queue__text--whole={item.status === 'uncertain'} title={withoutNote(item.text)}>{withoutNote(item.text)}</p>
               {#if item.attachments?.length}
                 <p class="queue__images" aria-label={$t('Attached images')}>
                   <ImageIcon size={12} />
@@ -872,7 +889,7 @@
                   label={$t('Edit')}
                   onclick={() => {
                     editing = item.id;
-                    editText = item.text;
+                    editText = withoutNote(item.text);
                   }}><Pencil /></IconButton
                 >
               {/if}
@@ -963,6 +980,7 @@
         <MacroLayer {input} {text} tokens={macroTokens} syntax={skillSyntax} quiet={Boolean(menu)} onEdit={onEditMacro ? (macro) => onEditMacro(macro.id) : undefined} />
       {/if}
     </div>
+    {#if lazyTail.code && !pipelineId && !automatic}<lazyTail.code.TailSteps context={tailContext} disabled={busy || safeMode} />{/if}
     {#if !remoteMode}
       <DictationPending scope={`chat:${sessionId}`} onText={dictated} disabled={busy || safeMode} />
     {/if}
@@ -992,6 +1010,9 @@
             {safeMode}
             onchange={refresh}
           />
+        {/if}
+        {#if lazyTail.code && !dictating && !pipelineId && !automatic}
+          <lazyTail.code.TailAdd context={tailContext} disabled={busy || safeMode || lazyTail.code.tails.busy(sessionId)} />
         {/if}
       </div>
       <div class="composer__right">

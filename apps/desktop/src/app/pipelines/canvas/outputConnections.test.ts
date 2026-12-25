@@ -8,7 +8,6 @@ describe('Output completion links', () => {
     ['chain', ['Reviewer']],
     ['parallel', ['Synthesis']],
     ['orchestrator', ['Orchestrator']],
-    ['review', ['Reviewer']],
     ['router', ['Bug fixer', 'Feature builder']],
   ] as const)('connects the terminal scheduled steps of %s without changing saved data', (id, names) => {
     const graph = buildTemplate(id, 'codex', (value) => value);
@@ -18,6 +17,13 @@ describe('Output completion links', () => {
     expect(graph.nodes.filter((node) => sources.has(node.id)).map((node) => node.profile.name)).toEqual(names);
     expect(compileGraph(graph)).toEqual(saved);
     expect(graph.outputs).toBeUndefined();
+  });
+
+  it('takes the answer of a review loop from the author, as the template declares', () => {
+    const graph = buildTemplate('review', 'codex', (value) => value);
+    const { declared, implicit } = outputConnections(graph);
+    expect(implicit).toBe(false);
+    expect([...declared]).toEqual([graph.nodes[0]!.id]);
   });
 
   it('moves the completion link when a dependency is added or removed, ignoring collaboration', () => {

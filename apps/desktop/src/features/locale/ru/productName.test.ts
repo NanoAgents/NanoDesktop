@@ -74,7 +74,7 @@ describe('Russian copy writes the brand in Russian', () => {
           ? text.replace(/'\\?"'/g, '').match(/"(?:[^"\\]|\\[\s\S])*"/g)
           : text.match(/'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g);
         return (literals ?? [])
-          .filter((literal) => /[а-яё]/i.test(literal) && LATIN.test(literal))
+          .filter((literal) => /[а-яё]/i.test(literal) && !literal.includes('\\p{L}') && LATIN.test(literal))
           .map((literal) => `${name}: ${literal}`);
       }),
     );

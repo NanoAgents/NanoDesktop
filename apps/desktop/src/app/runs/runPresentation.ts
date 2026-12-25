@@ -109,9 +109,9 @@ export function needsAttention(state: StepState): boolean {
   return state === 'awaitingApproval' || state === 'uncertain' || state === 'failed' || state === 'missing';
 }
 
-/** Mirrors the coordinator: only non-terminal tasks can be cancelled. */
+/** Mirrors the coordinator: only unfinished tasks can be cancelled, and an uncertain one that never started. */
 export function canCancelTask(task: TaskRecord | undefined): boolean {
-  return task?.status === 'ready' || task?.status === 'running' || task?.status === 'awaitingApproval';
+  return task?.status === 'ready' || task?.status === 'running' || task?.status === 'awaitingApproval' || (task?.status === 'uncertain' && !task.execution);
 }
 
 /** Mirrors the coordinator: repeat needs a reconciled terminal attempt. */
@@ -143,10 +143,42 @@ export function matchesRunFilter(run: RunSummary, filter: RunFilter): boolean {
   }
 }
 
-/** Running first, then problems, then finished runs; newest id first inside a group. */
+/**
+ * Runs that still need something first, then the rest by time, newest on top. A run without a time was
+ * saved before runs had one: it is older than every run with one, and those keep the order they came in.
+ */
 export function sortRuns(runs: readonly RunSummary[]): RunSummary[] {
-  const rank: Record<RunStatus, number> = { running: 0, uncertain: 1, failed: 2, succeeded: 3, cancelled: 4 };
-  return [...runs].sort((left, right) => rank[left.status] - rank[right.status] || right.id.localeCompare(left.id));
+  const open = (run: RunSummary): number => (run.status === 'running' ? 0 : run.status === 'uncertain' ? 1 : 2);
+  const time = (run: RunSummary): number => Date.parse(run.createdAt ?? '') || 0;
+  return [...runs].sort((left, right) => open(left) - open(right) || time(right) - time(left));
+}
+
+/** When a run started: the time today, the date before that. Empty for a run without a time. */
+export function runTime(createdAt: string | undefined, locale: string, now: number = Date.now()): string {
+  const at = Date.parse(createdAt ?? '');
+  if (!at) return '';
+  const date = new Date(at);
+  const today = new Date(now);
+  const same = date.toDateString() === today.toDateString();
+  return new Intl.DateTimeFormat(locale, same ? { hour: '2-digit', minute: '2-digit' } : { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', ...(date.getFullYear() === today.getFullYear() ? {} : { year: 'numeric' }) }).format(date);
+}
+
+/** Mirrors the coordinator: an uncertain run can be stopped while a step still waits or never started. */
+export function canStopRun(run: Pick<OrchestrationRunV6, 'status' | 'tasks'>): boolean {
+  if (run.status === 'running') return true;
+  return run.status === 'uncertain' && run.tasks.some((task) => canCancelTask(task));
+}
+
+/** The fields of an answer that is one JSON object; undefined for prose. */
+export function resultFields(text: string): { name: string; text: string }[] | undefined {
+  if (!text.startsWith('{')) return undefined;
+  try {
+    const value: unknown = JSON.parse(text);
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
+    return Object.entries(value).map(([name, item]) => ({ name, text: typeof item === 'string' ? item : JSON.stringify(item) }));
+  } catch {
+    return undefined;
+  }
 }
 
 /** Result fields in declaration order, then any extra recorded keys. */

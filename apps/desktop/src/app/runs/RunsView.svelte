@@ -16,11 +16,14 @@
   import RunInputsView from './RunInputsView.svelte';
   import { useWorkspace } from '../shell/context';
   import { toolKind, type ToolKind } from '../chat/transcript/toolKinds';
+  import RunOutcome from './RunOutcome.svelte';
+  import { attention } from '../attention/attention.svelte';
+  import { RUN_KEY } from '../attention/runWatch';
   import RunCanvas from './RunCanvas.svelte';
   import RunContinueBar from './RunContinueBar.svelte';
   import RunTriggerLabel from './RunTriggerLabel.svelte';
   import TaskPanel from './TaskPanel.svelte';
-  import { RUN_LABEL, RUN_TONE, listedRuns, runCounts, shortId, stepViews, type RunFilter } from './runPresentation';
+  import { RUN_LABEL, RUN_TONE, canStopRun, listedRuns, runCounts, runTime, shortId, stepViews, type RunFilter } from './runPresentation';
   import { RunsStore } from './runsStore.svelte';
   import Archive from '@lucide/svelte/icons/archive';
   import RunActions from './RunActions.svelte';
@@ -140,8 +143,6 @@
           { value: 'finished', label: $t('Done') },
         ]}
       />
-      <IconButton size="sm" label={$t('Show archived runs')} active={runs.showArchived} onclick={() => (runs.showArchived = !runs.showArchived)}><Archive /></IconButton>
-      <IconButton size="sm" label={$t('Refresh runs')} onclick={() => void runs.refresh()} disabled={runs.listLoading}><RefreshCw /></IconButton>
     </div>
     {#if runs.listError}<p class="error" role="alert">{$t(runs.listError)}</p>{/if}
     {#if runs.listLoading && runs.summaries.length === 0}
@@ -160,11 +161,12 @@
               <StatusDot status={statusDot[item.status]} label={$t(RUN_LABEL[item.status])} />
               <span class="run-row__text">
                 <strong>{item.pipelineName || item.teamName || $t('Untitled pipeline')}</strong>
-                <small>{$t(RUN_LABEL[item.status])} · #{shortId(item.id)}{runs.archived.has(item.id) ? ` · ${$t('Archived')}` : ''}</small>
+                <small>{$t(RUN_LABEL[item.status])} · {runTime(item.createdAt, $language) || `#${shortId(item.id)}`}{runs.archived.has(item.id) ? ` · ${$t('Archived')}` : ''}</small>
                 {#if runs.parents.has(item.id)}
                   <small class="run-row__child">{$t('Sub-pipeline of #{0}', [shortId(runs.parents.get(item.id) ?? '')])}</small>
                 {/if}
               </span>
+              {#if attention.kind(RUN_KEY + item.id)}<span class="run-row__new"><span class="visually-hidden">{$t('New')}</span></span>{/if}
             </button>
           </li>
         {/each}
@@ -172,6 +174,10 @@
     {:else if runs.summaries.length > 0}
       <p class="list__empty">{$t('No runs match this filter.')}</p>
     {/if}
+    <div class="list__foot">
+      <IconButton size="sm" label={$t('Show archived runs')} active={runs.showArchived} onclick={() => (runs.showArchived = !runs.showArchived)}><Archive /></IconButton>
+      <IconButton size="sm" label={$t('Refresh runs')} onclick={() => void runs.refresh()} disabled={runs.listLoading}><RefreshCw /></IconButton>
+    </div>
   </nav>
 
   <section class="stage" aria-label={$t('Run')}>
@@ -185,7 +191,6 @@
           </Badge>
           <span class="muted">{$t('{0} of {1} steps done', [counts.done, counts.total])}</span>
           <RunTriggerLabel trigger={run.trigger} {onOpenRun} />
-          {#if counts.attention > 0}<Badge tone="warning">{$t('{0} need attention', [counts.attention])}</Badge>{/if}
         </div>
         {#if Object.keys(run.inputs ?? {}).length}
           <Popover align="end" width={360} padded label={$t('Run inputs')}>
@@ -206,6 +211,8 @@
               {run.paused ? $t('Resume') : $t('Pause')}
             </Button>
             {/if}
+          {/if}
+          {#if canStopRun(run)}
             {#if hostSupports('orchestration_cancel_run_v6') && (!remoteMode || remoteRunSupported(run))}
             <Button size="sm" variant="ghost" disabled={!!runs.busy || safeMode} onclick={() => (confirmCancel = true)}>
               {#snippet leading()}<Square />{/snippet}
@@ -222,9 +229,7 @@
       </header>
       {#if runs.actionError}<p class="error error--bar" role="alert">{$t(runs.actionError)}</p>{/if}
       {#if runs.liveError}<p class="error error--bar" role="status">{$t(runs.liveError)}</p>{/if}
-      {#if run.status === 'uncertain'}
-        <p class="warn-bar" role="status">{$t('Run state needs reconciliation.')}</p>
-      {/if}
+      {#key run.id}<RunOutcome {run} {views} selectedId={runs.selectedStepId} onSelect={(id) => runs.select(id)} />{/key}
       <div class="stage__canvas">
         {#key run.id}
           <RunCanvas {run} {workspaceId} {views} selectedId={runs.selectedStepId} {activity} onSelect={(id) => runs.select(id)} />
@@ -269,12 +274,12 @@
 <style>
   .runs {
     display: grid;
-    grid-template-columns: 260px minmax(0, 1fr);
+    grid-template-columns: 280px minmax(0, 1fr);
     height: 100%;
     min-height: 0;
   }
   .runs--panel {
-    grid-template-columns: 260px minmax(0, 1fr) minmax(340px, 400px);
+    grid-template-columns: 280px minmax(0, 1fr) minmax(340px, 400px);
   }
   .list {
     display: flex;
@@ -291,6 +296,7 @@
     padding: var(--piui-space-2);
     border-bottom: 1px solid var(--piui-border-subtle);
   }
+  .list__foot { display: flex; justify-content: flex-end; gap: 2px; margin-top: auto; padding: var(--piui-space-1) var(--piui-space-2); }
   .list__loading,
   .list__empty {
     padding: var(--piui-space-4);
@@ -326,6 +332,7 @@
     display: grid;
     min-width: 0;
   }
+  .run-row__new { flex: none; width: 7px; height: 7px; margin-left: auto; border-radius: var(--piui-radius-full); background: var(--piui-accent); }
   .run-row__text strong {
     overflow: hidden;
     font-weight: var(--piui-weight-medium);
@@ -395,24 +402,21 @@
     color: var(--piui-danger);
     font-size: var(--piui-text-sm);
   }
-  .error--bar,
-  .warn-bar {
+  .error--bar {
     margin: 0;
     padding: 6px var(--piui-space-4);
     border-bottom: 1px solid var(--piui-border-subtle);
   }
-  .warn-bar {
-    background: var(--piui-warning-surface);
-    color: var(--piui-warning);
-    font-size: var(--piui-text-sm);
-  }
   @media (max-width: 1100px) {
-    .runs--panel {
-      grid-template-columns: 220px minmax(0, 1fr) 340px;
-    }
+    .list__head :global(.piui-seg__item) { padding: 0 5px; }
     .runs {
-      grid-template-columns: 220px minmax(0, 1fr);
+      grid-template-columns: 240px minmax(0, 1fr);
     }
+    /* The step takes the place of the list: closing it brings the list back. */
+    .runs--panel {
+      grid-template-columns: minmax(0, 1fr) 340px;
+    }
+    .runs--panel:not(.runs--remote) .list { display: none; }
   }
   @media (max-width: 760px) {
     .runs.runs--remote { position: relative; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(90px, 32%) minmax(0, 1fr); }

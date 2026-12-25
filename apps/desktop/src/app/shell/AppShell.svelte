@@ -467,7 +467,7 @@
       </div>
     {/if}
     <div class="frame" style:--sidebar-width={sidebarWidth === undefined ? undefined : `${sidebarWidth}px`}>
-      <NavRail {cloudShown} onSearch={() => (paletteOpen = true)} onNavigate={closeNavigation} {paletteOpen} {phonePanel} onPanel={remoteMode ? togglePhonePanel : undefined} sidebarHidden={!narrow && sidebarCollapsed} onShowSidebar={toggleSidebar} />
+      <NavRail {cloudShown} onSearch={() => (paletteOpen = true)} onNavigate={closeNavigation} {paletteOpen} {phonePanel} onPanel={remoteMode ? togglePhonePanel : undefined} runsWaiting={[...(chatAttention?.unseen.keys() ?? [])].some((key) => key.startsWith('run:'))} sidebarHidden={!narrow && sidebarCollapsed} onShowSidebar={toggleSidebar} />
       {#if remotePhone?.current && phonePanel === 'sessions'}
         <div id="remote-session-drawer" class="remote-sessions">
           <RemoteSessionList onNavigate={closeNavigation} />

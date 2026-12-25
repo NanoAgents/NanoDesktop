@@ -11,15 +11,12 @@ mod words;
 use crate::api::verified_project_directory;
 use crate::session_links::SessionLinksService;
 use crate::session_links::broker::{ChildLaunch, HostFuture, LinksHost, SessionInfo};
-use crate::session_links::model::{BranchOrigin, ErrorCode as HostError, LinkKind};
+use crate::session_links::model::{BranchOrigin, ErrorCode as HostError, LinkKind, refusal};
 use crate::state::HostState;
 use crate::workspace_api::{SessionLinksHooks, TurnState, linked_chat_history};
 use chrono::{DateTime, Utc};
 use engine::{TailHost, Tails};
-use model::{
-    CHANGED_EVENT, Command, CommandResult, ErrorCode, MESSAGE_PREFIX, NOTE_PREFIX, ProjectDocument,
-    TailError, valid,
-};
+use model::{CHANGED_EVENT, Command, CommandResult, ErrorCode, ProjectDocument, TailError, valid};
 use piui_runtime::git::swarm as git_swarm;
 use piui_runtime::git::{self, GitRunner};
 use piui_runtime::workspace_runtime::{BlockKind, HarnessKind, PromptMode};
@@ -105,6 +102,11 @@ impl SessionLinksHooks for Hooks {
         self.links.enabled()
     }
     fn handle(&self, caller: String, operation: Map<String, Value>) -> HostFuture<Value> {
+        // A reviewer reads a change nobody vouches for: it gets no way to
+        // write to the chats of others.
+        if self.tails.reviewer_of(&caller).is_some() {
+            return Box::pin(async { refusal(HostError::NotAllowed) });
+        }
         self.links.handle(caller, operation)
     }
     fn person_message(&self, session_id: String) -> HostFuture<()> {
@@ -228,18 +230,12 @@ impl TailHost for Host {
         let app = self.app.clone();
         Box::pin(async move {
             let host = app.state::<HostState>();
-            linked_chat_history(host.inner(), &session_id)
-                .await
-                .ok()?
+            let blocks = linked_chat_history(host.inner(), &session_id).await.ok()?;
+            let said = blocks
                 .into_iter()
-                .rev()
                 .filter(|block| block.kind == BlockKind::User)
-                .filter_map(|block| block.text)
-                .find(|text| !text.starts_with(MESSAGE_PREFIX))
-                .map(|text| match text.rsplit_once(NOTE_PREFIX) {
-                    Some((task, _)) => task.trim_end().to_owned(),
-                    None => text,
-                })
+                .filter_map(|block| block.text);
+            words::task(said.collect())
         })
     }
     fn adopt(&self, parent: String, child: String) -> HostFuture<()> {
@@ -284,7 +280,7 @@ impl TailHost for Host {
             let files = git_swarm::changed_files(&runner, &top, &from, &to)
                 .await
                 .map_err(|_| ())?;
-            let patch = git_swarm::patch(&runner, &top, &from, &to)
+            let patch = git_swarm::readable_patch(&runner, &top, &from, &to)
                 .await
                 .map_err(|_| ())?;
             Ok((files, String::from_utf8_lossy(&patch).into_owned()))
@@ -337,7 +333,8 @@ pub(crate) async fn chat_tail_command_v1(
             // The command runs in the project's folder: only a trusted one.
             verified_project_directory(&state, &workspace_id, true)
                 .map_err(|_| ErrorCode::NotAllowed)?;
-            let tail = tails.start(&session_id, steps.clone(), when).await?;
+            let habit = service.project(&workspace_id, None)?.always.as_ref() == Some(&steps);
+            let tail = tails.start(&session_id, steps.clone(), when, habit).await?;
             // Only what the project remembers; the tail itself has started.
             let _ = service.project(&workspace_id, Some(&|project| project.use_steps(&steps)));
             shown(session_id, Some(tail))

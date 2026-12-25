@@ -4,7 +4,6 @@ for (const [template, finalSteps] of [
   ['Chain', ['Reviewer']],
   ['Parallel research', ['Synthesis']],
   ['Orchestrator and helpers', ['Orchestrator']],
-  ['Review loop', ['Reviewer']],
   ['Classify and route', ['Bug fixer', 'Feature builder']],
 ] as const) {
   test(`${template} connects final steps to Output automatically and preserves them after reopening`, async ({ lab, page }) => {

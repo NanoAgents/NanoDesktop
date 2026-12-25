@@ -94,6 +94,8 @@ export interface NewChatRequest {
   attachments?: readonly ComposerImage[];
   /** A worktree and/or handoff link (workspace placement v1). */
   placement?: PlacementRequest;
+  /** Runs once the chat exists, right before its first message; a failure keeps the message as the draft. Returns the text to send and what undoes it when the message does not leave. */
+  beforeSend?: (sessionId: string) => Promise<{ undo: () => void; text: (text: string) => string }>;
 }
 
 const EMPTY_CATALOG: WorkspaceCatalog = { protocol: 15, safeMode: false, workspaces: [], sessions: [], harnesses: [] };
@@ -1171,16 +1173,19 @@ export class WorkspaceStore {
     const text = request.text.trim();
     const images = request.attachments ?? [];
     if (text) {
+      let before: Awaited<ReturnType<NonNullable<NewChatRequest['beforeSend']>>> | undefined;
       try {
+        before = await request.beforeSend?.(sessionId);
         await composerRequest({
           type: 'send',
           sessionId,
           requestId: crypto.randomUUID(),
-          text: request.text,
+          text: before?.text(request.text) ?? request.text,
           mode: 'prompt',
           ...(images.length ? { attachments: images.map((image) => image.id) } : {}),
         });
       } catch (cause) {
+        before?.undo();
         // The chat exists; keep the unsent text and images as its draft so nothing is lost.
         this.updateDraft(sessionId, request.text);
         this.updateAttachments(sessionId, images);

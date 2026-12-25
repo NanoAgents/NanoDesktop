@@ -8,7 +8,8 @@
   import { harnessMeta } from '../harnessMeta';
   import InputFields, { formState, formValues, type InputFormState } from '../pipelines/inputs/InputFields.svelte';
   import { checkValues, initialValues } from '../pipelines/inputs/runInputs';
-  import { chatInput, extraInputs } from './chatPipeline';
+  import StepAccess from '../pipelines/StepAccess.svelte';
+  import { extraInputs } from './chatPipeline';
   import type { ChatPipelineDetail } from './chatPipelines.svelte';
 
   /** Above the composer while a message goes through a pipeline: who answers, and the pipeline's other inputs. */
@@ -23,7 +24,6 @@
   let { detail, loading = false, error = '', disabled = false, existingChat = false }: Props = $props();
 
   const extra = $derived(extraInputs(detail?.inputs));
-  const message = $derived(chatInput(detail?.inputs));
   let form = $state<InputFormState>({ values: {}, numbers: {} });
   let errors = $state<Record<string, string>>({});
   let open = $state(false);
@@ -61,8 +61,11 @@
     <span class="line">
       <Route size={13} />
       <span class="text">
-        {$t('Runs {0}', [detail.name])}{#if message}<span class="muted">{' · '}{$t('message → {0}', [message.label || message.name])}</span>{/if}
+        {$t('Runs {0}', [detail.name])}
         {#if detail.reply && !existingChat}<span class="muted">{' · '}{$t('then {0} continues the chat', [harnessMeta(detail.reply.harness).label])}</span>{/if}
+        {#if detail.steps?.length}
+          <span class="steps">{#each detail.steps as step (step.id)}<span class="step">{step.name}<span class="muted"><StepAccess mode={step.permissionMode} /></span></span>{/each}</span>
+        {/if}
       </span>
     </span>
     {#if extra.length}
@@ -82,6 +85,8 @@
 </div>
 
 <style>
+  .steps { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 3px; font-size: var(--piui-text-xs); }
+  .step { display: inline-flex; align-items: center; gap: 6px; }
   .bar {
     display: flex;
     align-items: center;

@@ -36,8 +36,9 @@ gauges, current selection and popovers, never a whole screen of glow.
   an accent-colored cloud); its menu switches the location and opens the Nano
   Cloud window.
 - Primary navigation is a 48px icon rail at the far left (`--piui-rail-width`):
-  New chat, Search, Inbox, Pipelines, Runs, Automations and a More menu for
-  other views. Rail buttons have an accessible name and a tooltip, never a
+  New chat, Search, Inbox, Pipelines and a More menu for
+  other views. Pipelines, Runs and Automations are tabs of one screen; a dot on
+  its entry says that a run works or waits for the person. Rail buttons have an accessible name and a tooltip, never a
   caption; exactly one carries `aria-current="page"`, on a tinted tile with an
   accent icon. Space separates three groups: chats, pipelines, everything else.
   No two entries share a similar icon, and every More entry has one. The first
@@ -229,6 +230,17 @@ that they stay.
 Tab opens the Add menu after a click on the empty canvas; with focus on a card
 or control it moves focus. New steps are placed beside existing cards, never on
 top of them.
+Next steps after an answer (`src/app/tail`): chips under the message text say
+what follows, in order, each removable, and a check shows its exact command.
+In the chat they are one quiet line above the message field; remarks and output
+open on demand. A step the app sends to the agent is a folded line, never the
+person's words.
+
+A step shows what it may do with files through `StepAccess` (Read-only, Edits
+files, Full access, The agent's own permissions) in templates, on the canvas and
+under the message field. A finished run shows its result above the graph; a
+stopped one shows each step that needs the person, the reason and one action.
+
 Russian interface copy calls a pipeline «конвейер».
 
 

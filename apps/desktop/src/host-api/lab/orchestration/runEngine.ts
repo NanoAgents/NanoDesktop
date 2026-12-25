@@ -33,6 +33,9 @@ export interface LabRun {
   agentRequests: AgentRequestRecord[];
   /** v6.4: pinned steps are admitted from their pinned data. */
   usePinnedData: boolean;
+  /** Stamped by the scheduler, like the host's clock. */
+  createdAt?: string;
+  endedAt?: string;
 }
 
 export type FaultKind = 'revision-conflict' | 'unknown-task' | 'invalid';
@@ -134,6 +137,15 @@ function checkRevision(expected: number, actual: number, scope: string): void {
   if (expected === actual) return;
   throw new CoordinatorFault('revision-conflict', `${scope} revision conflict: expected ${expected}, actual ${actual}`);
 }
+
+/** `cancel_run` also ends an uncertain run while a step works, waits or never started. */
+function ensureStoppable(run: LabRun): void {
+  if (run.status === 'uncertain' && run.tasks.some(stoppable)) return;
+  ensureActive(run);
+}
+
+const stoppable = (task: LabTask): boolean =>
+  task.status === 'running' || task.status === 'ready' || task.status === 'awaitingApproval' || (task.status === 'uncertain' && task.execution === undefined);
 
 function ensureActive(run: LabRun): void {
   if (run.status !== 'running') throw new CoordinatorFault('invalid', `run is ${run.status}`);
@@ -608,7 +620,7 @@ function applyReviewAndApproval(run: LabRun, step: PipelineStep, task: LabTask):
 /** Running executions the caller must interrupt before `cancelRun` commits. */
 export function runningExecutions(run: LabRun, expectedRevision: number, stepId?: string): string[] {
   checkRevision(expectedRevision, run.revision, 'run');
-  ensureActive(run);
+  ensureStoppable(run);
   return run.tasks
     .filter((task) => task.status === 'running' && (stepId === undefined || task.stepId === stepId))
     .flatMap((task) => (task.execution ? [task.execution.id] : []));
@@ -616,22 +628,22 @@ export function runningExecutions(run: LabRun, expectedRevision: number, stepId?
 
 /** `cancel_run` */
 export function cancelRun(run: LabRun): void {
-  ensureActive(run);
+  ensureStoppable(run);
   for (const task of run.tasks) {
-    if (task.status === 'running' || task.status === 'ready' || task.status === 'awaitingApproval') {
+    if (stoppable(task)) {
       delete task.leaseId;
       task.status = 'cancelled';
       task.revision += 1;
     }
   }
-  run.status = 'cancelled';
+  run.status = run.tasks.some((task) => task.status === 'uncertain') ? 'uncertain' : 'cancelled';
   run.revision += 1;
 }
 
 /** `cancel_task`: cancels one step and every ready step blocked by it. */
 export function cancelTask(run: LabRun, stepId: string): void {
   const task = requireTask(run, stepId);
-  if (task.status !== 'ready' && task.status !== 'running' && task.status !== 'awaitingApproval') {
+  if (!stoppable(task)) {
     throw new CoordinatorFault('invalid', 'task is already terminal');
   }
   task.status = 'cancelled';
@@ -802,6 +814,8 @@ export function runSummary(run: LabRun, archived = false): RunSummary {
     revision: run.revision,
     teamName: run.definition.team.name,
     pipelineName: run.definition.pipeline.name,
+    ...(run.createdAt ? { createdAt: run.createdAt } : {}),
+    ...(run.endedAt ? { endedAt: run.endedAt } : {}),
     ...(archived ? { archived } : {}),
   };
 }
