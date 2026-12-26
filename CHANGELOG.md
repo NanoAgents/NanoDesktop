@@ -6,6 +6,10 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
+No changes yet.
+
+## [0.3.49] - 2026-12-26
+
 ### Board
 
 - The team is on the board: those at work stand out with what they do right now, and work flies from one to another.
