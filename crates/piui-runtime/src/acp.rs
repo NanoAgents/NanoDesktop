@@ -1176,6 +1176,9 @@ pub struct AcpLaunch {
     pub nano: Option<crate::acp_nano::AcpNanoSource>,
 }
 
+/// The built-in Antigravity descriptor.
+pub const ANTIGRAVITY_AGENT: &str = "antigravity";
+
 /// Gets the configured OpenCode models, with their reasoning variants, without
 /// opening a conversation. The host calls this for its trusted, verified
 /// built-in OpenCode launch from an authorized project directory, off the UI path.
@@ -1198,6 +1201,83 @@ pub fn probe_opencode_native_models(launch: &AcpLaunch, cwd: &Path) -> Option<Ve
         ProbeOutput::NativeModels,
     )?;
     Some(parse_opencode_models(&output))
+}
+
+/// Gets the Antigravity models without opening a conversation (a session would
+/// add one to the agent's history). Same calling rules as the OpenCode probe.
+pub fn probe_antigravity_native_models(
+    launch: &AcpLaunch,
+    cwd: &Path,
+) -> Option<Vec<WorkspaceModel>> {
+    if launch.agent.as_str() != ANTIGRAVITY_AGENT
+        || !launch.command.program.is_absolute()
+        || !cwd.is_absolute()
+    {
+        return None;
+    }
+    let environment = acp_environment(&crate::search_path::host_environment(), &launch.environment);
+    let output = run_probe_command(
+        &launch.command.program,
+        &launch.command.version_args(&["models".into()]),
+        &environment,
+        cwd,
+        ProbeOutput::NativeModels,
+    )?;
+    Some(parse_antigravity_models(&output))
+}
+
+/// Models of `agy models`: `id<TAB>Name (Level)` rows. An ACP session selects
+/// the id without its level suffix and takes the level as a separate option.
+fn parse_antigravity_models(output: &str) -> Vec<WorkspaceModel> {
+    const LEVELS: &[(&str, &str)] = &[
+        ("low", "Low"),
+        ("medium", "Medium"),
+        ("high", "High"),
+        ("xhigh", "XHigh"),
+    ];
+    let mut models: Vec<WorkspaceModel> = Vec::new();
+    // Only complete rows: a bounded capture can end inside the next one.
+    for line in output.split_inclusive('\n') {
+        let Some(line) = line.strip_suffix('\n') else {
+            break;
+        };
+        let Some((id, name)) = line.trim_end_matches('\r').split_once('\t') else {
+            continue;
+        };
+        let name = name.trim();
+        if id.is_empty()
+            || name.is_empty()
+            || id.chars().any(|c| c.is_whitespace() || c.is_control())
+            || name.chars().any(char::is_control)
+        {
+            continue;
+        }
+        let (id, name, level) = LEVELS
+            .iter()
+            .find_map(|(level, label)| {
+                Some((
+                    id.strip_suffix(level)?.strip_suffix('-')?,
+                    name.strip_suffix(&format!(" ({label})"))?,
+                    Some(*level),
+                ))
+            })
+            .unwrap_or((id, name, None));
+        if let Some(model) = models.iter_mut().find(|model| model.id == id) {
+            if let (Some(levels), Some(level)) = (&mut model.thinking_levels, level) {
+                levels.push(level.to_owned());
+                levels.sort_by_key(|level| LEVELS.iter().position(|(known, _)| known == level));
+                levels.dedup();
+            }
+        } else if models.len() < 500 {
+            models.push(WorkspaceModel {
+                id: id.to_owned(),
+                provider: None,
+                name: name.to_owned(),
+                thinking_levels: level.map(|level| vec![level.to_owned()]),
+            });
+        }
+    }
+    models
 }
 
 /// Reasoning levels lowest first. `serde_json` maps do not keep the agent's order.
@@ -1949,6 +2029,24 @@ console.log('nano/local');"#,
         let models = models.expect("native probe");
         assert_eq!(models.len(), 1);
         assert_eq!(models[0].id, "nano/local");
+    }
+
+    #[test]
+    fn antigravity_rows_become_models_with_levels() {
+        let models = parse_antigravity_models(
+            "Fetching available models...\ngemini-neon-high\tNeon (High)\r\ngemini-neon-low\tNeon (Low)\norchestrator-neon\tOrchestrator (Neon)\ncut-high\tCut (Hi",
+        );
+        assert_eq!(models.len(), 2);
+        assert_eq!(
+            (models[0].id.as_str(), models[0].name.as_str()),
+            ("gemini-neon", "Neon")
+        );
+        assert_eq!(
+            models[0].thinking_levels,
+            Some(vec!["low".to_owned(), "high".to_owned()])
+        );
+        assert_eq!(models[1].id, "orchestrator-neon");
+        assert_eq!(models[1].thinking_levels, None);
     }
 
     #[test]
