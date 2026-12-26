@@ -8,10 +8,10 @@
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
   import MarkdownContent from '../../components/MarkdownContent.svelte';
   import { language, t } from '../../features/locale/language';
-  import type { SwarmEntryV2, SwarmSpeakerV2 } from '../../host-api/swarmClient';
+  import type { SwarmActivityV2, SwarmEntryV2, SwarmRunV2, SwarmSpeakerV2 } from '../../host-api/swarmClient';
   import { Button, Spinner } from '../../lib/ui';
   import { openLinkInHost } from '../chat/openChatLink';
-  import { agentModel, speakerName } from './agentText';
+  import { agentDoing, agentModel, speakerName } from './agentText';
   import type { SwarmFeedStore } from './feed.svelte';
   import type { Cast } from './bots';
   import { figureId } from './stage';
@@ -21,17 +21,21 @@
 
   interface Props {
     feed: SwarmFeedStore;
+    run: SwarmRunV2;
+    /** By attempt. */
+    activity: Readonly<Record<string, SwarmActivityV2>>;
     cast: Cast;
     onAgent: (id: string, element: HTMLElement) => void;
     onTask: (id: string, element: HTMLElement) => void;
     onTasks: () => void;
     onPoint: (id: string | undefined) => void;
   }
-  let { feed, cast, onAgent, onTask, onTasks, onPoint }: Props = $props();
+  let { feed, run, activity, cast, onAgent, onTask, onTasks, onPoint }: Props = $props();
 
   const STATUS = { paused: 'Paused', resumed: 'Resumed', stopped: 'Stopped', done: 'Done', failed: 'Failed', applied: 'Added to project' } as const;
   const LONG = 420;
   const LINES = 7;
+  const MAX_LIVE = 12;
 
   let scroller = $state<HTMLDivElement | null>(null);
   let column = $state<HTMLDivElement | null>(null);
@@ -48,6 +52,9 @@
   const shown = $derived(feed.entries.filter((entry) => !(entry.kind === 'accepted' && !entry.text && reported.has(entry.taskId))));
   const last = $derived(feed.entries.at(-1)?.seq ?? 0);
   const news = $derived(following ? 0 : shown.filter((entry) => entry.seq > seen).length);
+
+  const busy = $derived(run.agents.filter((agent) => agent.busy));
+  const titles = $derived(new Map(run.tasks.map((task) => [task.id, task.title])));
 
   function toEnd(smooth = false): void {
     following = true;
@@ -203,6 +210,22 @@
           </article>
         {/if}
       {/each}
+      {#if feed.ready && busy.length}
+        <!-- Changes every second: read out only when a person comes to it. -->
+        <ul class="live" aria-label={$t('At work')} aria-live="off">
+          {#each busy.slice(0, MAX_LIVE) as agent (agent.attemptId)}
+            {@const title = agent.taskId ? titles.get(agent.taskId) : undefined}
+            {@const doing = agentDoing(agent, activity[agent.attemptId], run, $t)}
+            <li>
+              <span class="face"><SwarmFigure role={agent.role} harness={agent.harness} shape={cast(agent.harness, agent.modelName)} size={24} mood="busy" /></span>
+              {@render speaker(agent)}
+              {#if title}<button type="button" class="task" onclick={(event) => agent.taskId && onTask(agent.taskId, event.currentTarget)}>{title}</button>{/if}
+              {#if doing !== title}<span class="muted ellipsis doing" title={doing}>{doing}</span>{/if}
+            </li>
+          {/each}
+          {#if busy.length > MAX_LIVE}<li><button type="button" class="more" onclick={onTasks}>{$t('{0} more', [busy.length - MAX_LIVE])}</button></li>{/if}
+        </ul>
+      {/if}
       {#if feed.error}<p class="error" role="alert">{$t(feed.error)}</p>{/if}
     </div>
   </div>
@@ -238,6 +261,31 @@
     width: min(var(--piui-chat-column-width), 100%);
     margin: 0 auto;
     padding: var(--piui-space-4) var(--piui-chat-inline-padding) var(--piui-space-5);
+  }
+  .live {
+    display: grid;
+    gap: var(--piui-space-2);
+    padding: 0;
+    list-style: none;
+  }
+  .live li {
+    display: flex;
+    align-items: center;
+    gap: var(--piui-space-2);
+    min-width: 0;
+  }
+  .live .face {
+    flex: none;
+    height: 24px;
+  }
+  .live .task {
+    flex: 0 1 auto;
+    max-width: 45%;
+  }
+  .doing {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--piui-text-sm);
   }
   .center {
     display: flex;

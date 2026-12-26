@@ -6,7 +6,11 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
-No changes yet.
+### Agent Swarm
+
+- The feed shows who is at work, on which task and what they do right now, before the first reports arrive.
+- Models say how many tasks each one took of its part, such as "4 of 8 tasks", instead of percentages.
+- Agents show the command they run without the path to the shell.
 
 ## [0.3.49] - 2026-12-26
 
