@@ -20,10 +20,11 @@ const card = (page: Page, name: string) => page.getByRole('article', { name, exa
 /** Opens the finished issue-tracker tool call of the "File an issue" lab chat. */
 async function expandFinishedTool(page: Page): Promise<void> {
   await expect(page.getByText(/I filed/)).toBeVisible();
-  // A finished turn folds its activity behind one control: open it, then the group of the tool call.
+  // A turn watched to its end shows the tool call's line; opened later, it is folded behind one control with a group inside.
   await expect(page.getByRole('button', { name: 'Stop turn' })).toBeHidden({ timeout: 30_000 });
-  const turn = page.getByRole('button', { name: /used 1 tool/ });
+  const turn = page.getByRole('button', { name: /used 1 tool/i }).first();
   if ((await turn.getAttribute('aria-expanded')) !== 'true') await turn.click();
+  await expect(turn).toHaveAttribute('aria-expanded', 'true');
   const group = page.getByRole('button', { name: /^Used 1 tool/ }).last();
   if ((await group.getAttribute('aria-expanded')) !== 'true') await group.click();
 }
