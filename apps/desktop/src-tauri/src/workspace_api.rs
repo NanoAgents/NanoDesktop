@@ -4886,6 +4886,19 @@ async fn harness_models(
         // conversation would add to the agent's own history. Offer the agent
         // default plus what its last conversation in this host advertised.
         let mut models = state.workspace.inner.acp.catalog_models(agent);
+        // Antigravity lists its models from the CLI, so a picker has them
+        // before the first conversation.
+        if request.part != Some(HarnessCatalogPart::Resources)
+            && agent.as_str() == piui_runtime::acp::ANTIGRAVITY_AGENT
+            && let Ok(launch) = state.workspace.acp_launch(agent).await
+        {
+            let cwd = directory.canonical_path().to_path_buf();
+            remember_native_listing(state, agent, move || {
+                piui_runtime::acp::probe_antigravity_native_models(&launch, &cwd)
+            })
+            .await;
+            models = state.workspace.inner.acp.catalog_models(agent);
+        }
         // Agents with a verified Nano source also offer the account's current
         // Nano modes as a separate group. They are live
         // account state: built from the entitlements on every request, only
@@ -4901,29 +4914,11 @@ async fn harness_models(
             {
                 let cwd = directory.canonical_path().to_path_buf();
                 let resolved = launch.clone();
-                let acp = state.workspace.inner.acp.clone();
-                let read_listing = move || {
-                    if let Some(native) =
-                        piui_runtime::acp::probe_opencode_native_models(&resolved, &cwd)
-                    {
-                        acp.remember_models(agent, &native);
-                    }
-                };
-                if state.workspace.inner.acp.has_remembered_models(agent) {
-                    // The listing takes seconds (the CLI starts and reads its
-                    // providers). A picker gets what is already known at once;
-                    // the listing is read again behind it for the next request.
-                    if state.workspace.inner.acp.begin_model_refresh(agent) {
-                        let acp = state.workspace.inner.acp.clone();
-                        tokio::task::spawn_blocking(move || {
-                            read_listing();
-                            acp.end_model_refresh(agent);
-                        });
-                    }
-                } else {
-                    let _ = tokio::task::spawn_blocking(read_listing).await;
-                    models = state.workspace.inner.acp.catalog_models(agent);
-                }
+                remember_native_listing(state, agent, move || {
+                    piui_runtime::acp::probe_opencode_native_models(&resolved, &cwd)
+                })
+                .await;
+                models = state.workspace.inner.acp.catalog_models(agent);
             }
             if let Some(nano) = state.workspace.nano_host()
                 && nano.can_launch()
@@ -5030,6 +5025,34 @@ async fn harness_models(
         models,
         resources,
     })
+}
+
+/// Reads an agent's CLI model listing into its remembered catalog.
+async fn remember_native_listing(
+    state: &HostState,
+    agent: AcpAgentId,
+    probe: impl FnOnce() -> Option<Vec<piui_runtime::workspace_runtime::WorkspaceModel>>
+    + Send
+    + 'static,
+) {
+    let acp = state.workspace.inner.acp.clone();
+    let read = move || {
+        if let Some(native) = probe() {
+            acp.remember_models(agent, &native);
+        }
+    };
+    if !state.workspace.inner.acp.has_remembered_models(agent) {
+        let _ = tokio::task::spawn_blocking(read).await;
+    } else if state.workspace.inner.acp.begin_model_refresh(agent) {
+        // The listing takes seconds (the CLI starts and reads its providers).
+        // A picker gets what is already known at once; the listing is read
+        // again behind it for the next request.
+        let acp = state.workspace.inner.acp.clone();
+        tokio::task::spawn_blocking(move || {
+            read();
+            acp.end_model_refresh(agent);
+        });
+    }
 }
 
 async fn verified_native_connector_models(

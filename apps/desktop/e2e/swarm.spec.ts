@@ -110,6 +110,10 @@ test.describe('Swarm composition', () => {
     const agents = lab.main.getByRole('group', { name: 'Agents', exact: true });
     const feed = lab.main.getByRole('log', { name: 'Feed' });
     await expect(feed.getByText('New tasks: 24')).toBeVisible({ timeout: 30_000 });
+    await expect(feed.getByRole('list', { name: 'At work' }).getByRole('listitem').first()).toBeVisible();
+    await lab.main.getByRole('radio', { name: 'Models' }).click();
+    await expect(lab.main.getByText(/^\d+ of \d+ tasks?$/).first()).toBeVisible();
+    await lab.main.getByRole('radio', { name: 'Feed' }).click();
     const progress = lab.main.getByRole('progressbar', { name: 'Progress' });
     await expect(progress).not.toHaveAttribute('aria-valuenow', '0', { timeout: 30_000 });
     await lab.main.getByRole('button', { name: 'Stop', exact: true }).press('Enter');
