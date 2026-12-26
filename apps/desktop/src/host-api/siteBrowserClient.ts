@@ -38,5 +38,8 @@ let fake: Promise<typeof import('./lab/siteBrowserFake')> | undefined;
 
 async function labAction(request: SiteBrowserAction): Promise<SiteBrowserSnapshot> {
   fake ??= import('./lab/siteBrowserFake');
-  return (await fake).siteBrowserAction(request);
+  const snapshot = (await fake).siteBrowserAction(request);
+  // Lab uses a separate window in place of the native dock.
+  if (request.action === 'close' && snapshot.tabs.length === 0) window.close();
+  return snapshot;
 }
