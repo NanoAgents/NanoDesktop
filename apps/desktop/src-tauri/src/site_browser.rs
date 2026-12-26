@@ -146,6 +146,32 @@ impl SiteBrowser {
 }
 
 impl Tabs {
+    fn close(
+        &mut self,
+        tab: u32,
+        close_view: impl FnOnce() -> tauri::Result<()>,
+    ) -> Result<(), SiteBrowserError> {
+        let position = self
+            .ids
+            .iter()
+            .position(|&id| id == tab)
+            .ok_or(SiteBrowserError::MissingTab)?;
+        close_view()?;
+        #[cfg(windows)]
+        if let Some(document) = self
+            .form_documents
+            .remove(&tab)
+            .and_then(|doc| doc.upgrade())
+        {
+            document.revoke();
+        }
+        self.ids.remove(position);
+        if self.active == Some(tab) {
+            self.active = self.ids.get(position).or_else(|| self.ids.last()).copied();
+        }
+        Ok(())
+    }
+
     fn push(&mut self, id: u32) {
         self.ids.push(id);
         self.active = Some(id);
@@ -632,28 +658,22 @@ pub async fn site_browser_action_v1<R: Runtime>(
             tabs.active = Some(tab);
         }
         SiteBrowserAction::Close { tab } => {
-            let position = tabs
-                .ids
-                .iter()
-                .position(|&id| id == tab)
-                .ok_or(SiteBrowserError::MissingTab)?;
-            if let Ok(view) = get_view(tab) {
-                view.close()?;
-            }
-            #[cfg(windows)]
-            if let Some(document) = tabs
-                .form_documents
-                .remove(&tab)
-                .and_then(|document| document.upgrade())
-            {
-                document.revoke();
-            }
-            tabs.ids.remove(position);
-            if tabs.active == Some(tab) {
-                tabs.active = tabs.ids.get(position).or_else(|| tabs.ids.last()).copied();
-                if tabs.active.is_none() {
-                    browser.new_tab(&mut tabs);
+            let previous = tabs.active;
+            tabs.close(tab, || {
+                if let Ok(view) = get_view(tab) {
+                    view.close()?;
                 }
+                Ok(())
+            })?;
+            if tabs.ids.is_empty() {
+                #[cfg(any(windows, target_os = "linux"))]
+                if let Err(error) = dock::set_open(&window, &browser, None, false).await {
+                    // The dock rolled back to visible, but the closed view is gone.
+                    browser.new_tab(&mut tabs);
+                    signal(chrome.app_handle(), CHANGED);
+                    return Err(error.into());
+                }
+            } else if previous != tabs.active {
                 visibility(&window, tabs.active)?;
             }
         }
@@ -725,6 +745,33 @@ pub async fn site_browser_action_v1<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn closing_tabs_keeps_a_neighbor_until_the_last_tab() {
+        let mut tabs = Tabs::default();
+        tabs.push(1);
+        tabs.push(2);
+        tabs.push(3);
+        tabs.close(1, || Ok(())).unwrap();
+        assert_eq!(tabs.active, Some(3));
+        tabs.close(3, || Ok(())).unwrap();
+        assert_eq!(tabs.active, Some(2));
+        tabs.close(2, || Ok(())).unwrap();
+        assert!(tabs.ids.is_empty());
+        assert_eq!(tabs.active, None);
+    }
+
+    #[test]
+    fn failed_close_preserves_the_last_tab() {
+        let mut tabs = Tabs::default();
+        tabs.push(1);
+        assert!(
+            tabs.close(1, || Err(tauri::Error::WebviewNotFound))
+                .is_err()
+        );
+        assert_eq!(tabs.ids, [1]);
+        assert_eq!(tabs.active, Some(1));
+    }
 
     #[test]
     fn entered_address_only_accepts_web_locations() {

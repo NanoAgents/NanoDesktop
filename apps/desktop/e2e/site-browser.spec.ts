@@ -17,5 +17,17 @@ test('opens browser chrome, navigates with the keyboard and keeps separate tabs'
   await expect(browser.getByRole('status')).toHaveText('Enter a valid HTTP or HTTPS address.');
   await browser.getByRole('button', { name: 'example.org', exact: true }).click();
   await expect(address).toHaveValue('https://example.org/docs');
-  await browser.close();
+  const closeTab = browser.getByRole('button', { name: 'Close browser tab' });
+  await closeTab.last().click();
+  await expect(closeTab).toHaveCount(1);
+  await expect(address).toHaveValue('https://example.org/docs');
+  await Promise.all([browser.waitForEvent('close'), closeTab.press('Space', { noWaitAfter: true })]);
+
+  const [reopened] = await Promise.all([
+    page.context().waitForEvent('page'),
+    lab.page.getByRole('button', { name: 'Browser', exact: true }).click(),
+  ]);
+  await expect(reopened.getByRole('button', { name: 'Close browser tab' })).toHaveCount(1);
+  await expect(reopened.getByRole('textbox', { name: 'Website address' })).toHaveValue('');
+  await reopened.close();
 });

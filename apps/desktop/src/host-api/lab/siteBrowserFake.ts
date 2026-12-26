@@ -2,7 +2,7 @@ import type { SiteBrowserAction, SiteBrowserSnapshot, SiteBrowserTab } from '../
 
 let next = 2;
 let tabs: SiteBrowserTab[] = [{ id: 1, url: null, host: null }];
-let active = 1;
+let active: number | null = 1;
 
 export function siteBrowserAction(request: SiteBrowserAction): SiteBrowserSnapshot {
   const create = (): void => {
@@ -16,11 +16,13 @@ export function siteBrowserAction(request: SiteBrowserAction): SiteBrowserSnapsh
     case 'select':
       active = request.tab;
       break;
-    case 'close':
-      tabs = tabs.filter(({ id }) => id !== request.tab);
-      if (tabs.length === 0) create();
-      else if (active === request.tab) active = tabs[0]!.id;
+    case 'close': {
+      const index = tabs.findIndex(({ id }) => id === request.tab);
+      if (index < 0) throw new Error('Missing tab');
+      tabs.splice(index, 1);
+      if (active === request.tab) active = (tabs[index] ?? tabs.at(-1))?.id ?? null;
       break;
+    }
     case 'navigate': {
       const input = request.address.trim();
       const url = new URL(input.includes('://') ? input : `https://${input}`);
