@@ -20,8 +20,10 @@
     busy?: boolean;
     /** Resolves when the host accepted the text; the box then clears. */
     onSubmit: (body: string, mentions: CommentMentionV1[]) => Promise<void>;
+    /** Whether an unsent text is in the box. */
+    onDraft?: ((draft: boolean) => void) | undefined;
   }
-  let { teammates, label, placeholder = '', submitLabel, disabled = false, busy = false, onSubmit }: Props = $props();
+  let { teammates, label, placeholder = '', submitLabel, disabled = false, busy = false, onSubmit, onDraft = undefined }: Props = $props();
 
   const id = `mention-${Math.random().toString(36).slice(2, 9)}`;
   let text = $state('');
@@ -29,6 +31,8 @@
   let index = $state(0);
   let dismissed = $state(false);
   let textarea = $state<HTMLTextAreaElement | null>(null);
+
+  $effect(() => onDraft?.(text.trim() !== ''));
 
   const query = $derived(dismissed ? undefined : activeHandleQuery(text, caret));
   const options = $derived(query === undefined ? [] : rankTeammates(teammates, query.query));

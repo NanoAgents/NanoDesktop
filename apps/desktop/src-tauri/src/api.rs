@@ -39,6 +39,9 @@ const MAX_TIMELINE_CURSOR_BYTES: usize = 64;
 /// authority or reset periodic full-integrity accounting.
 struct ProjectRefreshOutcome {
     complete: bool,
+    /// Something that exists could not be read; only this is shown as a failed
+    /// refresh.
+    failed: bool,
 }
 
 /// Whether this caller actually acquired the catalog-refresh generation. A
@@ -670,8 +673,13 @@ async fn refresh_catalog_and_emit_attempt(
     };
 
     match outcome {
-        Ok(outcome) if outcome.complete => {
-            let _ = finish_catalog_refresh(state, project_id, true, started.full_integrity)?;
+        Ok(outcome) if !outcome.failed => {
+            let _ = finish_catalog_refresh(
+                state,
+                project_id,
+                true,
+                started.full_integrity && outcome.complete,
+            )?;
             let snapshot = catalog_snapshot(state, project_id, personal)?;
             emit_catalog_event(
                 app,
@@ -1307,7 +1315,10 @@ fn refresh_project_sessions_with_context_while_gated(
     // No roots means no authoritative coverage, so preserve every cached
     // projection rather than treating an empty walk as a complete pass.
     if roots.is_empty() {
-        return Ok(ProjectRefreshOutcome { complete: false });
+        return Ok(ProjectRefreshOutcome {
+            complete: false,
+            failed: true,
+        });
     }
     // Allocate a generation and copy weak catalog evidence under SQLite's
     // short lock, then release it for all filesystem reads/hashing/parsing.
@@ -1361,6 +1372,7 @@ fn refresh_project_sessions_with_context_while_gated(
     revalidate_project_directory_with_index(context.index.as_ref(), project_id, &directory)?;
     Ok(ProjectRefreshOutcome {
         complete: commit.complete,
+        failed: discovery.stats.has_read_failures(),
     })
 }
 

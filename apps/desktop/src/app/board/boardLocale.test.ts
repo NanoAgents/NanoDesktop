@@ -8,11 +8,15 @@ import { teamRu } from '../../features/locale/ru/team';
 import { BOARD_ERROR_COPY } from '../../host-api/boardClient';
 import { TEAMMATES_ERROR_COPY } from '../../host-api/teammatesClient';
 import { PERMISSION_COPY, PRIORITY_LABEL, STATUS_LABEL, TIMELINE_COPY } from './boardModel';
+import { HOST_COPY } from './hostText';
+import { ACTION_LABEL, SITUATION_COPY } from './situation';
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** Every `$t('…')` literal of the board and team screens and the shared screens they touch. */
 const FILES = [
   'BoardView.svelte',
+  'TeamStage.svelte',
+  '../shell/panes/TabStrip.svelte',
   'BoardSettings.svelte',
   'CardDrawer.svelte',
   'CardTimeline.svelte',
@@ -35,6 +39,9 @@ const MESSAGES = [
   ...Object.values(PRIORITY_LABEL),
   ...PERMISSION_COPY.flatMap((item) => (item.description ? [item.label, item.description] : [item.label])),
   ...TIMELINE_COPY,
+  ...SITUATION_COPY,
+  ...Object.values(ACTION_LABEL),
+  ...HOST_COPY,
   ...Object.values(BOARD_ERROR_COPY),
   ...Object.values(TEAMMATES_ERROR_COPY),
   'Who is it?',

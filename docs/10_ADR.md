@@ -2268,3 +2268,8 @@ those after them. The contract becomes version 2. Extends ADR-104. See [the deci
 After an agent's answer the host itself runs a check command, asks read-only reviewers, returns their remarks to
 the same chat and has the author commit, open a pull request or, once approved, deploy. Graphs stay for schedules
 and complex schemes. See [the decision](adr/109-chat-tail.md).
+
+## ADR-110 — Returned work and the team on the board
+
+A rejected review returns the named cards to their workers once, then a person decides. The board shows its team in
+one low strip, and a card says why it stands still. Changes ADR-041. See [the decision](adr/110-returned-work-and-team-strip.md).

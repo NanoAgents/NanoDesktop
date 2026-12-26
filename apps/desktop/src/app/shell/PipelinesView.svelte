@@ -143,7 +143,7 @@
         align="end"
         items={[
           ...(['agents', 'teams', 'pipelines'] as const).filter(pipelineSectionAvailable).map((item) => ({
-            label: $t({ agents: 'Agents', teams: 'Teams', pipelines: 'Step lists' }[item]), checked: section === item, onSelect: () => setSection(item),
+            label: $t({ agents: 'Agents', teams: 'Teams', pipelines: 'Pipeline steps' }[item]), checked: section === item, onSelect: () => setSection(item),
           })),
         ]}
       >

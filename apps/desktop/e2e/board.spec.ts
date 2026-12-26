@@ -103,3 +103,22 @@ test.describe('project board', () => {
     expect(lab.errors).toEqual([]);
   });
 });
+
+test('the team strip follows a cycle, and a card closes on a click beside it', async ({ lab, page }) => {
+  await lab.open('demo', '&board=cycle');
+  await lab.sidebar.getByRole('button', { name: 'Board of video-studio' }).click({ timeout: 30_000 });
+  const team = page.getByRole('group', { name: 'Team at work' });
+  await expect(team.getByRole('button', { name: /@analyst · #\d+ \[1\]/ })).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByRole('tab', { name: /^Board/ })).toHaveAttribute('aria-selected', 'true');
+
+  await page.getByRole('listitem', { name: /\[3\] Draw the banner/ }).click();
+  const drawer = page.getByRole('complementary', { name: /^#\d+/ });
+  await expect(drawer.getByRole('heading', { name: 'Banner', exact: true })).toBeVisible();
+  await page.locator('.columns').click({ position: { x: 20, y: 400 } });
+  await expect(drawer).toBeHidden();
+
+  // The bot opens the card it works on.
+  await team.getByRole('button', { name: /^@analyst/ }).click();
+  await expect(page.getByRole('complementary', { name: /^#\d+/ })).toBeVisible();
+  expect(lab.errors).toEqual([]);
+});

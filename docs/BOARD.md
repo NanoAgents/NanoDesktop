@@ -239,14 +239,20 @@ project opt-in; other harnesses keep their own adapter and static support rules.
 Child workers must have `wake.onAssign=always` ("Starts when assigned") if the director is to start them without a person. The existing Inbox start request remains for `ask` and never silently starts.
 
 The run engine observes finished board-linked timed/event runs and records their
-result/failure on the root once. The root waits in `blocked` while child cards
-are unfinished or failed. Once the initial run and every child execution really
+result/failure on the root once. The root stays `inProgress` while workers or
+the review go on, and is `blocked` when a child failed or a person has to act.
+Each child keeps its own `[code]`: a code repeated with another title is
+refused. Once the initial run and every child execution really
 succeeded, the host freezes the successful worker run ids, links and starts one
 deterministic read-only review run `board-review-<rootRunId>` (no tools, launch
 command, network or board writes) containing the original request and bounded
-child results. Only a validated JSON verdict `accepted: true` with a non-empty
+child results: each whole up to 15 KiB, and the reviewer is told when one was cut.
+Only a validated JSON verdict `accepted: true` with a non-empty
 `summary` moves the root to `inReview`; `false`, malformed output or a failed
-review leaves it blocked with a reason. There is no automatic second round. A
+review leaves it blocked with a reason. The first rejection returns the cards
+named in `rework` (all when none is named) to their workers and is followed by
+a second review `board-review-<rootRunId>-r2`. After that the root keeps
+`reviewRemarks`: a person accepts it (`done`) or sends it back (`returnWork`). A
 review delayed by a pause or a restart starts on a later sweep. One that can no
 longer start (the automation or teammate changed, a result is missing) hands the
 root to the person in `inReview` with a comment.

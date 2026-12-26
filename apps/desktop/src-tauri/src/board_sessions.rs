@@ -82,7 +82,7 @@ pub(crate) fn setup_for_with_director(
 fn director_instruction_block(root: &Card) -> String {
     let title = serde_json::to_string(&root.title).unwrap_or_else(|_| "\"\"".to_owned());
     format!(
-        "You are the scheduled director for this project board (tool `board`). Your root card is #{} {title}. Call `board` with `context` or `list` first. Read the root and its direct child cards; create only distinct child deliverables with `create` or `handoff`, and assign each only to an authorized worker in `roster`. Do not assign work to yourself. Your board changes are limited to the root and its direct children; never claim, release or link cards, and never close cards (a person reviews and closes them). Put your final answer for the person in your reply: this run result is recorded on the root card.",
+        "You are the scheduled director for this project board (tool `board`). Your root card is #{} {title}. Call `board` with `context` or `list` first. Read the root and its direct child cards; create only distinct child deliverables with `create` or `handoff`, and assign each only to an authorized worker in `roster`. A leading `[code]` in a title names one task: give every card its own code and give each worker the whole task in the description, because workers do not see each other's cards. Do not assign work to yourself. Your board changes are limited to the root and its direct children; never claim, release or link cards, and never close cards (a person reviews and closes them). Put your final answer for the person in your reply: this run result is recorded on the root card.",
         root.number
     )
 }

@@ -24,7 +24,7 @@ const FRESH_MS = 60_000;
  */
 export function watchRuns(
   client: Pick<OrchestrationClient, 'listen' | 'orchestration_get_run_v6'>,
-  changed: (run: { id: string; workspaceId: string }, kind: AttentionKind | undefined) => void,
+  changed: (run: { id: string; workspaceId: string }, kind: AttentionKind | undefined, name?: string) => void,
   now: () => number = Date.now,
 ): () => void {
   const phases = new Map<string, AttentionKind | undefined>();
@@ -40,7 +40,7 @@ export function watchRuns(
     if (known && phases.get(run.id) === phase) return;
     phases.set(run.id, phase);
     const old = !known && run.endedAt !== undefined && now() - Date.parse(run.endedAt) > FRESH_MS;
-    if (!old) changed({ id: run.id, workspaceId }, phase);
+    if (!old) changed({ id: run.id, workspaceId }, phase, run.definition?.launchCommand?.name || run.definition?.pipeline.name);
   }
 
   void client

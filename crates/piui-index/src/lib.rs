@@ -836,6 +836,10 @@ pub struct SessionDiscoveryStats {
     pub full_content_scans: usize,
     /// Catalog-matched candidates whose full JSONL projection was safely skipped.
     pub unchanged_sources: usize,
+    /// Configured roots that do not exist, e.g. a harness that never ran.
+    pub missing_roots: usize,
+    /// Candidates written, replaced or removed while the pass observed them.
+    pub unsettled_files: usize,
     pub directory_limit_reached: bool,
     pub entry_limit_reached: bool,
     pub file_limit_reached: bool,
@@ -855,6 +859,48 @@ impl SessionDiscoveryStats {
             && self.skipped_depth_directories == 0
             && self.skipped_inaccessible_entries == 0
             && self.unattributable_candidates == 0
+            && self.missing_roots == 0
+            && self.unsettled_files == 0
+    }
+
+    /// Whether something that exists could not be read. An absent root, a file
+    /// still being written, a skipped link or a candidate of unknown project
+    /// only postpones the sweep and is not a failed refresh.
+    #[must_use]
+    pub fn has_read_failures(&self) -> bool {
+        self.directory_limit_reached
+            || self.entry_limit_reached
+            || self.file_limit_reached
+            || self.skipped_oversize_files > 0
+            || self.skipped_depth_directories > 0
+            || self.skipped_inaccessible_entries > 0
+    }
+
+    fn record_io_error(&mut self, error: &std::io::Error) {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            self.unsettled_files = self.unsettled_files.saturating_add(1);
+        } else {
+            self.skipped_inaccessible_entries = self.skipped_inaccessible_entries.saturating_add(1);
+        }
+    }
+
+    fn record_scan_error(&mut self, error: &BoundedScanError) {
+        match error {
+            BoundedScanError::FileTooLarge { .. } => {
+                self.skipped_oversize_files = self.skipped_oversize_files.saturating_add(1);
+            }
+            BoundedScanError::Symlink => {
+                self.skipped_symlinks = self.skipped_symlinks.saturating_add(1);
+            }
+            BoundedScanError::Changed => {
+                self.unsettled_files = self.unsettled_files.saturating_add(1);
+            }
+            BoundedScanError::Read(source) => self.record_io_error(source),
+            _ => {
+                self.skipped_inaccessible_entries =
+                    self.skipped_inaccessible_entries.saturating_add(1);
+            }
+        }
     }
 }
 
@@ -873,6 +919,8 @@ pub struct DiscoveredSession {
 /// content accessors and can only be committed by [`ProjectIndex`].
 pub struct VerifiedDiscoveredSessionBatch {
     sessions: Vec<DiscoveredSession>,
+    /// Candidates that changed after discovery and were left out.
+    unsettled: usize,
 }
 
 /// Safe, path-free outcome of one atomic project discovery commit.
@@ -934,16 +982,24 @@ pub enum DiscoveryError {
 }
 
 /// Performs all expensive no-follow evidence and full streamed-revision checks
-/// before the host acquires its SQLite/index mutex. A failed source rejects the
-/// entire batch; callers must rediscover rather than committing a partial set.
+/// before the host acquires its SQLite/index mutex. A source that changed since
+/// discovery is left out (a live agent keeps appending) and blocks the sweep.
 pub fn verify_discovered_sessions_batch(
     sessions: Vec<DiscoveredSession>,
 ) -> Result<VerifiedDiscoveredSessionBatch, IndexError> {
-    let sessions = sessions
-        .into_iter()
-        .map(verify_discovered_session)
-        .collect::<Result<Vec<_>, _>>()?;
-    Ok(VerifiedDiscoveredSessionBatch { sessions })
+    let mut verified = Vec::with_capacity(sessions.len());
+    let mut unsettled = 0;
+    for session in sessions {
+        match verify_discovered_session(session) {
+            Ok(session) => verified.push(session),
+            Err(IndexError::SessionIdentityChanged) => unsettled += 1,
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(VerifiedDiscoveredSessionBatch {
+        sessions: verified,
+        unsettled,
+    })
 }
 
 /// Discover sessions below explicit roots without following filesystem
@@ -1054,14 +1110,22 @@ fn discover_sessions_for_project_incremental_with_descendants(
     'walk: while let Some((directory, depth)) = pending.pop_front() {
         let metadata = match fs::symlink_metadata(&directory) {
             Ok(metadata) => metadata,
-            Err(_) => {
-                stats.skipped_inaccessible_entries =
-                    stats.skipped_inaccessible_entries.saturating_add(1);
+            Err(error) => {
+                if depth == 0 && error.kind() == std::io::ErrorKind::NotFound {
+                    stats.missing_roots = stats.missing_roots.saturating_add(1);
+                } else {
+                    stats.record_io_error(&error);
+                }
                 continue;
             }
         };
         if metadata.file_type().is_symlink() {
             stats.skipped_symlinks = stats.skipped_symlinks.saturating_add(1);
+            // A linked root hides the whole store, so it stays a failure.
+            if depth == 0 {
+                stats.skipped_inaccessible_entries =
+                    stats.skipped_inaccessible_entries.saturating_add(1);
+            }
             continue;
         }
         if !metadata.is_dir() {
@@ -1072,9 +1136,8 @@ fn discover_sessions_for_project_incremental_with_descendants(
         stats.visited_directories = stats.visited_directories.saturating_add(1);
         let mut entries = match fs::read_dir(&directory) {
             Ok(entries) => entries,
-            Err(_) => {
-                stats.skipped_inaccessible_entries =
-                    stats.skipped_inaccessible_entries.saturating_add(1);
+            Err(error) => {
+                stats.record_io_error(&error);
                 continue;
             }
         };
@@ -1089,18 +1152,16 @@ fn discover_sessions_for_project_incremental_with_descendants(
             stats.examined_entries = stats.examined_entries.saturating_add(1);
             let entry = match entry {
                 Ok(entry) => entry,
-                Err(_) => {
-                    stats.skipped_inaccessible_entries =
-                        stats.skipped_inaccessible_entries.saturating_add(1);
+                Err(error) => {
+                    stats.record_io_error(&error);
                     continue;
                 }
             };
             let path = entry.path();
             let metadata = match fs::symlink_metadata(&path) {
                 Ok(metadata) => metadata,
-                Err(_) => {
-                    stats.skipped_inaccessible_entries =
-                        stats.skipped_inaccessible_entries.saturating_add(1);
+                Err(error) => {
+                    stats.record_io_error(&error);
                     continue;
                 }
             };
@@ -1148,17 +1209,8 @@ fn discover_sessions_for_project_incremental_with_descendants(
 
             let evidence = match read_discovery_evidence(&path, limits.max_file_bytes) {
                 Ok(evidence) => evidence,
-                Err(BoundedScanError::FileTooLarge { .. }) => {
-                    stats.skipped_oversize_files = stats.skipped_oversize_files.saturating_add(1);
-                    continue;
-                }
-                Err(BoundedScanError::Symlink) => {
-                    stats.skipped_symlinks = stats.skipped_symlinks.saturating_add(1);
-                    continue;
-                }
-                Err(_) => {
-                    stats.skipped_inaccessible_entries =
-                        stats.skipped_inaccessible_entries.saturating_add(1);
+                Err(error) => {
+                    stats.record_scan_error(&error);
                     continue;
                 }
             };
@@ -1193,17 +1245,8 @@ fn discover_sessions_for_project_incremental_with_descendants(
 
             let verified = match read_discovery_catalog(&path, source_name, limits.max_file_bytes) {
                 Ok(verified) => verified,
-                Err(BoundedScanError::FileTooLarge { .. }) => {
-                    stats.skipped_oversize_files = stats.skipped_oversize_files.saturating_add(1);
-                    continue;
-                }
-                Err(BoundedScanError::Symlink) => {
-                    stats.skipped_symlinks = stats.skipped_symlinks.saturating_add(1);
-                    continue;
-                }
-                Err(_) => {
-                    stats.skipped_inaccessible_entries =
-                        stats.skipped_inaccessible_entries.saturating_add(1);
+                Err(error) => {
+                    stats.record_scan_error(&error);
                     continue;
                 }
             };
@@ -4594,23 +4637,26 @@ impl ProjectIndex {
         unchanged_sources: &[UnchangedSourceObservation],
         stats: &SessionDiscoveryStats,
     ) -> Result<VerifiedDiscoveryBatchCommit, IndexError> {
-        for discovered in &batch.sessions {
+        let mut unsettled = batch.unsettled;
+        let mut current_sessions = Vec::with_capacity(batch.sessions.len());
+        for discovered in batch.sessions {
             let verification_limit = discovered
                 .file
                 .verification_limit
                 .filter(|limit| *limit != 0)
                 .ok_or(IndexError::SessionIdentityUnavailable)?;
-            let current = read_discovery_evidence(discovered.file.as_path(), verification_limit)
-                .map_err(|_| IndexError::SessionIdentityChanged)?;
-            if current.fingerprint != discovered.fingerprint {
-                return Err(IndexError::SessionIdentityChanged);
+            match read_discovery_evidence(discovered.file.as_path(), verification_limit) {
+                Ok(current) if current.fingerprint == discovered.fingerprint => {
+                    current_sessions.push(discovered);
+                }
+                _ => unsettled += 1,
             }
         }
 
         let transaction = self.connection.transaction()?;
         Self::assert_project_generation(&transaction, project_id, generation)?;
-        let mut sessions = Vec::with_capacity(batch.sessions.len());
-        for discovered in batch.sessions {
+        let mut sessions = Vec::with_capacity(current_sessions.len());
+        for discovered in current_sessions {
             sessions.push(Self::persist_index_scan_in_transaction(
                 &transaction,
                 discovered.file.as_path(),
@@ -4634,7 +4680,9 @@ impl ProjectIndex {
         // row eligible for deletion. It is safe to keep an old catalog row and
         // rediscover later; it is not safe to sweep it based on incomplete
         // evidence collected before a replacement or concurrent write.
-        let complete = stats.is_complete() && unchanged_sources_marked == unchanged_sources.len();
+        let complete = stats.is_complete()
+            && unsettled == 0
+            && unchanged_sources_marked == unchanged_sources.len();
         let swept_sessions = if complete {
             transaction.execute(
                 "DELETE FROM sessions_index WHERE project_id = ?1 AND index_generation < ?2",
@@ -6844,6 +6892,38 @@ mod tests {
     }
 
     #[test]
+    fn absent_root_and_source_changed_after_discovery_are_not_read_failures() {
+        let root = std::env::temp_dir().join(format!("piui-index-absent-{}", Uuid::new_v4()));
+        let project = root.join("project");
+        let sessions = root.join("sessions");
+        create_dir_all(&project).expect("creates project");
+        create_dir_all(&sessions).expect("creates sessions");
+        let session = sessions.join("live.jsonl");
+        let header = format!(
+            "{{\"type\":\"session\",\"id\":\"live\",\"cwd\":{}}}\n",
+            serde_json::to_string(&project.to_string_lossy().to_string()).expect("encodes cwd")
+        );
+        write(&session, &header).expect("writes session");
+        let discovery = discover_sessions_for_project(
+            &[root.join("never-created"), sessions.clone()],
+            &project,
+            SessionDiscoveryLimits::default(),
+        )
+        .expect("discovers present root");
+        assert_eq!(discovery.sessions.len(), 1);
+        assert_eq!(discovery.stats.missing_roots, 1);
+        assert!(!discovery.stats.is_complete());
+        assert!(!discovery.stats.has_read_failures());
+
+        write(&session, format!("{header}{header}")).expect("appends while live");
+        let batch = verify_discovered_sessions_batch(discovery.sessions)
+            .expect("a live source is left out");
+        assert!(batch.sessions.is_empty());
+        assert_eq!(batch.unsettled, 1);
+        remove_dir_all(&root).expect("removes fixture");
+    }
+
+    #[test]
     fn discovery_completeness_fails_closed_on_any_coverage_gap() {
         assert!(SessionDiscoveryStats::default().is_complete());
         let incomplete = [
@@ -7800,16 +7880,17 @@ mod tests {
         let retained = sessions.join("retained.jsonl");
         fs::rename(&session, &retained).expect("moves original identity away");
         write(&session, contents("replacement")).expect("replaces source");
-        assert!(matches!(
-            index.commit_verified_project_discovery_batch(
+        let commit = index
+            .commit_verified_project_discovery_batch(
                 batch,
                 &project.id,
                 generation,
                 &[],
                 &discovery.stats,
-            ),
-            Err(IndexError::SessionIdentityChanged)
-        ));
+            )
+            .expect("a changed source does not fail the pass");
+        assert!(!commit.complete);
+        assert!(commit.sessions.is_empty());
         assert!(
             index
                 .list_sessions(Some(&project.id))

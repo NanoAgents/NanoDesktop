@@ -1,20 +1,33 @@
 //! Local host receipts, not user-supplied run triggers, authorize board cycles.
 //! A cycle stays open until the owner closes the card. Only the original lead
-//! plans work. Its single, tool-free review gets verified child results.
+//! plans work. Its tool-free review gets verified child results and may send
+//! them back once; the second review is the last.
+use crate::board::cycle::{current_review_id, set_automation_status};
 use crate::board::model::BoardError;
-use crate::board::model::{Board, BoardActor, Card, CardChange, CardLink, RunOutcome};
-use crate::board::ops::{BoardService, touch, truncate_bytes};
+use crate::board::model::{
+    Board, BoardActor, Card, CardChange, CardLink, CardStatus, QueuedStartRecord, RunOutcome,
+};
+use crate::board::ops::{
+    BoardService, Now, TeammateRef, add_pending_start, comment_in, push_activity, touch,
+    truncate_bytes,
+};
 use crate::orchestration_api::{OrchestrationApiState, automation_board_root};
 use crate::orchestration_schedule::{BoardTarget, StoredSchedule};
 use crate::orchestration_store::{StoreError, WorkspaceOrchestration as Workspace};
 use piui_orchestration::{
-    Coordinator, ExecutionMode, ExecutorKind, Harness, PermissionMode, PipelineInput,
-    PipelineInputKind, Run, RunStatus, RunTrigger, StepExecutor, Teammate,
+    BoardRunCause, Coordinator, ExecutionMode, ExecutorKind, Harness, MAX_INPUT_TEXT_BYTES,
+    PermissionMode, PipelineInput, PipelineInputKind, Run, RunStatus, RunTrigger, StepExecutor,
+    Teammate, TeammateStartRule,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub(crate) const REVIEW_PREFIX: &str = "board-review-";
+/// How many times a review may send work back without the person.
+const MAX_REWORK_ROUNDS: u8 = 1;
+/// Room for all worker results of one review, in UTF-8 bytes; the rest of the
+/// run's input text is the request.
+const MAX_EVIDENCE_BYTES: usize = 112 * 1024;
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -165,10 +178,41 @@ pub(crate) fn last_success(card: &Card) -> Option<&str> {
         .and_then(|(id, outcome)| (outcome == RunOutcome::Succeeded).then_some(id))
 }
 
-/// Stable across restart; a retry of one child changes the set of inputs. At
-/// most one automatic synthesis per cycle, never another planning or spawn turn.
-pub(crate) fn review_id(root_run: &str) -> String {
-    format!("{REVIEW_PREFIX}{root_run}")
+/// Stable across restart. One review per round, never another planning or
+/// spawn turn.
+pub(crate) fn review_id(root_run: &str, round: u8) -> String {
+    match round {
+        0 => format!("{REVIEW_PREFIX}{root_run}"),
+        round => format!("{REVIEW_PREFIX}{root_run}-r{}", round + 1),
+    }
+}
+
+/// Each worker result as its own input, whole when all of them fit. A longer
+/// one is cut to an equal share, and the reviewer is told so.
+fn evidence(results: &[(u64, String)]) -> Vec<(String, String)> {
+    const CUT: &str = "\n\n(Cut here by the host to fit. The worker's text is longer: judge what is shown and do not count the cut against the worker.)";
+    let mut order: Vec<usize> = (0..results.len()).collect();
+    order.sort_by_key(|index| results[*index].1.len());
+    let mut left = MAX_EVIDENCE_BYTES;
+    let mut limits = vec![0; results.len()];
+    for (done, index) in order.into_iter().enumerate() {
+        let share = (left / (results.len() - done)).min(MAX_INPUT_TEXT_BYTES);
+        limits[index] = share;
+        left -= share.min(results[index].1.len() + 32);
+    }
+    results
+        .iter()
+        .zip(limits)
+        .map(|((number, text), limit)| {
+            let whole = format!("#{number}:\n{text}");
+            let shown = if whole.len() <= limit {
+                whole
+            } else {
+                truncate_bytes(whole, limit.saturating_sub(CUT.len())) + CUT
+            };
+            (format!("result_{number}"), shown)
+        })
+        .collect()
 }
 
 pub(crate) fn review_sources(board: &Board, root_run: &str) -> Vec<(u64, String)> {
@@ -192,6 +236,7 @@ fn review_run(
     parent: &Run,
     target: &BoardTarget,
     results: &[(u64, String)],
+    review_id: &str,
 ) -> Result<Run, StoreError> {
     let mut def = parent.initial_definition().clone();
     def.launch_command = None;
@@ -224,7 +269,7 @@ fn review_run(
     step.review = None;
     step.result_fields.clear();
     step.pinned_output = None;
-    step.instructions="Compare the original request with each numbered worker result. Check numbers and conflicting claims. Give a clear accept or revise verdict per deliverable, one combined recommendation, remaining blockers and at most one owner decision. Return only JSON with a boolean accepted and a non-empty string summary (under 1800 characters). Reject when the evidence is insufficient.".into();
+    step.instructions="Compare the original request with each numbered worker result. Check numbers and conflicting claims. Give a clear accept or revise verdict per deliverable, one combined recommendation, remaining blockers and at most one owner decision. Return only JSON with a boolean accepted, a non-empty string summary (under 1800 characters) and a string rework: the numbers of the cards whose work must be redone, for example \"2, 5\", or \"none\". When you reject, write in summary exactly what is missing in each of those cards: their workers get this text and redo the work once. Reject when the evidence is insufficient.".into();
     step.result_fields = vec![
         piui_orchestration::ResultField {
             name: "accepted".into(),
@@ -232,6 +277,10 @@ fn review_run(
         },
         piui_orchestration::ResultField {
             name: "summary".into(),
+            kind: piui_orchestration::ResultFieldKind::Text,
+        },
+        piui_orchestration::ResultField {
+            name: "rework".into(),
             kind: piui_orchestration::ResultFieldKind::Text,
         },
     ];
@@ -244,27 +293,24 @@ fn review_run(
         options: vec![],
         default_value: None,
     };
-    pipeline.inputs = vec![input("request"), input("results")];
+    let evidence = evidence(results);
+    pipeline.inputs = std::iter::once("request")
+        .chain(evidence.iter().map(|(name, _)| name.as_str()))
+        .map(input)
+        .collect();
     let request = serde_json::to_string(&parent.inputs()).map_err(|_| StoreError::Invalid)?;
-    let evidence = results
-        .iter()
-        .map(|(n, text)| format!("#{n}: {}", truncate_bytes(text.clone(), 3500)))
-        .collect::<Vec<_>>()
-        .join("\n");
-    let inputs = BTreeMap::from([
-        (
-            "request".to_owned(),
-            serde_json::Value::String(truncate_bytes(request, 4000)),
-        ),
-        ("results".to_owned(), serde_json::Value::String(evidence)),
-    ]);
+    let inputs: BTreeMap<String, serde_json::Value> =
+        std::iter::once(("request".to_owned(), truncate_bytes(request, 12 * 1024)))
+            .chain(evidence)
+            .map(|(name, text)| (name, serde_json::Value::String(text)))
+            .collect();
     let trigger = RunTrigger::Board {
         card_id: format!("automation-{}", parent.id()),
         teammate_id: target.teammate_id.clone(),
-        cause: piui_orchestration::BoardRunCause::Assigned,
+        cause: BoardRunCause::Assigned,
         chain_depth: parent.chain_depth(),
     };
-    Coordinator::new_triggered_run(review_id(parent.id()), def, inputs, Some(trigger))
+    Coordinator::new_triggered_run(review_id.to_owned(), def, inputs, Some(trigger))
         .map_err(|_| StoreError::Invalid)
 }
 
@@ -274,6 +320,7 @@ pub(crate) fn review_allowed(
     ws: &Workspace,
     parent_id: &str,
     results: &[(u64, String)],
+    review_id: &str,
 ) -> Result<(), StoreError> {
     let parent = ws
         .runs
@@ -285,7 +332,7 @@ pub(crate) fn review_allowed(
     {
         return Err(StoreError::Denied);
     }
-    if ws.runs.iter().any(|r| r.id() == review_id(parent_id)) {
+    if ws.runs.iter().any(|r| r.id() == review_id) {
         return Err(StoreError::AlreadyExists);
     }
     let target = &ws
@@ -307,6 +354,7 @@ pub(crate) fn submit_review(
     project: &str,
     parent_id: &str,
     results: &[(u64, String)],
+    review_id: &str,
 ) -> Result<Run, StoreError> {
     api.store().transact_automations(|workspaces, paused| {
         if paused {
@@ -316,7 +364,7 @@ pub(crate) fn submit_review(
             .iter_mut()
             .find(|w| w.workspace_id == project)
             .ok_or(StoreError::NotFound)?;
-        review_allowed(ws, parent_id, results)?;
+        review_allowed(ws, parent_id, results, review_id)?;
         let parent = ws
             .runs
             .iter()
@@ -327,7 +375,7 @@ pub(crate) fn submit_review(
             .get(parent_id)
             .ok_or(StoreError::Denied)?
             .target;
-        let run = review_run(parent, target, results)?;
+        let run = review_run(parent, target, results, review_id)?;
         ws.runs.push(run.clone());
         Ok(run)
     })
@@ -368,6 +416,119 @@ pub(crate) fn root_run_id(root_id: &str) -> Option<&str> {
         .filter(|id| id.starts_with("schedule-") || id.starts_with("event-"))
 }
 
+fn rework_in(
+    board: &mut Board,
+    root_id: &str,
+    teammates: &[TeammateRef],
+    by_person: bool,
+    now: &Now,
+) -> Result<bool, BoardError> {
+    let Some(run_id) = root_run_id(root_id) else {
+        return Ok(false);
+    };
+    let Some(root) = board.card(root_id) else {
+        return Ok(false);
+    };
+    let round = root.review_round.unwrap_or(0);
+    let Some(remarks) = root.review_remarks.clone() else {
+        return Ok(false);
+    };
+    if root.status.is_closed() || root.claim.is_some() || round == u8::MAX {
+        return Ok(false);
+    }
+    let cards = &remarks.cards;
+    let children: Vec<&Card> = board
+        .cards
+        .iter()
+        .filter(|card| {
+            card.parent_id.as_deref() == Some(root_id)
+                && matches!(&card.created_by, BoardActor::RunMember { run_id: created, .. } if created == run_id)
+        })
+        .collect();
+    let named = children.iter().any(|card| cards.contains(&card.number));
+    let targets: Vec<&Card> = children
+        .into_iter()
+        .filter(|card| !named || cards.contains(&card.number))
+        .collect();
+    // All or nothing: a half-returned cycle would wait for work nobody does.
+    let mut starts = Vec::new();
+    for card in targets {
+        let teammate = card
+            .assignee
+            .as_deref()
+            .and_then(|id| teammates.iter().find(|teammate| teammate.id == id))
+            .filter(|teammate| teammate.assignable());
+        let Some(teammate) = teammate else {
+            return Ok(false);
+        };
+        if card.status.is_closed()
+            || card.claim.is_some()
+            || (!by_person && teammate.on_assign == TeammateStartRule::Never)
+        {
+            return Ok(false);
+        }
+        let ask = !by_person && teammate.on_assign == TeammateStartRule::Ask;
+        starts.push((card.id.clone(), teammate.id.clone(), ask));
+    }
+    if starts.is_empty() {
+        return Ok(false);
+    }
+    let host = BoardActor::Host;
+    for (card_id, teammate_id, ask) in starts {
+        comment_in(
+            board,
+            &card_id,
+            &host,
+            truncate_bytes(
+                format!(
+                    "The review asked for changes. Fix what concerns this card and give the whole result again:\n\n{}",
+                    remarks.summary
+                ),
+                4 * 1024,
+            ),
+            Vec::new(),
+            None,
+            now,
+        )?;
+        set_automation_status(board, &card_id, CardStatus::Todo, None, now)?;
+        if ask {
+            add_pending_start(
+                board,
+                &card_id,
+                &teammate_id,
+                BoardRunCause::Assigned,
+                &host,
+                now,
+            );
+            continue;
+        }
+        board
+            .queued_starts
+            .retain(|queued| queued.card_id != card_id);
+        board.queued_starts.push(QueuedStartRecord {
+            id: uuid::Uuid::new_v4().to_string(),
+            card_id: card_id.clone(),
+            teammate_id: teammate_id.clone(),
+            cause: BoardRunCause::Assigned,
+            chain_depth: 0,
+            requested_by: host.clone(),
+            created_at: now.text.clone(),
+        });
+        if let Some(card) = board.card_mut(&card_id) {
+            push_activity(card, &host, now, CardChange::Queued { teammate_id }, false);
+            touch(card, now);
+        }
+    }
+    if let Some(root) = board.card_mut(root_id) {
+        root.review_round = Some(round + 1);
+        root.review_remarks = None;
+        root.review_sources = Some(Vec::new());
+        touch(root, now);
+    }
+    set_automation_status(board, root_id, CardStatus::InProgress, None, now)?;
+    Ok(true)
+}
+
 impl BoardService {
     /// Freeze the exact worker-execution ids before starting the single review
     /// run and link that run back to the root for durable completion tracking.
@@ -403,6 +564,52 @@ impl BoardService {
             Ok(())
         })?;
         Ok(())
+    }
+
+    /// After a rejection: gives the review's remarks to the workers it named
+    /// and queues their cards again, all in one generation. Returns whether
+    /// the cycle goes on by itself; otherwise the root stays with the person.
+    pub(crate) fn begin_rework(
+        &self,
+        workspace_id: &str,
+        root_id: &str,
+        review_run_id: &str,
+        teammates: &[TeammateRef],
+    ) -> Result<bool, BoardError> {
+        let (started, _) = self.transact(workspace_id, |board, now| {
+            let current = board.card(root_id).is_some_and(|root| {
+                root.review_round.unwrap_or(0) < MAX_REWORK_ROUNDS
+                    && root_run_id(root_id)
+                        .is_some_and(|run_id| current_review_id(root, run_id) == review_run_id)
+            });
+            Ok(current && rework_in(board, root_id, teammates, false, now)?)
+        })?;
+        Ok(started)
+    }
+
+    /// The person sends the work back once more with the same remarks.
+    pub(crate) fn return_work(
+        &self,
+        workspace_id: &str,
+        root_id: &str,
+        teammates: &[TeammateRef],
+    ) -> Result<(Card, u64), BoardError> {
+        self.transact(workspace_id, |board, now| {
+            if rework_in(board, root_id, teammates, true, now)? {
+                Ok(())
+            } else {
+                Err(BoardError::Invalid(
+                    "The work cannot be returned now. Check the assignees of its cards.",
+                ))
+            }
+        })?;
+        self.drain_queue(workspace_id, teammates);
+        let board = self.get(workspace_id)?;
+        let card = board
+            .card(root_id)
+            .cloned()
+            .ok_or(BoardError::NotFound("That card is no longer on the board."))?;
+        Ok((card, board.revision))
     }
 
     /// Unlinks a review whose run was never created, so the root card can be

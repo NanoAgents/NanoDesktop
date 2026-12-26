@@ -28,7 +28,8 @@ import {
 } from '../../../../../contracts/board-v1';
 import type { TeammateV1 } from '../../../../../contracts/teammates-v1';
 import type { LabEventBus } from './labBus';
-import { MINUTE, SECOND } from './labClock';
+import { createLabCycleRuns } from './cycleRunsFake';
+import { labIso, MINUTE, SECOND } from './labClock';
 import type { HostErrorPayload } from './labErrors';
 import type { LabHandlers } from './labHandlers';
 import { labUuid } from './labRandom';
@@ -58,6 +59,8 @@ const NOT_ASSIGNABLE = failure('NOT_ASSIGNABLE', 'This teammate cannot take card
 
 /** How long a simulated board run works before it finishes. */
 export const LAB_BOARD_RUN_MS = 30 * SECOND;
+/** How long a simulated review reads the results. */
+export const LAB_BOARD_REVIEW_MS = 12 * SECOND;
 
 const PERSON: BoardActorV1 = { kind: 'person' };
 const HOST: BoardActorV1 = { kind: 'host' };
@@ -98,6 +101,7 @@ const commandSchema = tagged('type', {
   assign: { workspaceId: string, cardId: string, teammateId: option(string), start: enumOf(['ask', 'now', 'later']) },
   startRun: { workspaceId: string, cardId: string },
   resolvePendingStart: { workspaceId: string, pendingStartId: string, accept: boolean },
+  returnWork: { workspaceId: string, cardId: string },
   releaseClaim: { workspaceId: string, cardId: string },
   linkSession: { workspaceId: string, cardId: string, sessionId: string },
   unlinkSession: { workspaceId: string, cardId: string, sessionId: string },
@@ -126,6 +130,8 @@ export function emptyBoard(workspaceId: string, now: string): BoardV1 {
 
 export interface LabBoards {
   boards: Map<string, BoardV1>;
+  /** The cycle runs on this computer's clock, as the stage measures elapsed time against it. */
+  time?: () => number;
 }
 
 export function createLabBoards(): LabBoards {
@@ -147,7 +153,9 @@ export function boardHandlers(runtime: LabSessions, bus: LabEventBus, team: LabT
     store.boards.get(workspaceId)?.pendingStarts.filter((item) => item.teammateId === teammateId).length ?? 0;
 
   const copy = <T>(value: T): T => structuredClone(value);
-  const now = (): string => runtime.clock.iso();
+  const cycleRuns = createLabCycleRuns(runtime, bus);
+  const time = (): number => store.time?.() ?? runtime.clock.now();
+  const now = (): string => labIso(time());
 
   function requireProject(workspaceId: string): void {
     if (!state.projects.some((project) => project.id === workspaceId && !project.personal)) throw NOT_FOUND;
@@ -240,12 +248,12 @@ export function boardHandlers(runtime: LabSessions, bus: LabEventBus, team: LabT
       actor: { kind: 'runMember', runId, memberId: labUuid(`board-run:${runId}:member`), profileId: teammate.kind.type === 'simple' ? teammate.kind.profileId : teammate.launchCommandId, teammateId: teammate.id },
       runId,
       claimedAt,
-      expiresAt: new Date(runtime.clock.now() + CLAIM_LEASE_SECONDS * 1000).toISOString().replace('.000Z', 'Z'),
+      expiresAt: labIso(time() + CLAIM_LEASE_SECONDS * 1000),
     };
     const from = card.status;
     if (from !== 'inProgress') {
       setStatus(board, card, 'inProgress');
-      activity(card, HOST, { type: 'moved', from, to: 'inProgress', reason: `run started (${cause})` });
+      activity(card, HOST, { type: 'moved', from, to: 'inProgress' });
     }
     const link = { kind: 'run' as const, runId, teammateId: teammate.id, since: claimedAt };
     card.links.push(link);
@@ -253,6 +261,7 @@ export function boardHandlers(runtime: LabSessions, bus: LabEventBus, team: LabT
     activity(card, HOST, { type: 'runStarted', runId, teammateId: teammate.id });
     board.pendingStarts = board.pendingStarts.filter((item) => item.cardId !== card.id);
     team.liveRuns.set(runId, { workspaceId: board.workspaceId, cardId: card.id, teammateId: teammate.id });
+    if (cycleRoot(board, card)) cycleRuns.begin(board.workspaceId, runId, teammate.handle, { kind: 'board', cardId: card.id, teammateId: teammate.id, cause, chainDepth: 0 });
     finishTimers.set(runId, runtime.clock.after(LAB_BOARD_RUN_MS, () => finishRun(board.workspaceId, runId, 'succeeded')));
     return [card];
   }
@@ -266,6 +275,7 @@ export function boardHandlers(runtime: LabSessions, bus: LabEventBus, team: LabT
     const card = live === undefined ? undefined : board?.cards.find((item) => item.id === live.cardId);
     if (board === undefined || card === undefined || card.claim?.runId !== runId) return;
     delete card.claim;
+    cycleRuns.end(workspaceId, runId, outcome);
     activity(card, HOST, { type: 'runFinished', runId, outcome });
     activity(card, HOST, { type: 'released', reason: 'runEnded' });
     const actor: BoardActorV1 = { kind: 'runMember', runId, memberId: labUuid(`board-run:${runId}:member`), profileId: '', ...(live ? { teammateId: live.teammateId } : {}) };
@@ -273,7 +283,9 @@ export function boardHandlers(runtime: LabSessions, bus: LabEventBus, team: LabT
       comment(card, actor, 'Done in the lab: the change is ready for review. (Simulated run result.)', { runId });
       const from = card.status;
       setStatus(board, card, 'inReview');
-      activity(card, HOST, { type: 'moved', from, to: 'inReview', reason: 'run succeeded' });
+      activity(card, HOST, { type: 'moved', from, to: 'inReview' });
+      const root = cycleRoot(board, card);
+      if (root) reviewCycle(board, root);
     } else if (outcome === 'failed') {
       comment(card, actor, 'The simulated run failed.', { runId });
       const from = card.status;
@@ -281,6 +293,64 @@ export function boardHandlers(runtime: LabSessions, bus: LabEventBus, team: LabT
       activity(card, HOST, { type: 'moved', from, to: 'blocked', reason: 'run failed' });
     }
     commit(board, [card]);
+  }
+
+  // ---- a director's cycle (docs/BOARD.md "Automations") ------------------------
+
+  const cycleRoot = (board: BoardV1, card: CardV1): CardV1 | undefined => board.cards.find((item) => item.id === card.parentId && item.id.startsWith('automation-'));
+  const childrenOf = (board: BoardV1, root: CardV1): CardV1[] => board.cards.filter((card) => card.parentId === root.id);
+
+  /** The review starts once every worker delivered; the first one always asks for changes. */
+  function reviewCycle(board: BoardV1, root: CardV1): void {
+    const children = childrenOf(board, root);
+    if (!children.length || children.some((card) => card.status !== 'inReview')) return;
+    const round = root.reviewRound ?? 0;
+    const runId = `board-review-${root.id.slice('automation-'.length)}${round ? `-r${round + 1}` : ''}`;
+    root.links.push({ kind: 'run', runId, ...(root.assignee ? { teammateId: root.assignee } : {}), since: now() });
+    runtime.clock.after(LAB_BOARD_REVIEW_MS, () => {
+      activity(root, HOST, { type: 'runFinished', runId, outcome: round === 1 ? 'succeeded' : 'failed' });
+      const handle = teammateOf(board.workspaceId, root.assignee ?? '')?.handle ?? 'director';
+      if (round === 1) {
+        comment(root, HOST, `@${handle} finished. Result:\n\n## Accepted\n\nAll results are **complete** and consistent.`, { runId });
+        setStatus(board, root, 'inReview');
+        activity(root, HOST, { type: 'moved', from: 'inProgress', to: 'inReview', reason: 'All automation child cards are ready.' });
+        commit(board, [root]);
+        return;
+      }
+      const summary = `#${children[0]?.number ?? 0}: the table has no sources for its numbers.`;
+      comment(root, HOST, `@${handle} asked for changes:\n\n${summary}`, { runId });
+      Object.assign(root, { reviewRemarks: { summary, cards: children[0] ? [children[0].number] : [] } });
+      setStatus(board, root, 'blocked');
+      if (round > 0 || !returnWork(board, root)) commit(board, [root]);
+    });
+  }
+
+  function returnWork(board: BoardV1, root: CardV1): boolean {
+    const remarks = root.reviewRemarks;
+    if (remarks === undefined) return false;
+    const targets = childrenOf(board, root).filter((card) => remarks.cards.length === 0 || remarks.cards.includes(card.number));
+    Object.assign(root, { reviewRound: (root.reviewRound ?? 0) + 1 });
+    delete (root as { reviewRemarks?: unknown }).reviewRemarks;
+    setStatus(board, root, 'inProgress');
+    for (const card of targets) {
+      comment(card, HOST, `The review asked for changes. Fix what concerns this card and give the whole result again:\n\n${remarks.summary}`);
+      setStatus(board, card, 'todo');
+      if (card.assignee) activity(card, HOST, { type: 'queued', teammateId: card.assignee });
+      startRun(board, card, 'assigned');
+    }
+    commit(board, [root, ...targets]);
+    return true;
+  }
+
+  /** Cards seeded as claimed get the run that ends like any other. */
+  for (const board of store.boards.values()) {
+    for (const card of board.cards) {
+      const live = card.claim?.runId;
+      if (live === undefined || !card.assignee || !cycleRoot(board, card)) continue;
+      team.liveRuns.set(live, { workspaceId: board.workspaceId, cardId: card.id, teammateId: card.assignee });
+      cycleRuns.begin(board.workspaceId, live, teammateOf(board.workspaceId, card.assignee)?.handle ?? '', { kind: 'board', cardId: card.id, teammateId: card.assignee, cause: 'assigned', chainDepth: 0 });
+      finishTimers.set(live, runtime.clock.after(LAB_BOARD_RUN_MS / 3 + card.number * 700, () => finishRun(board.workspaceId, live, 'succeeded')));
+    }
   }
 
   /** Wake rule of the assignee (docs/BOARD.md "Wake rules"). */
@@ -636,6 +706,12 @@ export function boardHandlers(runtime: LabSessions, bus: LabEventBus, team: LabT
         commit(board, touched);
         return cardResult(board, card);
       }
+      case 'returnWork': {
+        const board = enabledBoard(command.workspaceId);
+        const root = cardOf(board, command.cardId);
+        if (!returnWork(board, root)) throw INVALID;
+        return cardResult(board, root);
+      }
       case 'releaseClaim': {
         const board = enabledBoard(command.workspaceId);
         const card = cardOf(board, command.cardId);
@@ -833,4 +909,65 @@ export function seedLabBoard(runtime: LabSessions, team: LabTeam, store: LabBoar
   board.revision = 1;
   board.updatedAt = at(20);
   store.boards.set(workspaceId, board);
+}
+
+/** A director with four workers in the middle of a cycle: one result is in, two runs work, one start waits for the person. */
+export function seedLabCycle(runtime: LabSessions, team: LabTeam, store: LabBoards, workspaceId: string): void {
+  const board = store.boards.get(workspaceId);
+  const mates = team.teammates.get(workspaceId);
+  const pattern = mates?.[0];
+  if (board === undefined || mates === undefined || pattern === undefined) return;
+  store.time = () => runtime.clock.timers.now();
+  const base = store.time();
+  const at = (secondsAgo: number): string => labIso(base - secondsAgo * SECOND);
+  const id = (key: string): string => labUuid(`cycle:${workspaceId}:${key}`);
+  for (const [handle, name, color, onAssign] of [
+    ['director', 'Director', '#b59be6', 'never'],
+    ['analyst', 'Analyst', '#7a9dff', 'always'],
+    ['writer', 'Writer', '#5dbb8a', 'always'],
+    ['designer', 'Designer', '#ef8a5a', 'always'],
+    ['marketer', 'Marketer', '#e06fa8', 'ask'],
+  ] as const) {
+    mates.push({ ...structuredClone(pattern), id: id(handle), handle, name, color, avatar: name.slice(0, 1), role: name, wake: { onAssign, onMention: true }, createdAt: at(3600 - mates.length) });
+  }
+  const rootRun = `schedule-${id('run')}`;
+  const rootId = `automation-${rootRun}`;
+  const director = id('director');
+  const byDirector: BoardActorV1 = { kind: 'runMember', runId: rootRun, memberId: id('member'), profileId: id('profile'), teammateId: director };
+  const add = (key: string, title: string, status: CardStatusV1, assignee: string, ago: number): CardV1 => {
+    const root = key === 'root';
+    const card: CardV1 = {
+      id: root ? rootId : id(key), number: board.nextNumber, title, description: '', priority: 'normal', labels: [], blockedBy: [],
+      parentId: root ? null : rootId, status, order: board.nextNumber, assignee, links: [], comments: [],
+      activity: [{ id: id(`${key}:created`), actor: root ? HOST : byDirector, at: at(ago), change: { type: 'created' } }],
+      revision: 1, createdBy: root ? HOST : byDirector, createdAt: at(ago), updatedAt: at(ago),
+    };
+    board.nextNumber += 1;
+    board.cards.push(card);
+    return card;
+  };
+  const root = add('root', 'Weekly growth review', 'inProgress', director, 240);
+  root.links.push({ kind: 'run', runId: rootRun, teammateId: director, since: at(240) });
+  root.activity.push({ id: id('root:end'), actor: HOST, at: at(100), change: { type: 'runFinished', runId: rootRun, outcome: 'succeeded' } });
+  Object.assign(root, { reviewSources: [] });
+
+  const live = (card: CardV1, ago: number): void => {
+    const runId = id(`${card.id}:run`);
+    card.claim = { actor: { kind: 'runMember', runId, memberId: id('member'), profileId: id('profile'), teammateId: card.assignee ?? '' }, runId, claimedAt: at(ago), expiresAt: at(ago - CLAIM_LEASE_SECONDS) };
+    card.links.push({ kind: 'run', runId, ...(card.assignee ? { teammateId: card.assignee } : {}), since: at(ago) });
+    card.activity.push({ id: id(`${card.id}:start`), actor: HOST, at: at(ago), change: { type: 'runStarted', runId, teammateId: card.assignee ?? '' } });
+  };
+  live(add('numbers', '[1] Collect the numbers of the week', 'inProgress', id('analyst'), 95), 90);
+  live(add('digest', '[2] Write the weekly digest', 'inProgress', id('writer'), 94), 74);
+  const banner = add('banner', '[3] Draw the banner', 'inReview', id('designer'), 93);
+  const bannerRun = id('banner:run');
+  banner.links.push({ kind: 'run', runId: bannerRun, teammateId: id('designer'), since: at(90) });
+  banner.activity.push({ id: id('banner:end'), actor: HOST, at: at(30), change: { type: 'runFinished', runId: bannerRun, outcome: 'succeeded' } });
+  banner.comments.push({
+    id: id('banner:comment'), actor: HOST, runId: bannerRun, createdAt: at(30),
+    body: '@designer finished. Result:\n\n## Banner\n\nTwo sizes, **light** and dark:\n\n| Size | File |\n| --- | --- |\n| 1200×630 | `banner-light.png` |\n| 1080×1080 | `banner-dark.png` |',
+  });
+  const posts = add('posts', '[4] Plan posts for the channels', 'todo', id('marketer'), 92);
+  board.pendingStarts.push({ id: id('posts:pending'), cardId: posts.id, teammateId: id('marketer'), cause: 'assigned', requestedBy: byDirector, createdAt: at(92) });
+  board.revision += 1;
 }

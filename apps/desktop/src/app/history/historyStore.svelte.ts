@@ -291,6 +291,8 @@ export class PiHistoryStore {
         if (matches(event.snapshot.scope, event.snapshot.projectId)) {
           this.acceptSnapshot(event.snapshot);
           this.refreshing = false;
+          // A later successful pass (watcher, another view) settles an earlier failure.
+          if (event.snapshot.freshness === 'current' && this.catalog === event.snapshot) this.refreshError = undefined;
         }
         return;
       case 'refreshFailed':

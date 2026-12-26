@@ -184,6 +184,10 @@ pub(crate) fn dispatch(
                 teammates,
             )?,
         },
+        BoardCommandV1::ReturnWork {
+            workspace_id,
+            card_id,
+        } => card_result(service.return_work(&workspace_id, &card_id, teammates)?),
         BoardCommandV1::ReleaseClaim {
             workspace_id,
             card_id,

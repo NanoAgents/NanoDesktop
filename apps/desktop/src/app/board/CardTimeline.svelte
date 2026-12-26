@@ -10,7 +10,10 @@
   import { relativeTime } from '../format';
   import HarnessMark from '../shell/HarnessMark.svelte';
   import TeammateAvatar from '../team/TeammateAvatar.svelte';
+  import MarkdownContent from '../../components/MarkdownContent.svelte';
+  import { openLinkInHost } from '../chat/openChatLink';
   import { actorView, changeCopy, STATUS_LABEL, timelineOf } from './boardModel';
+  import { hostText } from './hostText';
 
   interface Props {
     card: CardV1;
@@ -29,12 +32,21 @@
   };
 
   const STATUS_NAMES = new Set<string>(Object.values(STATUS_LABEL));
-  /** Status names are UI copy; reasons, handles and field names stay as written. */
-  function params(values: readonly (string | number)[]): (string | number)[] {
-    return values.map((value) => (typeof value === 'string' && STATUS_NAMES.has(value) ? $t(value) : value));
+  /** Status names and the host's own reasons are UI copy; handles and field names stay as written. */
+  function params(values: readonly (string | number)[], actor: BoardActorV1): (string | number)[] {
+    return values.map((value) => (typeof value !== 'string' ? value : STATUS_NAMES.has(value) ? $t(value) : actor.kind === 'host' ? hostText(value, translate) : value));
   }
+  const translate = (key: string, values: readonly (string | number)[] = []): string => $t(key, [...values]);
 
-  /** Body split into plain text and mention spans (stored by teammate id, so renames show the new handle). */
+  /** Mentions are stored by teammate id, so a rename shows the new handle. */
+  function source(comment: CardCommentV1): string {
+    if (comment.actor.kind === 'host') return hostText(comment.body, translate);
+    return segments(comment).map((part) => (part.mention ? `**${part.text}**` : part.text)).join('');
+  }
+  /** Longer texts open on demand. */
+  const LONG = 900;
+  let opened = $state<readonly string[]>([]);
+
   function segments(comment: CardCommentV1): { text: string; mention: boolean }[] {
     const spans = [...(comment.mentions ?? [])].sort((left, right) => left.start - right.start);
     const parts: { text: string; mention: boolean }[] = [];
@@ -82,21 +94,22 @@
           {@render actor(entry.comment.actor)}
           <time datetime={entry.at} class="entry__time">{relativeTime(entry.at, $language)}</time>
         </div>
-        <p class="comment">
-          {#each segments(entry.comment) as part, index (index)}
-            {#if part.mention}<span class="comment__mention">{part.text}</span>{:else}{part.text}{/if}
-          {/each}
-        </p>
+        {#if entry.comment.body.length > LONG && !opened.includes(entry.comment.id)}
+          <div class="comment comment--cut"><MarkdownContent source={source(entry.comment)} compact rich widgets={false} onOpenLink={openLinkInHost} /></div>
+          <button type="button" class="more" onclick={() => (opened = [...opened, entry.comment.id])}>{$t('Show all')}</button>
+        {:else}
+          <div class="comment"><MarkdownContent source={source(entry.comment)} compact rich widgets={false} onOpenLink={openLinkInHost} /></div>
+        {/if}
       </li>
     {:else}
       {@const copy = changeCopy(entry.activity.change, handleOf)}
       <li class="entry entry--activity">
         <span class="entry__dot" aria-hidden="true"></span>
         {@render actor(entry.activity.actor)}
-        <span class="entry__text">{$t(copy.text, params(copy.params))}</span>
+        <span class="entry__text">{$t(copy.text, params(copy.params, entry.activity.actor))}</span>
         <time datetime={entry.at} class="entry__time">{relativeTime(entry.at, $language)}</time>
         {#if onUndo && entry.activity.undoable}
-          <button type="button" class="undo" onclick={() => onUndo?.(entry.activity.id)} disabled={busy} aria-label={$t('Undo: {0}', [$t(copy.text, params(copy.params))])}>
+          <button type="button" class="undo" onclick={() => onUndo?.(entry.activity.id)} disabled={busy} aria-label={$t('Undo: {0}', [$t(copy.text, params(copy.params, entry.activity.actor))])}>
             <Undo2 size={12} aria-hidden="true" />{$t('Undo')}
           </button>
         {/if}
@@ -172,18 +185,26 @@
     text-underline-offset: 2px;
   }
   .comment {
-    margin: 0;
+    min-width: 0;
+    overflow-x: auto;
     color: var(--piui-text);
-    white-space: pre-wrap;
     overflow-wrap: anywhere;
     line-height: var(--piui-leading-normal);
   }
-  .comment__mention {
-    padding: 0 3px;
-    border-radius: var(--piui-radius-xs);
-    background: color-mix(in srgb, var(--piui-decoration-primary) 14%, transparent);
-    color: var(--piui-decoration-primary);
-    font-weight: var(--piui-weight-medium);
+  .comment--cut {
+    max-height: 220px;
+    overflow: hidden;
+    mask-image: linear-gradient(#000 75%, transparent);
+  }
+  .more {
+    justify-self: start;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--piui-accent-text, var(--piui-text));
+    font-size: var(--piui-text-xs);
+    text-decoration: underline;
+    text-underline-offset: 2px;
   }
   .undo {
     display: inline-flex;

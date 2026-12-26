@@ -68,9 +68,7 @@ impl BoardService {
                 &BoardActor::Host,
                 CardDraft {
                     title: schedule_name.to_owned(),
-                    description: Some(
-                        "Scheduled automation root. Child cards hold delegated results.".to_owned(),
-                    ),
+                    description: None,
                     priority: None,
                     labels: None,
                     blocked_by: None,
@@ -165,6 +163,8 @@ struct ChildState {
     status: CardStatus,
     failure: Option<&'static str>,
     ready: bool,
+    /// A run works on it or waits only for a free slot: nobody has to act.
+    moving: bool,
     issue: Option<String>,
 }
 
@@ -198,6 +198,10 @@ fn is_ready_status(status: CardStatus) -> bool {
 fn child_failure_label(card: &Card) -> Option<&'static str> {
     if card.status == CardStatus::Cancelled {
         return Some("cancelled");
+    }
+    // A new run replaces the old outcome.
+    if card.claim.is_some() {
+        return None;
     }
     match latest_run_outcome(card) {
         Some(RunOutcome::Failed) => Some("failed"),
@@ -247,6 +251,12 @@ fn child_state(board: &Board, child: &Card) -> ChildState {
         status: child.status,
         failure,
         ready: failure.is_none() && issue.is_none(),
+        moving: failure.is_none()
+            && (child.claim.is_some()
+                || board
+                    .queued_starts
+                    .iter()
+                    .any(|queued| queued.card_id == child.id)),
         issue,
     }
 }
@@ -277,7 +287,29 @@ fn root_initial_run_recorded(root: &Card, run_id: &str) -> bool {
 }
 
 fn root_latest_run_succeeded(root: &Card) -> bool {
-    latest_run_outcome(root) == Some(RunOutcome::Succeeded)
+    let current = root
+        .id
+        .strip_prefix(AUTOMATION_PREFIX)
+        .map(|run_id| current_review_id(root, run_id));
+    // A review that sent work back is settled by the round it started.
+    root.activity
+        .iter()
+        .rev()
+        .find_map(|activity| match &activity.change {
+            CardChange::RunFinished { run_id, outcome }
+                if !run_id.starts_with(crate::board_automation::REVIEW_PREFIX)
+                    || Some(run_id) == current.as_ref() =>
+            {
+                Some(*outcome)
+            }
+            _ => None,
+        })
+        == Some(RunOutcome::Succeeded)
+}
+
+/// The review run of the round this root is in.
+pub(crate) fn current_review_id(root: &Card, run_id: &str) -> String {
+    crate::board_automation::review_id(run_id, root.review_round.unwrap_or(0))
 }
 
 fn latest_linked_run_unfinished(card: &Card) -> bool {
@@ -357,13 +389,13 @@ fn blocked_body(states: &[ChildState], blockers_closed: bool) -> String {
 
 /// Whether this root still waits for its one review.
 pub(crate) fn review_awaited(root: &Card, run_id: &str) -> bool {
-    let review_id = crate::board_automation::review_id(run_id);
+    let review_id = current_review_id(root, run_id);
     root.review_sources.is_some() && run_outcome_for(root, &review_id).is_none()
 }
 
 /// Whether the director's review of the worker results is under way.
 pub(crate) fn review_running(root: &Card, run_id: &str) -> bool {
-    let review_id = crate::board_automation::review_id(run_id);
+    let review_id = current_review_id(root, run_id);
     root.links
         .iter()
         .any(|link| matches!(link, CardLink::Run { run_id, .. } if *run_id == review_id))
@@ -379,7 +411,7 @@ fn reviewed(board: &Board, root: &Card, run_id: &str) -> bool {
     if children.is_empty() {
         return true;
     }
-    let review_id = crate::board_automation::review_id(run_id);
+    let review_id = current_review_id(root, run_id);
     run_outcome_for(root, &review_id) == Some(RunOutcome::Succeeded)
         && sources.iter().eq(children.iter().map(|(_, id)| id))
 }
@@ -419,7 +451,7 @@ pub(crate) fn validate_root_done(board: &Board, root_id: &str) -> Result<(), Boa
             "An automation root cannot be closed while a run or start is pending.",
         ));
     }
-    let review_id = crate::board_automation::review_id(run_id);
+    let review_id = current_review_id(root, run_id);
     let review = run_outcome_for(root, &review_id);
     if !root_latest_run_succeeded(root)
         && !matches!(review, Some(RunOutcome::Failed | RunOutcome::Cancelled))
@@ -436,7 +468,10 @@ pub(crate) fn validate_root_done(board: &Board, root_id: &str) -> Result<(), Boa
     validate_root_children(board, root, run_id)?;
     // There is one review per cycle: after it, whatever it said and whatever
     // changed since, the decision is the person's.
-    if review.is_none() && !reviewed(board, root, run_id) {
+    if review.is_none()
+        && run_outcome_for(root, run_id) == Some(RunOutcome::Succeeded)
+        && !reviewed(board, root, run_id)
+    {
         return Err(BoardError::Invalid(
             "Wait for the director to review the worker results.",
         ));
@@ -499,7 +534,7 @@ pub(crate) fn ensure_deletable(board: &Board, card_id: &str) -> Result<(), Board
     Ok(())
 }
 
-fn set_automation_status(
+pub(crate) fn set_automation_status(
     board: &mut Board,
     card_id: &str,
     to: CardStatus,
@@ -612,11 +647,13 @@ fn reconcile_root(board: &mut Board, root_id: &str, now: &Now) -> Result<bool, B
     let all_ready = states.iter().all(|state| state.ready);
     if all_ready && blockers_ok && root_latest_run_succeeded(&root) {
         if !reviewed(board, &root, &run_id) {
-            let review_id = crate::board_automation::review_id(&run_id);
+            let review_id = current_review_id(&root, &run_id);
             let body = if run_outcome_for(&root, &review_id).is_some() {
                 "Worker results changed after the review. Check them and close this card."
+            } else if run_outcome_for(&root, &run_id) == Some(RunOutcome::Succeeded) {
+                return set_automation_status(board, root_id, CardStatus::InProgress, None, now);
             } else {
-                "Waiting for the director to review worker results."
+                "The director’s first run did not succeed, so there is no automatic review. Check the worker results and close this card."
             };
             return block_root(board, root_id, body.into(), now);
         }
@@ -642,6 +679,13 @@ fn reconcile_root(board: &mut Board, root_id: &str, now: &Now) -> Result<bool, B
             changed |= add_host_comment_once(board, root_id, &summary_body(&states), now)?;
         }
         return Ok(changed);
+    }
+    // Work goes on without the person: this is progress, not a block.
+    if blockers_ok
+        && root_latest_run_succeeded(&root)
+        && states.iter().all(|state| state.ready || state.moving)
+    {
+        return set_automation_status(board, root_id, CardStatus::InProgress, None, now);
     }
     if root.status == CardStatus::Blocked {
         return Ok(false);
@@ -718,10 +762,14 @@ pub(crate) fn on_root_run_end(
             if root.status == CardStatus::Blocked {
                 return Ok(false);
             }
-            let body = format!(
-                "Automation root card #{} failed. See this card for the failure detail.",
-                root.number
-            );
+            let body = if run_id.starts_with(crate::board_automation::REVIEW_PREFIX) {
+                "The review did not accept the results. Decide what to do next.".to_owned()
+            } else {
+                format!(
+                    "Automation root card #{} failed. See this card for the failure detail.",
+                    root.number
+                )
+            };
             block_root(board, card_id, body, now)
         }
         RunOutcome::Cancelled => {
@@ -1719,7 +1767,7 @@ mod tests {
             record_run(&service, &root_id, run_id, RunOutcome::Succeeded);
             let child_id = child(&service, &root_id, run_id, "Child", CardStatus::InReview);
             record_run(&service, &child_id, "worker-1", RunOutcome::Succeeded);
-            let review_id = crate::board_automation::review_id(run_id);
+            let review_id = crate::board_automation::review_id(run_id, 0);
             service
                 .begin_review(PROJECT, &root_id, &review_id, &["worker-1".to_owned()])
                 .unwrap();
@@ -1761,6 +1809,114 @@ mod tests {
             "schedule-rework"
         ));
         done(&service, &root_id).expect("closes after a rework");
+    }
+
+    #[test]
+    fn a_rejected_review_returns_the_named_work_once() {
+        let service = self::service();
+        let run_id = "schedule-returned";
+        let root_id = service
+            .ensure_automation_root(PROJECT, run_id, "Root", "mate-a", false)
+            .expect("root")
+            .id;
+        let finish = |card: &str, run: &str, end: &RunEnd| {
+            service
+                .finish_run(PROJECT, card, run, None, end)
+                .expect("records the end")
+        };
+        let done = RunEnd::Succeeded {
+            result: Some("text".into()),
+        };
+        let children: Vec<String> = ["One", "Two"]
+            .iter()
+            .map(|title| child(&service, &root_id, run_id, title, CardStatus::Todo))
+            .collect();
+        for (index, card) in children.iter().enumerate() {
+            service
+                .transact(PROJECT, |board, _| {
+                    board.card_mut(card).expect("child").assignee = Some("t-2".into());
+                    Ok(())
+                })
+                .expect("assigns");
+            claim_child(&service, card, &format!("worker-{index}"));
+        }
+        finish(&root_id, run_id, &done);
+        let status = |card: &str| service.get(PROJECT).unwrap().card(card).unwrap().status;
+        assert_eq!(status(&root_id), CardStatus::InProgress, "workers go on");
+        finish(&children[0], "worker-0", &done);
+        finish(&children[1], "worker-1", &done);
+        assert_eq!(
+            status(&root_id),
+            CardStatus::InProgress,
+            "the review is next"
+        );
+
+        let teammate = TeammateRef {
+            on_assign: TeammateStartRule::Always,
+            id: "t-2".into(),
+            handle: "worker".into(),
+            name: "Worker".into(),
+            role: "works".into(),
+            kind: "simple",
+            on_mention: false,
+            enabled: true,
+            not_assignable_reason: None,
+            availability: Availability::Idle,
+        };
+        let review = |round: u8| {
+            let id = crate::board_automation::review_id(run_id, round);
+            assert!(ready_for_summary(&service.get(PROJECT).unwrap(), &root_id));
+            service
+                .begin_review(PROJECT, &root_id, &id, &["worker-0".into()])
+                .expect("review starts");
+            finish(
+                &root_id,
+                &id,
+                &RunEnd::Rejected {
+                    summary: "add numbers".into(),
+                    cards: vec![3],
+                },
+            );
+            assert_eq!(status(&root_id), CardStatus::Blocked);
+            service
+                .begin_rework(PROJECT, &root_id, &id, std::slice::from_ref(&teammate))
+                .expect("rework")
+        };
+        assert!(review(0), "the first rejection returns the work");
+        let board = service.get(PROJECT).unwrap();
+        assert_eq!(status(&root_id), CardStatus::InProgress);
+        assert_eq!(status(&children[0]), CardStatus::InReview, "not named");
+        assert_eq!(status(&children[1]), CardStatus::Todo);
+        assert_eq!(board.queued_starts.len(), 1);
+        assert!(!ready_for_summary(&board, &root_id));
+        assert!(
+            board
+                .card(&children[1])
+                .unwrap()
+                .comments
+                .last()
+                .unwrap()
+                .body
+                .contains("add numbers")
+        );
+
+        service
+            .transact(PROJECT, |board, _| {
+                board.queued_starts.clear();
+                Ok(())
+            })
+            .unwrap();
+        claim_child(&service, &children[1], "worker-again");
+        finish(&children[1], "worker-again", &done);
+        assert!(!review(1), "the second rejection is the person's");
+        assert_eq!(status(&root_id), CardStatus::Blocked);
+        assert_eq!(status(&children[1]), CardStatus::InReview);
+        let (root, _) = service
+            .return_work(PROJECT, &root_id, std::slice::from_ref(&teammate))
+            .expect("the person returns it once more");
+        assert_eq!(root.status, CardStatus::InProgress);
+        assert!(root.review_remarks.is_none());
+        assert_eq!(status(&children[1]), CardStatus::Todo);
     }
 
     #[test]
@@ -2207,7 +2363,7 @@ mod tests {
             )
             .expect("child ends");
         let board = service.get(PROJECT).unwrap();
-        assert_eq!(board.card(&root.id).unwrap().status, CardStatus::Blocked);
+        assert_eq!(board.card(&root.id).unwrap().status, CardStatus::InProgress);
         assert!(ready_for_summary(&board, &root.id));
         assert!(
             service
@@ -2232,7 +2388,7 @@ mod tests {
             .begin_review(
                 PROJECT,
                 &root.id,
-                &crate::board_automation::review_id(run_id),
+                &crate::board_automation::review_id(run_id, 0),
                 &ids,
             )
             .expect("review starts");
@@ -2240,7 +2396,7 @@ mod tests {
             .finish_run(
                 PROJECT,
                 &root.id,
-                &crate::board_automation::review_id(run_id),
+                &crate::board_automation::review_id(run_id, 0),
                 None,
                 &RunEnd::Succeeded {
                     result: Some("accepted".into()),

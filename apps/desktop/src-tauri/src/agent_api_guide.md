@@ -69,6 +69,7 @@ On a lost connection, read the current state before repeating a change.
 - `assign` `{cardId, teammateId|null, start:"later"|"ask"|"now"}`
 - `startRun` `{cardId}`
 - `deleteCard` `{cardId, expectedRevision}`
+- `returnWork` `{cardId}`: send a cycle whose review rejected the results back to its workers
 - `undo` `{cardId, activityId}`, `releaseClaim` `{cardId}`
 - `resolveProposal` `{proposalId, accept}`, `resolvePendingStart` `{pendingStartId, accept}`: the person's decisions; use only when they told you.
 

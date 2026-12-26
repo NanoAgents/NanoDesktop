@@ -197,6 +197,10 @@ export class BoardStore {
     return this.run({ type: 'startRun', cardId });
   }
 
+  returnWork(cardId: string): Promise<BoardResultV1> {
+    return this.run({ type: 'returnWork', cardId });
+  }
+
   releaseClaim(cardId: string): Promise<BoardResultV1> {
     return this.run({ type: 'releaseClaim', cardId });
   }

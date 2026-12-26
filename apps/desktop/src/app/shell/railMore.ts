@@ -1,6 +1,5 @@
 import Bot from '@lucide/svelte/icons/bot';
 import Info from '@lucide/svelte/icons/info';
-import ListChecks from '@lucide/svelte/icons/list-checks';
 import Network from '@lucide/svelte/icons/network';
 import ScrollText from '@lucide/svelte/icons/scroll-text';
 import UsersRound from '@lucide/svelte/icons/users-round';
@@ -19,7 +18,6 @@ interface Actions {
 const LIBRARY = [
   { section: 'agents', label: 'Agents', icon: Bot },
   { section: 'teams', label: 'Teams', icon: UsersRound },
-  { section: 'pipelines', label: 'Step lists', icon: ListChecks },
 ] as const;
 
 /** The views without a rail entry of their own; also the phone's More panel. */

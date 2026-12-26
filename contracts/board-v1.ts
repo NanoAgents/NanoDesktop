@@ -186,6 +186,10 @@ export interface CardEditableFieldsV1 {
 export interface CardV1 extends CardEditableFieldsV1 {
   /** Host-only record of the reviewed worker execution ids; empty before synthesis. */
   readonly reviewSources?: readonly string[];
+  /** Host-only: how many times the review sent work back in this cycle. */
+  readonly reviewRound?: number;
+  /** Host-only: what the review did not accept, until the work is returned. `cards`: numbers to redo, empty means all. */
+  readonly reviewRemarks?: { readonly summary: string; readonly cards: readonly number[] };
   id: string;
   /** Per-board human number shown as `#42`; never reused. */
   number: number;
@@ -290,6 +294,8 @@ export type BoardCommandV1 =
   | { type: 'assign'; workspaceId: string; cardId: string; teammateId: TeammateIdV1 | null; start: CardStartModeV1 }
   | { type: 'startRun'; workspaceId: string; cardId: string }
   | { type: 'resolvePendingStart'; workspaceId: string; pendingStartId: string; accept: boolean }
+  /** Sends a cycle whose review did not accept the results back to its workers. */
+  | { type: 'returnWork'; workspaceId: string; cardId: string }
   | { type: 'releaseClaim'; workspaceId: string; cardId: string }
   | { type: 'linkSession'; workspaceId: string; cardId: string; sessionId: string }
   | { type: 'unlinkSession'; workspaceId: string; cardId: string; sessionId: string }

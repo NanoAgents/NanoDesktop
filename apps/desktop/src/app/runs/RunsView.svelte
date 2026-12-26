@@ -14,6 +14,7 @@
   import { limitReset, resetTime } from '../../shared/conversation/usageLimit';
   import FileInput from '@lucide/svelte/icons/file-input';
   import RunInputsView from './RunInputsView.svelte';
+  import { boards } from '../board/boardStore.svelte';
   import { useWorkspace } from '../shell/context';
   import { toolKind, type ToolKind } from '../chat/transcript/toolKinds';
   import RunOutcome from './RunOutcome.svelte';
@@ -45,6 +46,11 @@
   const store = useWorkspace();
   // The parent keys this view per project, so the store binds its first props.
   const runs = untrack(() => new RunsStore(workspaceId, safeMode, client));
+
+  // Runs of board cards carry the name of their card.
+  $effect(() => untrack(() => boards.ensure([workspaceId])));
+  const cards = $derived(new Map((boards.enabled(workspaceId) ? boards.stores.get(workspaceId)?.board?.cards ?? [] : []).flatMap((card) => card.links.flatMap((link) => (link.kind === 'run' ? [[link.runId, card] as const] : [])))));
+  const openCard = (cardId: string): void => store.navigate({ name: 'board', workspaceId, cardId });
 
   let filter = $state<RunFilter>('all');
   let confirmCancel = $state(false);
@@ -168,6 +174,7 @@
               <span class="run-row__text">
                 <strong>{item.pipelineName || item.teamName || $t('Untitled pipeline')}</strong>
                 <small>{$t(RUN_LABEL[item.status])} · {runTime(item.createdAt, $language) || `#${shortId(item.id)}`}{runs.archived.has(item.id) ? ` · ${$t('Archived')}` : ''}</small>
+                {#if cards.get(item.id)}<small class="run-row__child">#{cards.get(item.id)?.number} {cards.get(item.id)?.title}</small>{/if}
                 {#if runs.parents.has(item.id)}
                   <small class="run-row__child">{$t('Sub-pipeline of #{0}', [shortId(runs.parents.get(item.id) ?? '')])}</small>
                 {/if}
@@ -196,7 +203,7 @@
             {run.paused && run.status === 'running' ? $t('Paused') : $t(RUN_LABEL[run.status])}
           </Badge>
           <span class="muted">{$t('{0} of {1} steps done', [counts.done, counts.total])}</span>
-          <RunTriggerLabel trigger={run.trigger} {onOpenRun} />
+          <RunTriggerLabel trigger={run.trigger} {onOpenRun} onOpenCard={boards.enabled(workspaceId) ? openCard : undefined} />
         </div>
         {#if Object.keys(run.inputs ?? {}).length}
           <Popover align="end" width={360} padded label={$t('Run inputs')}>

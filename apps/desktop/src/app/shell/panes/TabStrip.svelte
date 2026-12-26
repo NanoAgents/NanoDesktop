@@ -2,6 +2,7 @@
   import { tick, untrack } from 'svelte';
   import ArrowLeftRight from '@lucide/svelte/icons/arrow-left-right';
   import Columns2 from '@lucide/svelte/icons/columns-2';
+  import KanbanSquare from '@lucide/svelte/icons/square-kanban';
   import Pin from '@lucide/svelte/icons/pin';
   import PinOff from '@lucide/svelte/icons/pin-off';
   import Plus from '@lucide/svelte/icons/plus';
@@ -14,6 +15,9 @@
   import { marks } from '../../marks/marks.svelte';
   import { IconButton, Spinner, matchesShortcut, type MenuEntry } from '../../../lib/ui';
   import ContextMenu from '../../../lib/ui/ContextMenu.svelte';
+  import { boards } from '../../board/boardStore.svelte';
+  import { liveRunOf, waitingForPerson } from '../../board/situation';
+  import { remoteMode } from '../../nano/remoteMode';
   import { useWorkspace } from '../context';
   import { interfaceMode } from '../interfaceMode.svelte';
   import HarnessMark from '../HarnessMark.svelte';
@@ -31,8 +35,36 @@
   const selected = $derived(store.selectedSessionId);
   /** The new chat being written has its own tab until its first message makes it a chat. */
   const drafting = $derived(store.route.name === 'home');
+  /** The board of the project on screen stands before its chats. */
+  const boardProject = $derived.by(() => {
+    if (store.route.name === 'board') return store.route.workspaceId;
+    const id = sessions.get(selected)?.workspaceId ?? store.selectedWorkspaceId;
+    return projects.has(id) && !remoteMode && !interfaceMode.hides('board') ? id : undefined;
+  });
+  $effect(() => {
+    const id = boardProject;
+    if (id) untrack(() => boards.ensure([id]));
+  });
+  const boardShown = $derived(boardProject !== undefined && boards.enabled(boardProject));
+  const onBoard = $derived(store.route.name === 'board');
+  const boardCards = $derived((boardProject && boards.stores.get(boardProject)?.board) || undefined);
+  const boardLive = $derived(boardCards?.cards.filter((card) => liveRunOf(card) !== undefined).length ?? 0);
+  const boardWaits = $derived(boardCards !== undefined && waitingForPerson(boardCards).length > 0);
+  function openBoard(): void {
+    if (!boardProject || onBoard) return;
+    store.selectWorkspace(boardProject);
+    store.navigate({ name: 'board', workspaceId: boardProject });
+  }
+  function boardKey(event: KeyboardEvent): void {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === 'ArrowRight') focusTab(1);
+    else if (event.key === 'ArrowLeft' || event.key === 'End') focusTab(-1);
+    else return;
+    event.preventDefault();
+  }
+
   /** The one tab in the tab order; the others are reached with the arrow keys. */
-  const tabStop = $derived(tabs.includes(selected) ? selected : drafting ? '' : tabs[0]);
+  const tabStop = $derived(onBoard ? 'board' : tabs.includes(selected) ? selected : drafting ? '' : tabs[0]);
   const onScreen = $derived(new Set(workbench.shown));
 
   // Chats that no longer exist leave the strip, once the catalog is known.
@@ -91,7 +123,7 @@
   function draftKey(event: KeyboardEvent): void {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     if (event.key === 'ArrowRight' || event.key === 'Home') focusTab(0);
-    else if (event.key === 'ArrowLeft') focusTab(tabs.length - 1);
+    else if (event.key === 'ArrowLeft') focusTab(tabs.length - 1 + (boardShown ? 1 : 0));
     else if (event.key === 'Delete') closeDraft();
     else return;
     event.preventDefault();
@@ -139,8 +171,9 @@
   function tabKey(event: KeyboardEvent, id: string): void {
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const index = tabs.indexOf(id);
-    if (event.key === 'ArrowRight') focusTab(index + 1);
-    else if (event.key === 'ArrowLeft') focusTab(index - 1);
+    const at = index + (boardShown ? 1 : 0);
+    if (event.key === 'ArrowRight') focusTab(at + 1);
+    else if (event.key === 'ArrowLeft') focusTab(at - 1);
     else if (event.key === 'Home') focusTab(0);
     else if (event.key === 'End') focusTab(-1);
     else if (event.key === 'Delete') {
@@ -236,11 +269,25 @@
 
 <svelte:window onkeydown={keydown} />
 
-{#if tabs.length > 0}
+{#if tabs.length > 0 || boardShown}
   <div class="bar">
     <!-- The tabs take the focus, not the list; the list only receives a dragged tab. -->
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions, a11y_interactive_supports_focus -->
     <div class="strip" role="tablist" aria-label={$t('Open chats')} bind:this={strip} ondragend={dragEnd} ondrop={drop} ondragover={(event) => draggingTab && event.preventDefault()}>
+      {#if boardShown}
+        <div class="tab tab--board" class:tab--selected={onBoard} role="presentation">
+          <button type="button" role="tab" class="tab__main" data-tab="board" aria-selected={onBoard} tabindex={tabStop === 'board' || tabStop === undefined ? 0 : -1} onclick={openBoard} onkeydown={boardKey}>
+            <KanbanSquare size={14} aria-hidden="true" />
+            <span class="tab__title">{$t('Board')}</span>
+            {#if boardLive}
+              <Spinner size={10} />
+              <span class="tab__live" role="img" aria-label={$t('At work: {0}', [boardLive])}>{boardLive}</span>
+            {:else if boardWaits}
+              <span class="tab__attention" role="img" aria-label={$t('Needs your decision')}></span>
+            {/if}
+          </button>
+        </div>
+      {/if}
       {#each tabs as id, index (id)}
         {@const session = sessions.get(id)}
         {#if session}
@@ -364,6 +411,19 @@
     width: 220px;
     min-width: 120px;
     color: var(--piui-text-muted);
+  }
+  .tab--board {
+    flex: none;
+    width: auto;
+    min-width: 0;
+    border-right: 1px solid var(--piui-border-subtle);
+  }
+  .tab--board .tab__main {
+    padding-right: var(--piui-space-3);
+  }
+  .tab__live {
+    font-size: var(--piui-text-xs);
+    font-variant-numeric: tabular-nums;
   }
   .tab::after {
     content: '';
