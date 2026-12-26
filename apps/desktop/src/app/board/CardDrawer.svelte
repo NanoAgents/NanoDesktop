@@ -33,8 +33,9 @@
   import type { BoardStore } from './boardStore.svelte';
   import { cardByNumber, isClosed, operationCopy, PRIORITIES, PRIORITY_LABEL, STATUS_LABEL } from './boardModel';
   import CardTimeline from './CardTimeline.svelte';
+  import CycleUsage from './CycleUsage.svelte';
   import { ownDescription } from './hostText';
-  import { liveRunOf, situationOf } from './situation';
+  import { isCycleRoot, liveRunOf, situationOf } from './situation';
 
   interface Props {
     board: BoardStore;
@@ -525,6 +526,8 @@
         </ul>
       </div>
     {/if}
+
+    {#if board.board && isCycleRoot(card)}<CycleUsage board={board.board} root={card} {workspaceId} {handleOf} />{/if}
 
     <section class="activity" aria-labelledby="card-activity-title">
       <h3 id="card-activity-title"><MessageSquare size={13} aria-hidden="true" />{$t('Activity')}</h3>

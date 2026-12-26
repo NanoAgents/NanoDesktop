@@ -1,5 +1,5 @@
 //! Processes that must leave the computer to the person in front of it
-//! (ADR-112): the agents of a swarm with everything they start.
+//! (ADR-113): the agents of a swarm with everything they start.
 //!
 //! On Windows they share one Job Object with below-normal priority. Windows
 //! may keep processes without a window on the one or two weakest cores, where

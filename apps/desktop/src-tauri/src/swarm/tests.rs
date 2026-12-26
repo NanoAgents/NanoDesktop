@@ -753,7 +753,7 @@ fn the_history_of_a_finished_agent_stays_readable_after_its_copy_is_gone() {
 }
 
 /// The load of a whole swarm on this computer, for a sampler beside it
-/// (ADR-112): `PIUI_SWARM_AGENTS` agents, each with one heavy command.
+/// (ADR-113): `PIUI_SWARM_AGENTS` agents, each with one heavy command.
 #[test]
 #[ignore = "loads the computer; run by hand"]
 fn load_of_many_agents() {

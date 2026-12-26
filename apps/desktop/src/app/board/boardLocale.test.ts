@@ -19,6 +19,7 @@ const FILES = [
   '../shell/panes/TabStrip.svelte',
   'BoardSettings.svelte',
   'CardDrawer.svelte',
+  'CycleUsage.svelte',
   'CardTimeline.svelte',
   'BoardInboxSections.svelte',
   'ActiveCardChip.svelte',

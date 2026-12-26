@@ -102,6 +102,7 @@ export const triggersRu: Readonly<Record<string, string>> = {
   'Only workers set to “Starts when assigned” start a run on their own. “Ask me” waits for you in the Inbox; “Starts only when you press Start run” only assigns the card.':
     'Самостоятельно запускаются только исполнители с правилом «Запускается при назначении». «Спросить меня» ждёт вашего решения во «Входящих», а «Запускается только по кнопке «Запустить»» лишь назначает карточку.',
   'Maximum child cards per run': 'Максимум дочерних карточек за запуск',
+  'Automatic reworks per run': 'Автоматических доработок за запуск',
   '1 to 8. Default 8.': 'От 1 до 8. По умолчанию 8.',
   'Enter a whole number from 1 to 8.': 'Введите целое число от 1 до 8.',
   'Wait for the teammate list to finish loading.': 'Дождитесь загрузки списка участников.',

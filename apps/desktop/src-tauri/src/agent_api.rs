@@ -62,7 +62,8 @@ async fn dispatch(app: &AppHandle, request: Request) -> Value {
         "waitRun" => wait_run(app, protocol, args!()).await,
         "board" => encode(
             protocol,
-            board::board_command_v1(app.state(), app.state(), app.state(), args!()).await,
+            board::board_command_v1(app.clone(), app.state(), app.state(), app.state(), args!())
+                .await,
         ),
         "teammates" => encode(
             protocol,

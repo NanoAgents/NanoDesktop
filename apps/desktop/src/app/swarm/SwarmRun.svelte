@@ -216,6 +216,8 @@
       <div class="pane" hidden={tab !== 'feed'}>
         <SwarmFeed
           {feed}
+          {run}
+          {activity}
           {cast}
           onAgent={(id, element) => select('agent', id, element)}
           onTask={(id, element) => select('task', id, element)}

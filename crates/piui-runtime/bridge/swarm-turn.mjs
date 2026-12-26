@@ -1,5 +1,5 @@
 // One heavy command at a time for the agents of all swarms on this computer
-// (ADR-112): node swarm-turn.mjs "<command line>"
+// (ADR-113): node swarm-turn.mjs "<command line>"
 // The turn is a named pipe or socket, so it ends with the process that holds it.
 import { spawn, spawnSync } from "node:child_process";
 import { rmSync, writeSync } from "node:fs";

@@ -18,6 +18,7 @@
   import { statusLabel } from '../../features/workspace/workspaceState';
   import { Badge, Button, EmptyState, IconButton, Menu, Skeleton, matchesShortcut, toasts } from '../../lib/ui';
   import type { ConversationMessageAction } from '../../../../../contracts/conversation-presentation-v1';
+  import { readableBlocks } from '../swarm/swarmAnswer';
   import { SWARM_RUN_PREFIX } from '../../../../../contracts/swarm-v2';
   import { WORK_TRANSFER_STATUS_COMMAND } from '../../../../../contracts/work-transfer-status-v1';
   import { HISTORY_MISSING_TEXT } from '../../host-api/workspaceClient';
@@ -188,7 +189,12 @@
   const turnActive = $derived(snapshot?.session.status === 'running' || snapshot?.session.status === 'stopping');
   const turnTerminal = $derived(snapshot?.session.status === 'closed' || snapshot?.session.status === 'failed');
   const echoes = $derived(snapshot ? visibleEchoes(steerEchoes.list(sessionId), snapshot.blocks, turnActive, turnTerminal) : []);
-  const shownBlocks = $derived(snapshot ? (echoes.length ? [...snapshot.blocks, ...echoBlocks(echoes)] : snapshot.blocks) : []);
+  const shownBlocks = $derived.by(() => {
+    if (!snapshot) return [];
+    // An agent of a swarm answers the swarm with JSON; the chat shows what it says.
+    const native = snapshot.session.runId?.startsWith(SWARM_RUN_PREFIX) ? readableBlocks(snapshot.blocks, $t) : snapshot.blocks;
+    return echoes.length ? [...native, ...echoBlocks(echoes)] : native;
+  });
   $effect(() => {
     const current = snapshot;
     if (!current) return;
@@ -211,6 +217,8 @@
   });
   onDestroy(() => chatFiles?.dispose());
   const running = $derived(session ? ['starting', 'running', 'stopping'].includes(session.status) : false);
+  // A saved chat whose agent only starts has nothing at work: its last turn stays folded.
+  const atWork = $derived(running && !(session?.status === 'starting' && shownBlocks.length > 0 && shownBlocks[shownBlocks.length - 1]?.kind !== 'user'));
   // Recomputed only when the turns, a block's status, the registry or the language change, not on every streamed token.
   const placeFiles = createChatFilePlacer();
   const fileCards = $derived(chatFiles ? placeFiles(shownBlocks, chatFiles.files, $t, running) : []);
@@ -643,7 +651,7 @@
             historySessionId={snapshot.session.id}
             agentLabel={harnessMeta(snapshot.session.harness).label}
             answerHarness={snapshot.session.harness}
-            {running}
+            running={atWork}
             bind:searchOpen
             inserts={runInserts}
             emptyText={fusion?.role === 'sidekick' ? $t('No briefs yet.') : undefined}

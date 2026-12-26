@@ -6,8 +6,28 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
+- Antigravity offers its models and reasoning levels before the first conversation.
+
+### Board
+
+- A review judges each result by its own task and returns only the work that needs it, with a remark for each agent.
+- Several results become one final answer on the main card.
+- An automation sets how many times a review may return work by itself, from 0 to 3.
+- The main card shows how many runs and tokens the work took, in total and by agent.
+- When an agent calls the board wrongly, the error names the field to fix.
+
+### Chats
+
+- Replies stay in place while the agent works. A finished answer no longer moves into the folded work when a background task wakes the agent.
+- A sent message no longer goes missing from the open chat.
+- Opened work is no longer cut off at the right edge.
+
 ### Agent Swarm
 
+- The feed shows who is at work, on which task and what they do right now, before the first reports arrive.
+- Models say how many tasks each one took of its part, such as "4 of 8 tasks", instead of percentages.
+- Agents show the command they run without the path to the shell.
+- In a swarm agent's chat, the lead's plan and the reviewer's decision read as text instead of raw JSON.
 - A large swarm no longer takes over the computer: your own programs go first.
 - Agents no longer each start tests, servers and browsers. One agent checks the merged result, and heavy commands wait for their turn.
 - When memory runs out on Windows, the largest command of a swarm is stopped, not the whole swarm.

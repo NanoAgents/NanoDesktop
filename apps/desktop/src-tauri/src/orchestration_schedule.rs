@@ -264,12 +264,24 @@ pub struct BoardTarget {
     pub workers: Vec<BoardWorker>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_children: Option<u8>,
+    /// How many times a review may send work back without the person.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_rework: Option<u8>,
 }
 
+/// The most automatic reworks one cycle may have, and the default.
+pub(crate) const MAX_BOARD_REWORK: u8 = 3;
+const DEFAULT_BOARD_REWORK: u8 = 1;
+
 impl BoardTarget {
+    pub(crate) fn rework_limit(&self) -> u8 {
+        self.max_rework.unwrap_or(DEFAULT_BOARD_REWORK)
+    }
+
     pub(crate) fn valid(&self) -> bool {
         !self.teammate_id.trim().is_empty()
             && (1..=8).contains(&self.max_children.unwrap_or(8))
+            && self.rework_limit() <= MAX_BOARD_REWORK
             && self.workers.len() <= 8
             && self.workers.iter().enumerate().all(|(i, worker)| {
                 !worker.teammate_id.trim().is_empty()

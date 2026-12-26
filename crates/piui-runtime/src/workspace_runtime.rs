@@ -686,6 +686,10 @@ pub struct NativeBlock {
     pub truncated: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fallback: Option<bool>,
+    /// The harness ended its turn with this reply: it is an answer, whatever
+    /// work follows it (a finished background task can wake the agent again).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<bool>,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -1275,6 +1279,13 @@ pub enum NativeEvent {
     /// for the session it is delivered for. The payload parses leniently: a bad
     /// frame is dropped there and never ends the runtime.
     File(crate::chat_file::NativeChatFile),
+    /// Host-made, never a bridge frame: the snapshot asked for with this mark
+    /// ([`NativeRuntime::snapshot_marked`]) holds every event before this one
+    /// and none after it.
+    #[serde(skip)]
+    SnapshotTaken {
+        mark: u64,
+    },
     Error {
         message: String,
     },
@@ -1396,7 +1407,7 @@ pub struct NativeRuntimeConfig {
     /// not started once per agent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub swarm: bool,
-    /// Its processes yield to the person's own work (ADR-112).
+    /// Its processes yield to the person's own work (ADR-113).
     #[serde(skip)]
     pub background: bool,
     /// Plugin MCP servers for an ordinary chat of a harness that
@@ -1764,11 +1775,18 @@ fn bridge_failure(error: BridgeError) -> NativeRuntimeError {
 
 type SessionEventRoute = (mpsc::Sender<NativeEvent>, Arc<AtomicBool>);
 
+/// The pooled session a snapshot belongs to (its own event route) and the
+/// caller's mark.
+type SnapshotMark = (Option<String>, u64);
+
 struct RuntimeShared {
     session_events: Mutex<HashMap<String, SessionEventRoute>>,
     stdin: Mutex<Option<ChildStdin>>,
     pending: Mutex<HashMap<String, oneshot::Sender<Result<Value, NativeRuntimeError>>>>,
     timed_out: Mutex<HashSet<String>>,
+    /// Snapshot requests whose place in the event stream the owner asked for
+    /// ([`NativeRuntime::snapshot_marked`]), by request id.
+    marks: Mutex<HashMap<String, SnapshotMark>>,
     next_id: AtomicU64,
     accepting: Arc<AtomicBool>,
     shutting_down: AtomicBool,
@@ -2051,6 +2069,7 @@ impl NativeRuntime {
                     stdin: Mutex::new(None),
                     pending: Mutex::new(HashMap::new()),
                     timed_out: Mutex::new(HashSet::new()),
+                    marks: Mutex::new(HashMap::new()),
                     next_id: AtomicU64::new(1),
                     accepting,
                     shutting_down: AtomicBool::new(false),
@@ -2436,6 +2455,7 @@ impl NativeRuntime {
             stdin: Mutex::new(Some(stdin)),
             pending: Mutex::new(HashMap::new()),
             timed_out: Mutex::new(HashSet::new()),
+            marks: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
             accepting: Arc::new(AtomicBool::new(true)),
             shutting_down: AtomicBool::new(false),
@@ -2533,6 +2553,22 @@ impl NativeRuntime {
     pub async fn snapshot(&self) -> Result<NativeSnapshot, NativeRuntimeError> {
         let value = self
             .request("snapshot", json!({}), REQUEST_TIMEOUT, false)
+            .await?;
+        serde_json::from_value(value).map_err(|_| NativeRuntimeError::Protocol)
+    }
+
+    /// A snapshot whose place in the event stream is reported by
+    /// [`NativeEvent::SnapshotTaken`] with the same `mark`, so its reader can
+    /// tell which events it already holds.
+    pub async fn snapshot_marked(&self, mark: u64) -> Result<NativeSnapshot, NativeRuntimeError> {
+        let value = self
+            .request_marked(
+                "snapshot",
+                json!({}),
+                REQUEST_TIMEOUT,
+                false,
+                Some((None, mark)),
+            )
             .await?;
         serde_json::from_value(value).map_err(|_| NativeRuntimeError::Protocol)
     }
@@ -2895,6 +2931,19 @@ impl NativeRuntime {
         deadline: Duration,
         allow_shutdown: bool,
     ) -> Result<Value, NativeRuntimeError> {
+        self.request_marked(method, params, deadline, allow_shutdown, None)
+            .await
+    }
+
+    async fn request_marked<T: Serialize>(
+        &self,
+        method: &str,
+        params: T,
+        deadline: Duration,
+        allow_shutdown: bool,
+        mark: Option<SnapshotMark>,
+    ) -> Result<Value, NativeRuntimeError> {
+        let marked = mark.is_some();
         if (self.shared.shutting_down.load(Ordering::Acquire)
             || !self.shared.accepting.load(Ordering::Acquire))
             && !allow_shutdown
@@ -2902,11 +2951,12 @@ impl NativeRuntime {
             return Err(NativeRuntimeError::NotRunning);
         }
         if let Some((pool, session_id)) = &self.pooled {
-            return Box::pin(pool.request(
+            return Box::pin(pool.request_marked(
                 "sessionRequest",
                 json!({"sessionId":session_id,"method":method,"params":params}),
                 deadline,
                 false,
+                mark.map(|(_, mark)| (Some(session_id.clone()), mark)),
             ))
             .await;
         }
@@ -2919,6 +2969,9 @@ impl NativeRuntime {
                 .map_err(|_| NativeRuntimeError::Protocol)?;
         encoded.push(b'\n');
         let (tx, rx) = oneshot::channel();
+        if let Some(mark) = mark {
+            self.shared.marks.lock().await.insert(id.clone(), mark);
+        }
         self.shared.pending.lock().await.insert(id.clone(), tx);
         let exchange = async {
             {
@@ -2935,7 +2988,11 @@ impl NativeRuntime {
             }
             rx.await.map_err(|_| NativeRuntimeError::Channel)?
         };
-        match timeout(deadline, exchange).await {
+        let outcome = timeout(deadline, exchange).await;
+        if marked {
+            self.shared.marks.lock().await.remove(&id);
+        }
+        match outcome {
             Ok(result) => {
                 if result.is_err() {
                     self.shared.pending.lock().await.remove(&id);
@@ -3291,6 +3348,21 @@ async fn route_bridge_frame(
             } else {
                 Err(NativeRuntimeError::Protocol)
             };
+            let mark = shared.marks.lock().await.remove(&id);
+            if let Some((session_id, mark)) = mark
+                && result.is_ok()
+            {
+                let event = NativeEvent::SnapshotTaken { mark };
+                match session_id {
+                    None => deliver_event(events, &shared.accepting, event).await?,
+                    Some(session_id) => {
+                        let route = shared.session_events.lock().await.get(&session_id).cloned();
+                        if let Some((sender, accepting)) = route {
+                            deliver_event(&sender, &accepting, event).await?;
+                        }
+                    }
+                }
+            }
             let _ = slot.send(result);
             Ok(())
         }
@@ -5714,6 +5786,7 @@ mod tests {
             stdin: Mutex::new(None),
             pending: Mutex::new(HashMap::new()),
             timed_out: Mutex::new(HashSet::new()),
+            marks: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
             accepting: Arc::new(AtomicBool::new(true)),
             shutting_down: AtomicBool::new(shutting_down),
@@ -5997,6 +6070,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_marked_snapshot_keeps_its_place_between_events() {
+        let factory = format!(
+            "const text=(value)=>emit({{type:'textDelta',blockId:'b',text:value}});return {{snapshot(){{text('before');setImmediate(()=>text('after'));return {MOCK_SNAPSHOT}}},dispose(){{}}}}"
+        );
+        let (runtime, mut events) = spawn_test_bridge(&factory).await.expect("mock bridge");
+        runtime.snapshot_marked(7).await.expect("snapshot");
+        assert_eq!(delta_text(events.recv().await, "b"), "before");
+        assert!(matches!(
+            events.recv().await,
+            Some(NativeEvent::SnapshotTaken { mark: 7 })
+        ));
+        assert_eq!(delta_text(events.recv().await, "b"), "after");
+        // An ordinary snapshot leaves no mark.
+        runtime.snapshot().await.expect("snapshot");
+        assert_eq!(delta_text(events.recv().await, "b"), "before");
+        assert_eq!(delta_text(events.recv().await, "b"), "after");
+        runtime.dispose().await.expect("dispose");
+    }
+
+    #[tokio::test]
     async fn retirement_releases_a_reader_waiting_on_an_undrained_queue() {
         let factory = format!(
             "return {{snapshot(){{for(let i=0;i<2000;i+=1)emit({{type:'textDelta',blockId:'b',text:'x'}});return {MOCK_SNAPSHOT}}},dispose(){{}}}}"
@@ -6061,6 +6154,7 @@ mod tests {
             stdin: Mutex::new(None),
             pending: Mutex::new(HashMap::new()),
             timed_out: Mutex::new(HashSet::new()),
+            marks: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
             accepting: Arc::new(AtomicBool::new(true)),
             shutting_down: AtomicBool::new(false),
@@ -6088,6 +6182,7 @@ mod tests {
             stdin: Mutex::new(None),
             pending: Mutex::new(HashMap::new()),
             timed_out: Mutex::new(HashSet::from(["late".into()])),
+            marks: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
             accepting: Arc::new(AtomicBool::new(true)),
             shutting_down: AtomicBool::new(false),
@@ -6119,6 +6214,7 @@ mod tests {
             stdin: Mutex::new(None),
             pending: Mutex::new(HashMap::new()),
             timed_out: Mutex::new(HashSet::new()),
+            marks: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
             accepting: Arc::new(AtomicBool::new(true)),
             shutting_down: AtomicBool::new(false),
@@ -6375,6 +6471,7 @@ mod tests {
             stdin: Mutex::new(None),
             pending: Mutex::new(HashMap::new()),
             timed_out: Mutex::new(HashSet::new()),
+            marks: Mutex::new(HashMap::new()),
             next_id: AtomicU64::new(1),
             accepting: Arc::new(AtomicBool::new(true)),
             shutting_down: AtomicBool::new(true),

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { SwarmRowFactV2, SwarmRunV2, SwarmTaskStatusV2, SwarmTaskV2 } from '../../../../../contracts/swarm-v2';
-import { canApply, canPause, canResume, canRetry, canStop, groupTasks, rowActual, throttle } from './runView';
+import type { SwarmRowFactV2, SwarmRowV2, SwarmRunV2, SwarmTaskStatusV2, SwarmTaskV2 } from '../../../../../contracts/swarm-v2';
+import { canApply, canPause, canResume, canRetry, canStop, groupTasks, rowParts, throttle } from './runView';
 
 const task = (id: string, status: SwarmTaskStatusV2): SwarmTaskV2 => ({ id, title: id, status, attempts: 1, verified: false });
 const fact = (rowId: string, started: number): SwarmRowFactV2 => ({ level: 'work', rowId, started, running: 0, done: 0, failed: 0 });
@@ -19,11 +19,26 @@ describe('swarm run view', () => {
     expect(groupTasks([])).toEqual([]);
   });
 
-  it('rounds the real shares to a sum of 100', () => {
-    expect(Object.values(rowActual([fact('a', 1), fact('b', 1), fact('c', 1)], 'work'))).toEqual([34, 33, 33]);
-    expect(rowActual([fact('a', 47), fact('b', 53)], 'work')).toEqual({ a: 47, b: 53 });
-    expect(rowActual([fact('a', 0)], 'work')).toEqual({ a: 0 });
-    expect(rowActual([fact('a', 3)], 'check')).toEqual({});
+  const row = (id: string, share: number): SwarmRowV2 => ({ id, harness: 'codex', share });
+  const parts = (work: SwarmRowV2[], rows: SwarmRowFactV2[], waiting: number, extra: Partial<SwarmRunV2['recipe']> = {}) =>
+    rowParts({ recipe: { work, strong: [], check: [], onLimit: 'wait', ...extra } as unknown as SwarmRunV2['recipe'], rows, tasks: Array.from({ length: waiting }, (_, index) => ({ ...task(`t${index}`, 'queued'), attempts: 0 })) }, 'work');
+
+  it('splits all tasks by the shares, not those at work', () => {
+    expect(parts([row('claude', 50), row('codex', 50)], [fact('claude', 4), fact('codex', 8)], 4)).toEqual({ claude: { taken: 4, part: 8 }, codex: { taken: 8, part: 8 } });
+    const three = parts([row('a', 1), row('b', 1), row('c', 1)], [], 16);
+    expect(Object.values(three).map((item) => item.part)).toEqual([6, 5, 5]);
+  });
+
+  it('gives the part of a row that cannot work to the others', () => {
+    expect(parts([row('a', 50), row('b', 50)], [{ ...fact('a', 2), blocked: 'sign-in' }, fact('b', 3)], 5)).toEqual({ a: { taken: 2, part: 2 }, b: { taken: 3, part: 8 } });
+    expect(parts([row('a', 50), row('b', 50)], [fact('a', 9), fact('b', 0)], 1)).toEqual({ a: { taken: 9, part: 9 }, b: { taken: 0, part: 1 } });
+    expect(parts([row('a', 100), row('spare', 0)], [], 3)).toEqual({ a: { taken: 0, part: 3 }, spare: { taken: 0, part: 0 } });
+    expect(parts([row('a', 100)], [], 0)).toEqual({ a: { taken: 0, part: 0 } });
+  });
+
+  it('expects a review of every task that is not ready', () => {
+    const run = { recipe: { work: [], strong: [], check: [row('r', 100)], onLimit: 'wait' } as unknown as SwarmRunV2['recipe'], rows: [{ ...fact('r', 2), level: 'check' as const, running: 1 }], tasks: [task('a', 'done'), task('b', 'checking'), task('c', 'running'), task('d', 'queued')] };
+    expect(rowParts(run, 'check')).toEqual({ r: { taken: 2, part: 4 } });
   });
 
   it('allows only the actions of the current state', () => {

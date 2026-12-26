@@ -1,4 +1,4 @@
-# ADR-112 — A swarm yields to the person
+# ADR-113 — A swarm yields to the person
 
 Status: accepted, 2026-12-26. Extends ADR-104 and ADR-108.
 

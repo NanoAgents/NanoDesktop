@@ -135,6 +135,7 @@ Rules:
 
 - event order is preserved within one runtime;
 - the host assigns a monotonically increasing `revision`;
+- a live snapshot must not acknowledge a user event missing from its captured blocks. If a user event crosses the native read, the host retries the read (at most twice); later events remain applicable during metadata persistence;
 - the UI applies a delta only to the expected revision, or requests a snapshot;
 - a duplicate event after reconnect must be idempotent by entry/block ID;
 - persisted projection v2 knows Pi v3 `user`, `assistant`, `thinking`, `toolCall`, `toolResult`, `bashExecution`, `custom_message`, and `compaction`;

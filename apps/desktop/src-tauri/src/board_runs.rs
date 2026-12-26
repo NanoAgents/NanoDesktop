@@ -16,7 +16,7 @@
 
 use crate::api::verified_project_directory;
 use crate::board::BoardService;
-use crate::board::model::{Board, BoardError, Card, CardLink};
+use crate::board::model::{Board, BoardError, Card, CardLink, ReviewRemarks};
 use crate::board::ops::{
     BoardRunRequest, BoardRunStarter, RunEnd, TeammateRef, run_end_recorded, truncate_bytes,
 };
@@ -338,6 +338,15 @@ async fn final_result_text<R: Runtime>(
         .iter()
         .rev()
         .find(|task| task.status() == TaskStatus::Succeeded)?;
+    task_text(app, workspace_id, task).await
+}
+
+/// The recorded output of a succeeded step or its verified native answer.
+async fn task_text<R: Runtime>(
+    app: &AppHandle<R>,
+    workspace_id: &str,
+    task: &piui_orchestration::TaskRecord,
+) -> Option<String> {
     if let Some(output) = task.output() {
         return Some(output.text.clone());
     }
@@ -649,46 +658,52 @@ async fn resume_reviews<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
-/// The card numbers in a `rework` answer such as `2, #5`.
-fn card_numbers(text: Option<&str>) -> Vec<u64> {
-    text.unwrap_or_default()
-        .split(|symbol: char| !symbol.is_ascii_digit())
-        .filter_map(|number| number.parse().ok())
-        .collect()
-}
-
 /// A completed model turn is not acceptance. The host accepts a review only
 /// when its validated JSON result explicitly says `accepted: true`.
 fn review_end(end: RunEnd) -> RunEnd {
     match end {
         RunEnd::Succeeded { result: Some(text) } => {
+            let line = |name: &str| {
+                text.lines()
+                    .find_map(|line| line.strip_prefix(name))
+                    .map(str::trim)
+            };
             let verdict = serde_json::from_str::<serde_json::Value>(&text)
                 .ok()
                 .and_then(|value| {
                     Some((
                         value.get("accepted")?.as_bool()?,
                         value.get("summary")?.as_str()?.trim().to_owned(),
-                        card_numbers(value.get("rework").and_then(|text| text.as_str())),
+                        value
+                            .get("rework")
+                            .and_then(|rework| rework.as_str())
+                            .unwrap_or_default()
+                            .to_owned(),
                     ))
                 })
                 .or_else(|| {
-                    let accepted = text
-                        .lines()
-                        .find_map(|line| line.strip_prefix("accepted: "))?
-                        .trim()
-                        .parse::<bool>()
-                        .ok()?;
-                    let summary = text
-                        .lines()
-                        .find_map(|line| line.strip_prefix("summary: "))?
-                        .trim()
-                        .to_owned();
-                    let rework = text.lines().find_map(|line| line.strip_prefix("rework: "));
-                    (!summary.is_empty()).then_some((accepted, summary, card_numbers(rework)))
-                });
+                    // The recorded fields as lines; `rework` is the last one.
+                    let accepted = line("accepted: ")?.parse::<bool>().ok()?;
+                    let summary = line("summary: ")?.to_owned();
+                    let rework = text
+                        .split_once("\nrework: ")
+                        .map(|(_, rework)| rework.to_owned())
+                        .unwrap_or_default();
+                    Some((accepted, summary, rework))
+                })
+                .filter(|(_, summary, _)| !summary.is_empty());
             match verdict {
-                Some((true, ..)) => RunEnd::Succeeded { result: Some(text) },
-                Some((false, summary, cards)) => RunEnd::Rejected { summary, cards },
+                Some((true, summary, _)) => RunEnd::Succeeded {
+                    result: Some(summary),
+                },
+                Some((false, summary, rework)) => {
+                    let mut remarks = ReviewRemarks {
+                        summary,
+                        ..ReviewRemarks::default()
+                    };
+                    crate::board_automation::rework_lines(&rework, &mut remarks);
+                    RunEnd::Rejected(remarks)
+                }
                 None => RunEnd::Failed {
                     reason: "director review returned no valid verdict".to_owned(),
                 },
@@ -698,6 +713,30 @@ fn review_end(end: RunEnd) -> RunEnd {
             reason: "director review returned no verdict".to_owned(),
         },
         other => other,
+    }
+}
+
+/// The answer a review run assembled from several results.
+async fn answer_text<R: Runtime>(
+    app: &AppHandle<R>,
+    workspace_id: &str,
+    run: &Run,
+) -> Option<String> {
+    let task = run.tasks().iter().find(|task| {
+        task.step_id() == crate::board_automation::ANSWER_STEP
+            && task.status() == TaskStatus::Succeeded
+    })?;
+    task_text(app, workspace_id, task).await
+}
+
+/// The accepted answer itself goes to the root card, the verdict after it.
+fn accepted_answer(end: RunEnd, answer: Option<String>) -> RunEnd {
+    let answer = answer.filter(|answer| !answer.trim().is_empty());
+    match (end, answer) {
+        (RunEnd::Succeeded { result: Some(note) }, Some(answer)) => RunEnd::Succeeded {
+            result: Some(format!("{}\n\n---\n\n{note}", answer.trim())),
+        },
+        (end, _) => end,
     }
 }
 
@@ -752,7 +791,10 @@ async fn finish<R: Runtime>(
         .run_id
         .starts_with(crate::board_automation::REVIEW_PREFIX)
     {
-        review_end(end)
+        accepted_answer(
+            review_end(end),
+            answer_text(app, &finished.workspace_id, run).await,
+        )
     } else {
         end
     };
@@ -763,35 +805,49 @@ async fn finish<R: Runtime>(
             .find(|teammate| teammate.id == finished.teammate_id)
             .map(|teammate| teammate.handle.clone())
     });
-    let rejected = matches!(end, RunEnd::Rejected { .. });
+    let rework = if matches!(end, RunEnd::Rejected(_))
+        && let Some(api) = app.try_state::<OrchestrationApiState>()
+    {
+        let limit = crate::board_automation::root_run_id(&finished.card_id)
+            .and_then(|root_run| workspace?.board_cycles.get(root_run))
+            .map_or(0, |cycle| cycle.target.rework_limit());
+        Some((
+            teammate_refs_for(api.inner(), &service, &finished.workspace_id),
+            limit,
+        ))
+    } else {
+        None
+    };
     let finish_service = service.clone();
     let finish_finished = finished.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
-        finish_service.finish_run(
-            &finish_finished.workspace_id,
-            &finish_finished.card_id,
-            &finish_finished.run_id,
-            handle.as_deref(),
-            &end,
-        )
+        let FinishedBoardRun {
+            workspace_id,
+            card_id,
+            run_id,
+            ..
+        } = &finish_finished;
+        let handle = handle.as_deref();
+        if let (RunEnd::Rejected(remarks), Some((teammates, limit))) = (&end, &rework) {
+            match finish_service.finish_review(
+                workspace_id,
+                card_id,
+                run_id,
+                handle,
+                remarks,
+                (teammates, *limit),
+            ) {
+                Ok(_) => return Ok(true),
+                // The work cannot go back; the verdict is recorded anyway.
+                Err(error) => eprintln!("event=board_rework_failed code={}", error.code()),
+            }
+        }
+        finish_service.finish_run(workspace_id, card_id, run_id, handle, &end)
     })
     .await;
     if let Ok(Err(error)) = result {
         eprintln!("event=board_run_end_failed code={}", error.code());
     } else if result.is_ok() {
-        if rejected && let Some(api) = app.try_state::<OrchestrationApiState>() {
-            let teammates = teammate_refs_for(api.inner(), &service, &finished.workspace_id);
-            if let Err(error) = service.begin_rework(
-                &finished.workspace_id,
-                &finished.card_id,
-                &finished.run_id,
-                &teammates,
-            ) {
-                eprintln!("event=board_rework_failed code={}", error.code());
-            }
-            // The caller drains the queue of this project next.
-            return;
-        }
         let root_id = service.get(&finished.workspace_id).ok().and_then(|board| {
             if crate::board::cycle::is_automation_root(&board, &finished.card_id) {
                 Some(finished.card_id.clone())
@@ -807,8 +863,12 @@ async fn finish<R: Runtime>(
 
 /// Once the initial root run and every child execution succeeded, launch one
 /// deterministic, tool-free review run. The review is linked to the root and
-/// gets only the original request plus bounded worker result text.
-async fn maybe_start_review<R: Runtime>(app: &AppHandle<R>, workspace_id: &str, root_id: &str) {
+/// gets only the original request, each worker's assignment and bounded result.
+pub(crate) async fn maybe_start_review<R: Runtime>(
+    app: &AppHandle<R>,
+    workspace_id: &str,
+    root_id: &str,
+) {
     let (Some(api), Some(service), Some(scheduler)) = (
         app.try_state::<OrchestrationApiState>(),
         app.try_state::<BoardService>(),
@@ -855,20 +915,23 @@ async fn maybe_start_review<R: Runtime>(app: &AppHandle<R>, workspace_id: &str, 
         });
         return;
     };
+    let remarks = board
+        .card(root_id)
+        .and_then(|root| crate::board_automation::previous_remarks(root, root_run));
     let sources = crate::board_automation::review_sources(&board, root_run);
     // The reviewer reads the workers' whole texts; the card keeps a copy that
     // may be shorter, for a run whose history is gone.
     let mut results = results;
-    for (number, text) in &mut results {
+    for result in &mut results {
         let run = sources
             .iter()
-            .find(|(source, _)| source == number)
+            .find(|(source, _)| *source == result.number)
             .and_then(|(_, id)| workspace.runs.iter().find(|run| run.id() == id));
         if let Some(run) = run
             && let Some(whole) = final_result_text(app, workspace_id, run).await
             && !whole.trim().is_empty()
         {
-            *text = whole;
+            result.text = whole;
         }
     }
     let worker_run_ids: Vec<String> = sources.into_iter().map(|(_, id)| id).collect();
@@ -878,8 +941,14 @@ async fn maybe_start_review<R: Runtime>(app: &AppHandle<R>, workspace_id: &str, 
     {
         return;
     }
-    match crate::board_automation::submit_review(&api, workspace_id, root_run, &results, &review_id)
-    {
+    match crate::board_automation::submit_review(
+        &api,
+        workspace_id,
+        root_run,
+        &results,
+        remarks.as_deref(),
+        &review_id,
+    ) {
         Ok(run) => {
             emit_run_changed(app, workspace_id, &run);
             let scheduler = scheduler.inner().clone();

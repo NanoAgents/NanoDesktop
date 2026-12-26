@@ -114,6 +114,9 @@ export const MIN_BOARD_MAX_CHILDREN = 1;
 export const MAX_BOARD_MAX_CHILDREN = 8;
 /** A board target without `maxChildren` allows up to this many child cards per run. */
 export const DEFAULT_BOARD_MAX_CHILDREN = 8;
+export const MAX_BOARD_REWORK = 3;
+/** A board target without `maxRework` returns rejected work once by itself. */
+export const DEFAULT_BOARD_REWORK = 1;
 
 export interface ScheduleBoardTarget {
   readonly teammateId: string;
@@ -129,6 +132,11 @@ export interface ScheduleBoardTarget {
    * `DEFAULT_BOARD_MAX_CHILDREN` (8).
    */
   readonly maxChildren?: number;
+  /**
+   * Additive: how many times a review may return work without the person
+   * (0..3). Absent means `DEFAULT_BOARD_REWORK` (1).
+   */
+  readonly maxRework?: number;
 }
 
 export interface ScheduleDefinition {

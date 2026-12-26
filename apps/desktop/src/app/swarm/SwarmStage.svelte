@@ -3,7 +3,7 @@
   import type { SwarmActivityV2, SwarmRecipeV2, SwarmRunV2 } from '../../../../../contracts/swarm-v2';
   import { t } from '../../features/locale/language';
   import { harnessMeta } from '../harnessMeta';
-  import { agentModel, activityText, speakerName } from './agentText';
+  import { agentDoing, agentModel, speakerName } from './agentText';
   import { castOf } from './bots';
   import { flightsBetween, pack, type Point, type StageFigure, type StageModel } from './stage';
   import { StagePainter } from './stagePainter';
@@ -118,11 +118,7 @@
 
   function doing(figure: StageFigure): string {
     const { agent } = figure;
-    if (!agent?.busy) return '';
-    const now = activity[agent.attemptId];
-    const task = run?.tasks.find((item) => item.id === agent.taskId)?.title;
-    if (now && (now.kind === 'tool' || !task)) return activityText(now, $t);
-    return task ?? $t(run?.status === 'planning' ? 'Splits the task' : run?.status === 'summing' ? 'Writes the result' : 'Thinking…');
+    return agent && run ? agentDoing(agent, activity[agent.attemptId], run, $t) : '';
   }
   function label(figure: StageFigure): string {
     const parts = [speakerName(figure, $t), figure.agent ? agentModel(figure.agent) : '', doing(figure) || (figure.mood === 'asleep' ? $t('Waits') : '')];

@@ -6,7 +6,8 @@
   import HarnessMark from '../shell/HarnessMark.svelte';
   import type { WorkspaceStore } from '../workspaceStore.svelte';
   import { modelName } from './rowName';
-  import { rowActual } from './runView';
+  import { pluralIndex } from '../chat/transcript/toolKinds';
+  import { rowParts } from './runView';
   import SwarmLevel from './SwarmLevel.svelte';
 
   interface Props {
@@ -42,13 +43,14 @@
       const rows = run.recipe[level];
       // Repeats without rows of their own run on the work rows.
       const total = rows.reduce((sum, row) => sum + row.share, 0);
-      const actual = rowActual(run.rows, level);
+      const parts = rowParts(run, level);
+      const planned = Object.values(parts).some((entry) => entry.part > 0);
       return {
         level,
         rows: rows.map((row) => ({
           row,
           target: total ? Math.round((row.share * 100) / total) : 0,
-          actual: actual[row.id] ?? 0,
+          ...(planned ? { tasks: parts[row.id] } : {}),
           fact: run.rows.find((fact) => fact.level === level && fact.rowId === row.id),
         })),
       };
@@ -91,7 +93,7 @@
             <span class="ellipsis">{modelName(entry.row, $t('Default model'))}</span>
             {#if state}<span class="warn">{state}</span>{/if}
             <span class="running">{#if entry.fact?.running}<span role="img" aria-label={$t('Running')}><StatusDot status="running" /></span>{entry.fact.running}{/if}</span>
-            <span class="count" role="img" aria-label={$t('{0}% of {1}%', [entry.actual, entry.target])}>{entry.actual}% <span class="muted">/ {entry.target}%</span></span>
+            <span class="count">{entry.tasks ? $t(pluralIndex(entry.tasks.part, $language) === 0 ? '{0} of {1} task' : '{0} of {1} tasks', [entry.tasks.taken, entry.tasks.part]) : `${entry.target}%`}</span>
           </li>
         {/each}
       </ul>
@@ -163,9 +165,6 @@
   .count {
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
-  }
-  .muted {
-    color: var(--piui-text-muted);
   }
   .warn {
     color: var(--piui-warning-text);

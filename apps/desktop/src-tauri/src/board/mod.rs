@@ -26,7 +26,7 @@ use crate::state::HostState;
 use crate::workspace_api::WorkspaceError;
 use model::{BOARD_PROTOCOL, BoardActor, BoardError};
 use ops::SessionRef;
-use tauri::State;
+use tauri::{AppHandle, State};
 
 /// Harness recorded on a chat link when the host no longer knows the chat's
 /// harness (the board command does not carry it).
@@ -241,6 +241,7 @@ fn linked_session(command: &BoardCommandV1) -> Option<&str> {
 
 #[tauri::command]
 pub async fn board_command_v1(
+    app: AppHandle,
     host: State<'_, HostState>,
     orchestration: State<'_, OrchestrationApiState>,
     board: State<'_, BoardService>,
@@ -270,7 +271,12 @@ pub async fn board_command_v1(
     // async runtime threads.
     let service = board.inner().clone();
     let workspace = host.workspace.clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    let returned = match &command {
+        BoardCommandV1::ReturnWork { card_id, .. } => Some(card_id.clone()),
+        _ => None,
+    };
+    let project = workspace_id.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
         let harness_of = |session_id: &str| {
             workspace
                 .session_harness(session_id)
@@ -281,5 +287,12 @@ pub async fn board_command_v1(
     })
     .await
     .map_err(|_| WorkspaceError::from(BoardError::Io))?
-    .map_err(Into::into)
+    .map_err(WorkspaceError::from);
+    if let (Some(root_id), Ok(_)) = (returned, &result) {
+        // When only the assembled answer goes back, no worker run wakes the review.
+        tauri::async_runtime::spawn(async move {
+            crate::board_runs::maybe_start_review(&app, &project, &root_id).await;
+        });
+    }
+    result
 }

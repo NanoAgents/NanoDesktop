@@ -311,29 +311,35 @@ export function boardHandlers(runtime: LabSessions, bus: LabEventBus, team: LabT
       activity(root, HOST, { type: 'runFinished', runId, outcome: round === 1 ? 'succeeded' : 'failed' });
       const handle = teammateOf(board.workspaceId, root.assignee ?? '')?.handle ?? 'director';
       if (round === 1) {
-        comment(root, HOST, `@${handle} finished. Result:\n\n## Accepted\n\nAll results are **complete** and consistent.`, { runId });
+        comment(root, HOST, `@${handle} finished. Result:\n\n## Week 52\n\nOne answer from **${children.length} results**, with sources.\n\n---\n\nAll results are complete and consistent.`, { runId });
         setStatus(board, root, 'inReview');
         activity(root, HOST, { type: 'moved', from: 'inProgress', to: 'inReview', reason: 'All automation child cards are ready.' });
         commit(board, [root]);
         return;
       }
-      const summary = `#${children[0]?.number ?? 0}: the table has no sources for its numbers.`;
-      comment(root, HOST, `@${handle} asked for changes:\n\n${summary}`, { runId });
-      Object.assign(root, { reviewRemarks: { summary, cards: children[0] ? [children[0].number] : [] } });
+      const summary = 'The numbers cannot be checked yet.';
+      const number = children[0]?.number ?? 0;
+      const text = 'the table has no sources for its numbers.';
+      comment(root, HOST, `@${handle} asked for changes:\n\n${summary}\n\n#${number}: ${text}`, { runId });
+      Object.assign(root, { reviewRemarks: { summary, cards: [number], notes: [{ card: number, text }] } });
+      if (round === 0 && returnWork(board, root, false)) return;
       setStatus(board, root, 'blocked');
-      if (round > 0 || !returnWork(board, root)) commit(board, [root]);
+      commit(board, [root]);
     });
   }
 
-  function returnWork(board: BoardV1, root: CardV1): boolean {
+  function returnWork(board: BoardV1, root: CardV1, byPerson = true): boolean {
     const remarks = root.reviewRemarks;
     if (remarks === undefined) return false;
-    const targets = childrenOf(board, root).filter((card) => remarks.cards.length === 0 || remarks.cards.includes(card.number));
+    const children = childrenOf(board, root);
+    const named = children.filter((card) => remarks.cards.includes(card.number));
+    if (!named.length && !byPerson) return false;
+    const targets = named.length ? named : children;
     Object.assign(root, { reviewRound: (root.reviewRound ?? 0) + 1 });
     delete (root as { reviewRemarks?: unknown }).reviewRemarks;
     setStatus(board, root, 'inProgress');
     for (const card of targets) {
-      comment(card, HOST, `The review asked for changes. Fix what concerns this card and give the whole result again:\n\n${remarks.summary}`);
+      comment(card, HOST, `The review asked for changes. Fix what concerns this card and give the whole result again:\n\n${remarks.notes?.find((note) => note.card === card.number)?.text ?? remarks.summary}`);
       setStatus(board, card, 'todo');
       if (card.assignee) activity(card, HOST, { type: 'queued', teammateId: card.assignee });
       startRun(board, card, 'assigned');

@@ -117,6 +117,12 @@ test('the team strip follows a cycle, and a card closes on a click beside it', a
   await page.locator('.columns').click({ position: { x: 20, y: 400 } });
   await expect(drawer).toBeHidden();
 
+  // The main card counts what the cycle spent.
+  await page.getByRole('listitem', { name: /Weekly growth review/ }).click();
+  await expect(drawer.getByRole('region', { name: 'Spent' })).toContainText(/Total.*runs: \d/s);
+  await page.locator('.columns').click({ position: { x: 20, y: 400 } });
+  await expect(drawer).toBeHidden();
+
   // The bot opens the card it works on.
   await team.getByRole('button', { name: /^@analyst/ }).click();
   await expect(page.getByRole('complementary', { name: /^#\d+/ })).toBeVisible();

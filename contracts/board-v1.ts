@@ -188,8 +188,18 @@ export interface CardV1 extends CardEditableFieldsV1 {
   readonly reviewSources?: readonly string[];
   /** Host-only: how many times the review sent work back in this cycle. */
   readonly reviewRound?: number;
-  /** Host-only: what the review did not accept, until the work is returned. `cards`: numbers to redo, empty means all. */
-  readonly reviewRemarks?: { readonly summary: string; readonly cards: readonly number[] };
+  /**
+   * Host-only: what the review did not accept, until the work is returned.
+   * `cards`: numbers to redo; `notes`: what to redo in one card; `answer`: only
+   * the answer assembled from the results is wrong. With none of them the
+   * review named nobody, so the work never goes back by itself.
+   */
+  readonly reviewRemarks?: {
+    readonly summary: string;
+    readonly cards: readonly number[];
+    readonly notes?: readonly { readonly card: number; readonly text: string }[];
+    readonly answer?: boolean;
+  };
   id: string;
   /** Per-board human number shown as `#42`; never reused. */
   number: number;

@@ -734,6 +734,7 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
         fallback: true,
       } : {}),
       ...(blockCreatedAt ? { createdAt: blockCreatedAt } : {}),
+      ...(item.type === "agentMessage" && item.phase === "final_answer" ? { answer: true } : {}),
     };
   };
   const putItem = (item, overrideStatus, createdAt) => {

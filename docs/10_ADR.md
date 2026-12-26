@@ -2274,8 +2274,20 @@ and complex schemes. See [the decision](adr/109-chat-tail.md).
 A rejected review returns the named cards to their workers once, then a person decides. The board shows its team in
 one low strip, and a card says why it stands still. Changes ADR-041. See [the decision](adr/110-returned-work-and-team-strip.md).
 
-## ADR-112 — A swarm yields to the person
+## ADR-111 — A turn does not rearrange while it is watched
+
+A working turn keeps its replies in place and folds only after the next message. An answer the harness ended its turn
+with never folds. A snapshot's revision covers exactly the blocks it holds. Changes ADR-073.
+See [the decision](adr/111-steady-chat-feed.md).
+
+## ADR-112 — Review by assignment and one assembled answer
+
+A review judges each result against its own card, returns only what it names with a remark for each worker, and merges
+several results into one answer. The number of automatic reworks is a setting. Changes ADR-110. See
+[the decision](adr/112-review-by-assignment.md).
+
+## ADR-113 — A swarm yields to the person
 
 Heavy commands of a swarm run in one place and one at a time, and the host keeps all its agents below normal
 priority, whatever they start. The number of agents stays. Extends ADR-104 and
-ADR-108. See [the decision](adr/112-swarm-yields-to-the-person.md).
+ADR-108. See [the decision](adr/113-swarm-yields-to-the-person.md).

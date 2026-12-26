@@ -91,6 +91,8 @@ pub const WORKSPACE_EXTENSION_UI_PROTOCOL: u8 = 1;
 pub(crate) const NATIVE_SESSION_DIRECTORY: &str = "workspace-native-v11";
 /// Upper bound for one forwarded text delta built from already-queued deltas.
 const MAX_COALESCED_DELTA_BYTES: usize = 64 * 1024;
+/// How long a snapshot waits for the forwarder to reach its place in the stream.
+const SNAPSHOT_MARK_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
 /// Longest time a cached usage receipt waits for its durable registry write
 /// while a turn is still running. Turn completion and close write at once.
 const USAGE_PERSIST_DELAY: std::time::Duration = std::time::Duration::from_secs(2);
@@ -988,6 +990,10 @@ struct LiveState {
     turn_v1: Mutex<Option<NativeTurnV1>>,
     approvals: Mutex<HashMap<String, WorkspaceApproval>>,
     revision: AtomicU64,
+    /// Snapshots waiting for the forwarder to reach their place in the event
+    /// stream; each receives what was published up to there.
+    snapshot_marks: Mutex<HashMap<u64, tokio::sync::oneshot::Sender<SnapshotPlace>>>,
+    last_user_block: Mutex<Option<String>>,
     binding_persisted: AtomicBool,
     materialized: Mutex<Option<bool>>,
     turns: watch::Sender<TurnState>,
@@ -2833,6 +2839,8 @@ impl WorkspaceHost {
             turn_v1: Mutex::new(native.turn_v1),
             approvals: Mutex::new(approval_map(&record.id, &native.approvals)),
             revision: AtomicU64::new(record.revision),
+            snapshot_marks: Mutex::new(HashMap::new()),
+            last_user_block: Mutex::new(None),
             binding_persisted: AtomicBool::new(binding_persisted),
             materialized: Mutex::new(merge_materialization(
                 record.materialized,
@@ -2882,7 +2890,7 @@ impl WorkspaceHost {
         // waiter (close, reopen or a same-session command) observes it.
         drop(reservation);
         let snapshot = self
-            .snapshot_from_native(&record.id, native, &state)
+            .snapshot_from_native(&record.id, native, &state, record.revision)
             .map_err(|error| CommitFailure {
                 error,
                 unpublished: None,
@@ -2898,10 +2906,28 @@ impl WorkspaceHost {
         let (runtime, state) = self
             .live_runtime(session_id)?
             .ok_or_else(WorkspaceError::closed)?;
-        let native = runtime
-            .snapshot()
-            .await
-            .map_err(|_| WorkspaceError::runtime())?;
+        // The revision belongs to the snapshot's own place in the event stream.
+        // Read later, it could already count a block the snapshot does not hold,
+        // and the window would drop that block's event as old. A user block
+        // published while the bridge still builds its reply may be absent too:
+        // never acknowledge its revision without the block. Retry only across
+        // user events, not each streamed token.
+        let mut retries = 2;
+        let (native, revision) = loop {
+            let before = lock(&state.last_user_block)?.clone();
+            let (native, place) = marked_snapshot(&runtime, &state).await?;
+            let missing = place.last_user_block != before
+                && place
+                    .last_user_block
+                    .is_some_and(|id| native.blocks.iter().all(|block| block.id != id));
+            if !missing {
+                break (native, place.revision);
+            }
+            if retries == 0 {
+                return Err(WorkspaceError::runtime());
+            }
+            retries -= 1;
+        };
         self.update_binding_and_metadata(
             session_id,
             &native,
@@ -2911,9 +2937,12 @@ impl WorkspaceHost {
             let mut materialized = lock(&state.materialized)?;
             *materialized = merge_materialization(*materialized, native.materialized);
         }
-        *lock(&state.status)? = native.status;
-        *lock(&state.approvals)? = approval_map(session_id, &native.approvals);
-        self.snapshot_from_native(session_id, native, &state)
+        // Events after the snapshot have already brought newer values.
+        if state.revision.load(Ordering::Acquire) == revision {
+            *lock(&state.status)? = native.status;
+            *lock(&state.approvals)? = approval_map(session_id, &native.approvals);
+        }
+        self.snapshot_from_native(session_id, native, &state, revision)
     }
 
     fn snapshot_from_native(
@@ -2921,6 +2950,7 @@ impl WorkspaceHost {
         session_id: &str,
         native: NativeSnapshot,
         state: &LiveState,
+        revision: u64,
     ) -> Result<SessionSnapshot, WorkspaceError> {
         let record = self.record(session_id)?;
         Ok(SessionSnapshot {
@@ -2928,7 +2958,7 @@ impl WorkspaceHost {
                 turn_v1: native.turn_v1,
                 ..session_from_record(&record, native.status)
             },
-            revision: state.revision.load(Ordering::Acquire),
+            revision,
             blocks: native.blocks,
             approvals: native
                 .approvals
@@ -4237,6 +4267,7 @@ fn history_block(block: &GenericTimelineBlock) -> NativeBlock {
         collapsible: block.collapsible.then_some(true),
         truncated: block.truncated.then_some(true),
         fallback: block.fallback.then_some(true),
+        answer: None,
         status,
     }
 }
@@ -4861,6 +4892,19 @@ async fn harness_models(
         // conversation would add to the agent's own history. Offer the agent
         // default plus what its last conversation in this host advertised.
         let mut models = state.workspace.inner.acp.catalog_models(agent);
+        // Antigravity lists its models from the CLI, so a picker has them
+        // before the first conversation.
+        if request.part != Some(HarnessCatalogPart::Resources)
+            && agent.as_str() == piui_runtime::acp::ANTIGRAVITY_AGENT
+            && let Ok(launch) = state.workspace.acp_launch(agent).await
+        {
+            let cwd = directory.canonical_path().to_path_buf();
+            remember_native_listing(state, agent, move || {
+                piui_runtime::acp::probe_antigravity_native_models(&launch, &cwd)
+            })
+            .await;
+            models = state.workspace.inner.acp.catalog_models(agent);
+        }
         // Agents with a verified Nano source also offer the account's current
         // Nano modes as a separate group. They are live
         // account state: built from the entitlements on every request, only
@@ -4876,29 +4920,11 @@ async fn harness_models(
             {
                 let cwd = directory.canonical_path().to_path_buf();
                 let resolved = launch.clone();
-                let acp = state.workspace.inner.acp.clone();
-                let read_listing = move || {
-                    if let Some(native) =
-                        piui_runtime::acp::probe_opencode_native_models(&resolved, &cwd)
-                    {
-                        acp.remember_models(agent, &native);
-                    }
-                };
-                if state.workspace.inner.acp.has_remembered_models(agent) {
-                    // The listing takes seconds (the CLI starts and reads its
-                    // providers). A picker gets what is already known at once;
-                    // the listing is read again behind it for the next request.
-                    if state.workspace.inner.acp.begin_model_refresh(agent) {
-                        let acp = state.workspace.inner.acp.clone();
-                        tokio::task::spawn_blocking(move || {
-                            read_listing();
-                            acp.end_model_refresh(agent);
-                        });
-                    }
-                } else {
-                    let _ = tokio::task::spawn_blocking(read_listing).await;
-                    models = state.workspace.inner.acp.catalog_models(agent);
-                }
+                remember_native_listing(state, agent, move || {
+                    piui_runtime::acp::probe_opencode_native_models(&resolved, &cwd)
+                })
+                .await;
+                models = state.workspace.inner.acp.catalog_models(agent);
             }
             if let Some(nano) = state.workspace.nano_host()
                 && nano.can_launch()
@@ -5005,6 +5031,34 @@ async fn harness_models(
         models,
         resources,
     })
+}
+
+/// Reads an agent's CLI model listing into its remembered catalog.
+async fn remember_native_listing(
+    state: &HostState,
+    agent: AcpAgentId,
+    probe: impl FnOnce() -> Option<Vec<piui_runtime::workspace_runtime::WorkspaceModel>>
+    + Send
+    + 'static,
+) {
+    let acp = state.workspace.inner.acp.clone();
+    let read = move || {
+        if let Some(native) = probe() {
+            acp.remember_models(agent, &native);
+        }
+    };
+    if !state.workspace.inner.acp.has_remembered_models(agent) {
+        let _ = tokio::task::spawn_blocking(read).await;
+    } else if state.workspace.inner.acp.begin_model_refresh(agent) {
+        // The listing takes seconds (the CLI starts and reads its providers).
+        // A picker gets what is already known at once; the listing is read
+        // again behind it for the next request.
+        let acp = state.workspace.inner.acp.clone();
+        tokio::task::spawn_blocking(move || {
+            read();
+            acp.end_model_refresh(agent);
+        });
+    }
 }
 
 async fn verified_native_connector_models(
@@ -5769,6 +5823,47 @@ pub(crate) fn event_publisher(app: AppHandle) -> WorkspaceEventPublisher {
     })
 }
 
+/// What had been published when a snapshot was taken.
+struct SnapshotPlace {
+    revision: u64,
+    last_user_block: Option<String>,
+}
+
+impl LiveState {
+    fn snapshot_place(&self) -> SnapshotPlace {
+        SnapshotPlace {
+            revision: self.revision.load(Ordering::Acquire),
+            last_user_block: self
+                .last_user_block
+                .lock()
+                .ok()
+                .and_then(|last| last.clone()),
+        }
+    }
+}
+
+async fn marked_snapshot(
+    runtime: &NativeRuntime,
+    state: &LiveState,
+) -> Result<(NativeSnapshot, SnapshotPlace), WorkspaceError> {
+    static NEXT_MARK: AtomicU64 = AtomicU64::new(1);
+    let mark = NEXT_MARK.fetch_add(1, Ordering::Relaxed);
+    let (taken, place) = tokio::sync::oneshot::channel();
+    lock(&state.snapshot_marks)?.insert(mark, taken);
+    let native = runtime.snapshot_marked(mark).await;
+    let place = match native {
+        Ok(_) => tokio::time::timeout(SNAPSHOT_MARK_TIMEOUT, place)
+            .await
+            .ok()
+            .and_then(Result::ok),
+        Err(_) => None,
+    };
+    lock(&state.snapshot_marks)?.remove(&mark);
+    let native = native.map_err(|_| WorkspaceError::runtime())?;
+    // Only a runtime that has just stopped publishes no more events.
+    Ok((native, place.unwrap_or_else(|| state.snapshot_place())))
+}
+
 fn spawn_event_forwarder(forwarding: EventForwarding) -> JoinHandle<()> {
     let EventForwarding {
         host,
@@ -5834,6 +5929,17 @@ fn spawn_event_forwarder(forwarding: EventForwarding) -> JoinHandle<()> {
             // the WebView lists them through `workspace_chat_files_v1`.
             // `session_id` is this forwarder's session, never the frame's own.
             let payload = match event {
+                NativeEvent::SnapshotTaken { mark } => {
+                    let waiting = state
+                        .snapshot_marks
+                        .lock()
+                        .ok()
+                        .and_then(|mut marks| marks.remove(&mark));
+                    if let Some(waiting) = waiting {
+                        let _ = waiting.send(state.snapshot_place());
+                    }
+                    continue;
+                }
                 NativeEvent::File(file) => {
                     if let Some(file) = file.into_event(&session_id) {
                         chat_files::record_report(
@@ -6493,6 +6599,12 @@ fn publish(
                     }
                     _ => session.status == SessionStatus::Idle,
                 });
+    }
+    if let WorkspaceEventPayload::Block { block } = &event
+        && block.kind == BlockKind::User
+        && let Ok(mut last) = state.last_user_block.lock()
+    {
+        *last = Some(block.id.clone());
     }
     let revision = advance_revision(&state.revision);
     publisher(WorkspaceEvent {
@@ -8746,6 +8858,79 @@ mod native_host_tests {
         }
     }
 
+    #[tokio::test]
+    async fn snapshot_cannot_consume_a_user_event_after_capturing_its_blocks() {
+        const ADAPTER: &str = r#"
+            const native = {supported:true,enforcement:'native'};
+            const blocks = [];
+            let pending;
+            return {
+                prompt({text}) { pending = text; return {accepted:true}; },
+                async snapshot() {
+                    const captured = blocks.slice();
+                    if (pending) {
+                        const block = {id:pending === 'burst' ? `burst-${blocks.length}` : 'question',kind:'user',label:'You',status:'complete',text:pending};
+                        if (pending !== 'burst') pending = undefined;
+                        blocks.push(block);
+                        emit({type:'block',block});
+                        await new Promise(resolve => setTimeout(resolve, 100));
+                    }
+                    return {nativeId:'snapshot-test',materialized:false,title:'Test',status:'idle',blocks:captured,approvals:[],
+                        capabilities:{prompt:native,resume:native,models:native,approvals:native,instructions:native,toolPolicy:native,nativeSubagents:native},models:[]};
+                },
+                dispose() {}
+            };
+        "#;
+        let root = test_root("snapshot-user-event");
+        let host = WorkspaceHost::open(&root).expect("workspace host");
+        install_test_spawner(&host, |config| {
+            NativeRuntime::spawn_test_adapter(config, ADAPTER)
+        });
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let opened = host
+            .launch_session(
+                &project_directory(&root),
+                chat_request("project", "Test"),
+                Arc::new(move |event| {
+                    if matches!(event.event, WorkspaceEventPayload::Block { .. }) {
+                        let _ = tx.send(event.revision);
+                    }
+                }),
+            )
+            .await
+            .expect("open chat");
+        let id = opened.session.id;
+        let (runtime, _) = host.live_runtime(&id).expect("lookup").expect("live");
+        runtime
+            .prompt("question".into(), PromptMode::Prompt)
+            .await
+            .expect("send");
+        let snapshot = host.snapshot(&id).await.expect("refresh after send");
+        let revision = tokio::time::timeout(Duration::from_secs(5), rx.recv())
+            .await
+            .expect("event timeout")
+            .expect("user event");
+        assert!(
+            snapshot.revision < revision
+                || snapshot.blocks.iter().any(|block| block.id == "question"),
+            "a snapshot without the question must leave its event applicable"
+        );
+        // Every read conflicts: refuse the stale snapshot instead of spinning
+        // or acknowledging events the client still needs to apply.
+        runtime
+            .prompt("burst".into(), PromptMode::Prompt)
+            .await
+            .expect("start burst");
+        tokio::time::timeout(Duration::from_secs(5), host.snapshot(&id))
+            .await
+            .expect("bounded retries")
+            .expect_err("no consistent snapshot");
+        assert_eq!(rx.len(), 3);
+        drop(runtime);
+        drop(host);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
     fn closed_rename_record(host: &HostState, run_member: bool) -> String {
         let id = uuid::Uuid::new_v4().to_string();
         host.workspace
@@ -8878,6 +9063,76 @@ mod native_host_tests {
         let record = host.workspace.record(&session_id).expect("record");
         assert_eq!(record.title, "Before rename");
         assert_eq!(record.revision, 7);
+        cleanup(host, root);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_snapshot_never_claims_a_block_it_does_not_hold() {
+        // Every snapshot is followed at once by one more block, the way a sent
+        // message lands right after the window asks for the chat again.
+        const ADAPTER: &str = r#"
+            const native = {supported:true,enforcement:'native'};
+            const unsupported = {supported:false,enforcement:'unsupported'};
+            const blocks = [];
+            return {
+              snapshot() {
+                const value = {nativeId:'native-race',materialized:false,title:config.title,status:'idle',approvals:[],models:[],blocks:[...blocks],
+                  capabilities:{prompt:native,resume:native,models:native,approvals:native,instructions:unsupported,toolPolicy:native,nativeSubagents:unsupported}};
+                setImmediate(() => {
+                  const block = {id:`message-${blocks.length}`,kind:'user',label:'You',status:'complete',text:'Hello'};
+                  blocks.push(block);
+                  emit({type:'block',block});
+                });
+                return value;
+              },
+              dispose() { return null; },
+            };
+        "#;
+        let root = test_root("snapshot-race");
+        let host = Arc::new(HostState::open(&root, false).expect("host"));
+        install_test_spawner(&host.workspace, |config| {
+            NativeRuntime::spawn_test_adapter(config, ADAPTER)
+        });
+        let workspace_id = host.personal_workspace.project_id.clone();
+        let directory = verified_project_directory(&host, &workspace_id, true)
+            .expect("trusted personal workspace");
+        let seen = Arc::new(Mutex::new(std::collections::HashMap::<String, u64>::new()));
+        let events = Arc::clone(&seen);
+        let publisher: WorkspaceEventPublisher = Arc::new(move |event| {
+            if let WorkspaceEventPayload::Block { block } = event.event {
+                events
+                    .lock()
+                    .expect("events")
+                    .insert(block.id, event.revision);
+            }
+        });
+        let session_id = host
+            .workspace
+            .launch_session(
+                &directory,
+                chat_request(&workspace_id, "Snapshot race"),
+                publisher,
+            )
+            .await
+            .expect("starts")
+            .session
+            .id;
+        let mut snapshots = Vec::new();
+        for _ in 0..200 {
+            snapshots.push(
+                host.workspace
+                    .snapshot(&session_id)
+                    .await
+                    .expect("snapshot"),
+            );
+        }
+        host.workspace.shutdown_all().await;
+        for snapshot in &snapshots {
+            for (id, revision) in seen.lock().expect("events").iter() {
+                let held = snapshot.blocks.iter().any(|block| &block.id == id);
+                assert_eq!(held, *revision <= snapshot.revision, "{id}");
+            }
+        }
         cleanup(host, root);
     }
 

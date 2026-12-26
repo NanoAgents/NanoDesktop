@@ -229,9 +229,10 @@ impl WorkbenchRequest {
             Self::Automations(request) => {
                 to_json(orchestration::orchestration_automations_v7(app.clone(), request).await)
             }
-            Self::Board(request) => {
-                to_json(crate::board::board_command_v1(state!(), state!(), state!(), request).await)
-            }
+            Self::Board(request) => to_json(
+                crate::board::board_command_v1(app.clone(), state!(), state!(), state!(), request)
+                    .await,
+            ),
             Self::Teammates(request) => to_json(
                 crate::teammates_api::teammates_command_v1(
                     app.clone(),

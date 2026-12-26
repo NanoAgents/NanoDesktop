@@ -20,11 +20,30 @@ const BOARD_LIMITS = Object.freeze({
   bodyBytes: 16 * 1024, descriptionBytes: 64 * 1024,
 });
 
+const BOARD_USAGE = Object.freeze({
+  context: "context takes an optional query.",
+  search: "search needs query; optional: includeClosed (true or false).",
+  list: `list takes an optional status (${[...BOARD_STATUSES].join(", ")}).`,
+  get: "get needs card.",
+  create: "create needs title (up to 200 characters); optional: description, priority (urgent, high, normal or low), labels (a list of strings), status (backlog or todo), confirmNew (true or false).",
+  update: "update needs card; optional: title, description, priority, labels. Use move to change the status.",
+  move: `move needs card and to (${[...BOARD_STATUSES].join(", ")}); optional: reason.`,
+  comment: "comment needs card and body.",
+  claim: "claim needs card.",
+  release: "release needs card.",
+  link: "link needs card.",
+  roster: "roster takes no other fields.",
+  assign: "assign needs card and handle.",
+  handoff: "handoff needs handle and title; optional: description, priority.",
+});
+
 // Strict `BoardToolOperationV1` check (contracts/board-v1.ts): exact key sets,
 // types, enum values and length caps. The host validates again; this keeps
-// malformed agent input off the host channel.
-export function validateBoardOperation(operation) {
-  if (!operation || typeof operation !== "object" || Array.isArray(operation) || typeof operation.op !== "string") return false;
+// malformed agent input off the host channel. Returns why an operation is
+// invalid, in words the model can act on; `undefined` when it is valid.
+export function boardOperationProblem(operation) {
+  if (!operation || typeof operation !== "object" || Array.isArray(operation)) return "The input must be an object with `op`.";
+  if (typeof operation.op !== "string" || !Object.hasOwn(BOARD_USAGE, operation.op)) return `\`op\` must be one of: ${Object.keys(BOARD_USAGE).join(", ")}.`;
   const utf8Bytes = (value) => Buffer.byteLength(value, "utf8");
   const text = (value, max) => typeof value === "string" && value.length <= max;
   const nonEmpty = (value, max) => text(value, max) && value.trim().length > 0;
@@ -55,15 +74,23 @@ export function validateBoardOperation(operation) {
       optional: { description, priority },
     },
   };
-  if (!Object.hasOwn(shapes, operation.op)) return false;
+  const usage = BOARD_USAGE[operation.op];
   const required = shapes[operation.op].required ?? {};
   const optional = shapes[operation.op].optional ?? {};
   for (const key of Object.keys(operation)) {
     if (key === "op") continue;
     const check = Object.hasOwn(required, key) ? required[key] : Object.hasOwn(optional, key) ? optional[key] : undefined;
-    if (!check || !check(operation[key])) return false;
+    const name = /^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(key) ? `\`${key}\`` : "A field";
+    if (!check) return `${name} is not a field of ${operation.op}. ${usage}`;
+    if (!check(operation[key])) return `${name} has an invalid value.${key === "card" ? " It is the number of a card, for example 7." : ""} ${usage}`;
   }
-  return Object.keys(required).every((key) => Object.hasOwn(operation, key));
+  const missing = Object.keys(required).filter((key) => !Object.hasOwn(operation, key));
+  if (missing.length) return `${operation.op} is missing ${missing.map((key) => `\`${key}\``).join(" and ")}. ${usage}`;
+  return undefined;
+}
+
+export function validateBoardOperation(operation) {
+  return boardOperationProblem(operation) === undefined;
 }
 
 const SIDEKICK_LIMITS = Object.freeze({
@@ -362,10 +389,11 @@ export function runBridge(factory, input = process.stdin, output = process.stdou
   };
 
   // Board host tool (`hostTools: ["board"]`), independent of coordination.
-  const boardRequest = (operation, metadata = {}) => {
+  const requestBoard = (operation, metadata = {}) => {
     const enabled = Array.isArray(initializeConfig?.hostTools) && initializeConfig.hostTools.includes("board");
     if (!enabled) return Promise.reject(Object.assign(new Error("unsupported"), { bridgeCode: "board-disabled", safeMessage: "Board tools are not enabled for this chat." }));
-    if (!validateBoardOperation(operation)) return Promise.reject(Object.assign(new Error("invalid"), { bridgeCode: "invalid-board-operation", safeMessage: "The board operation is invalid. Check `op` and its fields." }));
+    const problem = boardOperationProblem(operation);
+    if (problem) return Promise.reject(Object.assign(new Error("invalid"), { bridgeCode: "invalid-board-operation", safeMessage: problem }));
     const requestId = `piui-board-${epoch}-${++boardSequence}`;
     return new Promise((resolve, reject) => {
       boardPending.set(requestId, { resolve, reject });
@@ -377,6 +405,8 @@ export function runBridge(factory, input = process.stdin, output = process.stdou
       emit({ type: "boardRequest", requestId, operation });
     });
   };
+  // An adapter that checks operations itself (Pi) refuses them in the same words.
+  const boardRequest = Object.assign(requestBoard, { problem: boardOperationProblem });
 
   // Fusion lead tool (`hostTools: ["sidekick"]`, ADR-043). The host keys
   // retries by `identity`; a cancelled call never cancels the sidekick's work.

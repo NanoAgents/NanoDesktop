@@ -233,6 +233,7 @@ const boardTargetSchema = object({
   teammateRevision: u64,
   workers: withDefault(arrayOf(boardWorkerSchema)),
   maxChildren: option(u32),
+  maxRework: option(u32),
 });
 
 export const scheduleSchema = object({

@@ -78,7 +78,7 @@ fn copy_folder(host: &HostState, run: &RunRef, attempt: &str) -> Result<PathBuf,
 }
 
 /// The command that queues a heavy one behind those of the other agents
-/// (ADR-112), and the script it needs, beside the copies.
+/// (ADR-113), and the script it needs, beside the copies.
 pub(super) fn queue(host: &HostState) -> Option<String> {
     let folder = host
         .workspace

@@ -46,7 +46,7 @@ pub struct Checks<'a> {
     pub queue: Option<&'a str>,
 }
 
-/// Keeps many agents from each loading the computer (ADR-112).
+/// Keeps many agents from each loading the computer (ADR-113).
 fn light(checks: Checks<'_>) -> String {
     let command = checks.command.map_or_else(String::new, |command| {
         format!(" The host itself runs `{command}` on the merged result.")
