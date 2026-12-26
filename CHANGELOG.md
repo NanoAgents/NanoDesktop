@@ -8,11 +8,18 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 - Antigravity offers its models and reasoning levels before the first conversation.
 
+### Chats
+
+- Replies stay in place while the agent works. A finished answer no longer moves into the folded work when a background task wakes the agent.
+- A sent message no longer goes missing from the open chat.
+- Opened work is no longer cut off at the right edge.
+
 ### Agent Swarm
 
 - The feed shows who is at work, on which task and what they do right now, before the first reports arrive.
 - Models say how many tasks each one took of its part, such as "4 of 8 tasks", instead of percentages.
 - Agents show the command they run without the path to the shell.
+- In a swarm agent's chat, the lead's plan and the reviewer's decision read as text instead of raw JSON.
 
 ## [0.3.49] - 2026-12-26
 

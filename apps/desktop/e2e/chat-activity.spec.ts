@@ -18,27 +18,21 @@ async function startChat(lab: Lab, prompt: string): Promise<Locator> {
 }
 
 test.describe('chat activity', () => {
-  test('a working turn is one line that names its command, and opens into its steps', async ({ lab, page }) => {
+  test('a working turn keeps its replies in the chat and names the running command', async ({ lab, page }) => {
     await lab.open();
     await lab.chat(/Fix flaky scheduler test/).click();
     const transcript = page.getByRole('region', { name: 'Conversation messages' });
 
-    // The turn's work and the reply written between its groups sit behind one control. It says what is happening now.
-    // Opened, the control drops the command from its label (the live group inside names it), so find it by the label's start.
+    // Each run of work is a line of its own, the reply between them stays readable, and the last line says what is happening now.
     const control = transcript.getByRole('button', { name: /^Running a command/ }).first();
     const analysis = transcript.getByText(/Found it\. The assertion pins/);
     await expect(control).toBeVisible();
     await expect(control).toHaveAttribute('aria-expanded', 'false');
     await expect(control).toContainText('pnpm --filter @piui/desktop test:e2e');
-    await expect(analysis).toHaveCount(0);
+    await expect(analysis).toBeVisible();
     await expect(transcript.getByRole('button', { name: 'Thought', exact: true })).toHaveCount(0);
     await expect(transcript.getByRole('button', { name: /returned an error|Stopped/ })).toHaveCount(0);
 
-    // Opening it outlines the groups with the reply between them, each group still closed.
-    await control.focus();
-    await page.keyboard.press('Enter');
-    await expect(control).toHaveAttribute('aria-expanded', 'true');
-    await expect(analysis).toBeVisible();
     const early = transcript.getByRole('button', { name: /^Read 1 file, searched 1 time/ });
     const reasoning = transcript.getByRole('button', { name: /^Reasoning/ });
     const plan = transcript.getByText(/Plan: read the test, grep for the revision assertion/);
@@ -46,7 +40,7 @@ test.describe('chat activity', () => {
     await expect(early).toHaveAttribute('aria-expanded', 'false');
     await expect(reasoning).toHaveCount(0);
 
-    // Opening a group lists its rows; the reasoning row shows its first line and opens with the keyboard.
+    // Opening a line lists its rows; the reasoning row shows its first line and opens with the keyboard.
     await early.focus();
     await page.keyboard.press('Enter');
     await expect(early).toHaveAttribute('aria-expanded', 'true');

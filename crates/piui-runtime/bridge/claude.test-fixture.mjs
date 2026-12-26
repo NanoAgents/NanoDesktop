@@ -197,6 +197,7 @@ const scenarios = {
     stream({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text: " world" } });
     stream({ type: "content_block_stop", index: 0 });
     assistant("msg-answer", [{ type: "text", text: "Hello world" }]);
+    stream({ type: "message_delta", delta: { stop_reason: "end_turn", stop_sequence: null } });
   },
   // File tools: an edit with a structured patch, a new file, a failed edit, a
   // notebook edit, an image file read and an MCP tool that returns an image.

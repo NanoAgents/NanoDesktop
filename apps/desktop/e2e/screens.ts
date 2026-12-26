@@ -267,10 +267,11 @@ export const SCREENS: readonly Screen[] = [
       await lab.chat(/File an issue for the broken docs link/).click();
       await lab.page.getByRole('button', { name: 'Accept' }).click();
       await expect(lab.page.getByText(/I filed/)).toBeVisible();
-      // A finished turn folds its activity behind one control: open it, then the group of the tool call.
+      // A turn watched to its end shows the tool call's line; opened later, it is folded behind one control with a group inside.
       await expect(lab.page.getByRole('button', { name: 'Stop turn' })).toBeHidden({ timeout: 30_000 });
-      const turn = lab.page.getByRole('button', { name: /used 1 tool/ });
+      const turn = lab.page.getByRole('button', { name: /used 1 tool/i }).first();
       if ((await turn.getAttribute('aria-expanded')) !== 'true') await turn.click();
+      await expect(turn).toHaveAttribute('aria-expanded', 'true');
       const group = lab.page.getByRole('button', { name: /^Used 1 tool/ }).last();
       if ((await group.getAttribute('aria-expanded')) !== 'true') await group.click();
       await expect(lab.page.frameLocator('iframe[title="Issue card (plugin view)"]').getByText('Broken link in the harness guide')).toBeVisible();
