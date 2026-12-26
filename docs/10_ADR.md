@@ -2273,3 +2273,9 @@ and complex schemes. See [the decision](adr/109-chat-tail.md).
 
 A rejected review returns the named cards to their workers once, then a person decides. The board shows its team in
 one low strip, and a card says why it stands still. Changes ADR-041. See [the decision](adr/110-returned-work-and-team-strip.md).
+
+## ADR-112 — A swarm yields to the person
+
+Heavy commands of a swarm run in one place and one at a time, and the host keeps all its agents below normal
+priority, whatever they start. The number of agents stays. Extends ADR-104 and
+ADR-108. See [the decision](adr/112-swarm-yields-to-the-person.md).

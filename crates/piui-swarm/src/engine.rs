@@ -9,7 +9,7 @@ use crate::model::{
     MAX_FEED, MAX_TASKS, OnLimit, PauseReason, ProblemCode, Recipe, Reply, Row, RowFact, RunView,
     SwarmError, SwarmErrorCode, bounded, rows_problems,
 };
-use crate::prompt::{self, Finished, FollowUp, NewTask, Verdict};
+use crate::prompt::{self, Checks, Finished, FollowUp, NewTask, Verdict};
 use crate::shares::{self, Candidate};
 use crate::sources::Sources;
 use crate::state::{Attempt, End, Event, Phase, RunState, Stage, Standing, Task};
@@ -1554,7 +1554,14 @@ impl Actor {
                     },
                 })
                 .collect();
-            prompt::sum(&goal, &results, self.room(), &self.state.notes(None))
+            prompt::sum(
+                &goal,
+                &results,
+                self.room(),
+                &self.state.notes(None),
+                self.state.recipe.access,
+                self.state.recipe.check_command.is_some(),
+            )
         } else {
             prompt::plan(
                 &goal,
@@ -1850,6 +1857,10 @@ impl Actor {
 
     fn start(&mut self, task: &Task, level: Level, row: Row) {
         let goal = prompt::whole_goal(&self.state.goal, &messages(&self.state));
+        let access = self.state.recipe.access;
+        let queue = (access != Access::Read)
+            .then(|| self.shared.host.queue())
+            .flatten();
         let prompt = if level == Level::Check {
             prompt::review(
                 &goal,
@@ -1867,6 +1878,10 @@ impl Actor {
                 self.state.shares_folder(),
                 task.note.as_deref(),
                 &self.state.notes(Some(&task.id)),
+                Checks {
+                    command: self.state.recipe.check_command.as_deref(),
+                    queue: queue.as_deref(),
+                },
             )
         };
         self.launch(Some(task), level, Some(row.id), row.agent, prompt);

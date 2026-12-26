@@ -4,12 +4,16 @@
 
 use super::runner::{GitAccess, GitOutput, GitRequest, GitRunner, plain_path, run_command};
 use super::{
-    DIFF_OUTPUT_LIMIT, GitError, SMALL_OUTPUT, WORKTREE_ADD_TIMEOUT, WRITE_TIMEOUT, args,
-    head_commit, plain_branch_name, read, registered_worktrees, succeeded, write,
+    DIFF_OUTPUT_LIMIT, GitError, SMALL_OUTPUT, WORKTREE_ADD_TIMEOUT, WORKTREE_RECORDS,
+    WRITE_TIMEOUT, args, head_commit, plain_branch_name, read, registered_worktrees, succeeded,
+    write,
 };
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+
+/// Runs one heavy command at a time for all agents: `node <file> "<command>"`.
+pub const TURN_SOURCE: &str = include_str!("../../bridge/swarm-turn.mjs");
 
 const ZERO: &str = "0000000000000000000000000000000000000000";
 /// A binary patch of everything the swarm changed.
@@ -199,10 +203,16 @@ pub async fn copy_add(
     path: &Path,
     commit: &str,
 ) -> Result<(), GitError> {
-    let mut arguments = args(["worktree", "add", "--detach", "--"]);
-    arguments.push(plain_path(path).into_os_string());
-    arguments.push(commit.into());
-    succeeded(write(runner, top, arguments, &[], WORKTREE_ADD_TIMEOUT).await?).map(|_| ())
+    {
+        let _records = WORKTREE_RECORDS.lock().await;
+        let mut arguments = args(["worktree", "add", "--detach", "--no-checkout", "--"]);
+        arguments.push(plain_path(path).into_os_string());
+        arguments.push(commit.into());
+        succeeded(write(runner, top, arguments, &[], WORKTREE_ADD_TIMEOUT).await?)?;
+    }
+    // The files take the time, and several copies may be filled at once.
+    let fill = args(["reset", "--hard", "--quiet", commit]);
+    succeeded(write(runner, path, fill, &[], WORKTREE_ADD_TIMEOUT).await?).map(|_| ())
 }
 
 /// Forgets copies whose folders are gone.
@@ -211,6 +221,7 @@ pub async fn copy_add(
 ///
 /// A run or git failure.
 pub async fn copies_prune(runner: &GitRunner, top: &Path) -> Result<(), GitError> {
+    let _records = WORKTREE_RECORDS.lock().await;
     succeeded(write(runner, top, args(["worktree", "prune"]), &[], WRITE_TIMEOUT).await?)
         .map(|_| ())
 }
@@ -532,7 +543,13 @@ pub async fn check(
         timeout,
         access: GitAccess::Write,
     };
-    let output = run_command(shell, request, &crate::search_path::host_environment()).await?;
+    let output = run_command(
+        shell,
+        request,
+        &crate::search_path::host_environment(),
+        true,
+    )
+    .await?;
     if output.success() {
         return Ok(None);
     }
@@ -752,6 +769,26 @@ mod tests {
         assert!(check(&copy, quoted, limit).await.unwrap().is_some());
         let quoted = r#"git -c "alias.fine=!exit 0" fine"#;
         assert_eq!(check(&copy, quoted, limit).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn many_copies_come_and_go_at_once() {
+        let (root, runner, top) = project().await;
+        let base = snapshot(&runner, &top, root.path()).await.unwrap();
+        let mut copies = tokio::task::JoinSet::new();
+        for index in 0..24 {
+            let (runner, top, base) = (runner.clone(), top.clone(), base.clone());
+            let copy = root.path().join(format!("copy-{index}"));
+            copies.spawn(async move {
+                copy_add(&runner, &top, &copy, &base).await?;
+                assert!(copy.join("a.txt").is_file());
+                registered_worktrees(&runner, &top).await?;
+                worktree_remove(&runner, &top, &copy, true).await
+            });
+        }
+        while let Some(done) = copies.join_next().await {
+            done.unwrap().unwrap();
+        }
     }
 
     #[tokio::test]

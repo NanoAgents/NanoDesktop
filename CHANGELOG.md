@@ -6,7 +6,12 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
-No changes yet.
+### Agent Swarm
+
+- A large swarm no longer takes over the computer: your own programs go first.
+- Agents no longer each start tests, servers and browsers. One agent checks the merged result, and heavy commands wait for their turn.
+- When memory runs out on Windows, the largest command of a swarm is stopped, not the whole swarm.
+- A swarm of dozens of agents no longer fails when git copies of the project are made at the same moment.
 
 ## [0.3.49] - 2026-12-26
 

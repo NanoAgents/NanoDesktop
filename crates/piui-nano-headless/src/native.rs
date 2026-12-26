@@ -843,6 +843,7 @@ fn base_resume_config(
         kernel_python: None,
         coordination: false,
         swarm: false,
+        background: false,
         plugin_mcp_servers: Vec::new(),
         host_tools: Vec::new(),
         nano: None,

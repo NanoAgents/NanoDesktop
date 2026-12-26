@@ -24,6 +24,9 @@ const WRITE_TIMEOUT: Duration = Duration::from_secs(60);
 pub(crate) const WORKTREE_ADD_TIMEOUT: Duration = Duration::from_secs(600);
 const WORKTREE_REMOVE_TIMEOUT: Duration = Duration::from_secs(180);
 const SMALL_OUTPUT: usize = 64 * 1024;
+/// Held while the list of work trees is read or changed: git reads the records
+/// of all of them and fails on one that another git is just adding or removing.
+static WORKTREE_RECORDS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Upper bound of `git status` output PiUI reads.
 pub const STATUS_OUTPUT_LIMIT: usize = 8 * 1024 * 1024;
 /// Upper bound of one path's diff (including binary patch data).
@@ -149,6 +152,7 @@ pub async fn registered_worktrees(
     runner: &GitRunner,
     folder: &Path,
 ) -> Result<Vec<RegisteredWorktree>, GitError> {
+    let _records = WORKTREE_RECORDS.lock().await;
     let output = succeeded(
         read(
             runner,
@@ -483,6 +487,7 @@ pub async fn worktree_remove(
     path: &Path,
     force: bool,
 ) -> Result<(), GitError> {
+    let _records = WORKTREE_RECORDS.lock().await;
     let mut arguments = args(["worktree", "remove"]);
     if force {
         arguments.push("--force".into());

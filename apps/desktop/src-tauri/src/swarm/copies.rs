@@ -77,6 +77,25 @@ fn copy_folder(host: &HostState, run: &RunRef, attempt: &str) -> Result<PathBuf,
     Ok(run_folder(host, run)?.join(component(attempt)?))
 }
 
+/// The command that queues a heavy one behind those of the other agents
+/// (ADR-112), and the script it needs, beside the copies.
+pub(super) fn queue(host: &HostState) -> Option<String> {
+    let folder = host
+        .workspace
+        .tools()
+        .worktree_root()
+        .join(COPIES_DIRECTORY);
+    let script = folder.join("turn.mjs");
+    let written = std::fs::read_to_string(&script).is_ok_and(|text| text == git_swarm::TURN_SOURCE);
+    if !written {
+        std::fs::create_dir_all(&folder).ok()?;
+        std::fs::write(&script, git_swarm::TURN_SOURCE).ok()?;
+    }
+    // Forward slashes are read alike by every shell an agent may use.
+    let script = git::plain_path(&script).to_str()?.replace('\\', "/");
+    Some(format!("node \"{script}\""))
+}
+
 struct Repository {
     git: GitRunner,
     location: RepositoryLocation,
@@ -273,10 +292,21 @@ pub(super) async fn advance(
 }
 
 pub(super) async fn tip(host: &HostState, run: &RunRef) -> Result<String, SwarmError> {
-    let Repository { git, location } = repository(host, run).await?;
-    git_swarm::branch_tip(&git, &location.top, &branch(run)?)
-        .await
-        .map_err(git_failed)
+    let branch = branch(run)?;
+    // The run ends when this fails, so a loaded computer gets more tries.
+    let mut waits = [200, 1000, 3000].into_iter();
+    loop {
+        let tip = async {
+            let Repository { git, location } = repository(host, run).await?;
+            git_swarm::branch_tip(&git, &location.top, &branch)
+                .await
+                .map_err(git_failed)
+        };
+        match (tip.await, waits.next()) {
+            (Err(_), Some(wait)) => tokio::time::sleep(Duration::from_millis(wait)).await,
+            (result, _) => return result,
+        }
+    }
 }
 
 pub(super) async fn apply(
