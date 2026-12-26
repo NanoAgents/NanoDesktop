@@ -1601,7 +1601,12 @@ fn scheduled_director_identity_is_scoped_to_the_orchestrator_and_revocable() {
 
 #[test]
 fn board_review_run_is_created_once_from_worker_results_without_board_tool() {
-    use crate::board_automation::{review_id, submit_review};
+    use crate::board_automation::{ANSWER_STEP, CardResult, review_id, submit_review};
+    let result = |number: u64, text: &str| CardResult {
+        number,
+        assignment: format!("Assignment {number}"),
+        text: text.into(),
+    };
     let fixture = Fixture::new();
     save_graph(&fixture.state, board_system("board")).expect("saves board system");
     let mut draft = teammate_draft("worker", "board");
@@ -1671,7 +1676,7 @@ fn board_review_run_is_created_once_from_worker_results_without_board_tool() {
         crate::board_automation::review_allowed(
             snapshot.workspace(WORKSPACE).expect("workspace"),
             run.id(),
-            &[(1, text.into())],
+            &[result(1, text)],
             &review_id(run.id(), 0),
         )
     };
@@ -1681,7 +1686,8 @@ fn board_review_run_is_created_once_from_worker_results_without_board_tool() {
         &fixture.state,
         WORKSPACE,
         run.id(),
-        &[(1, "Worker result with numbers".into())],
+        &[result(1, "Worker result with numbers"), result(2, "Prices")],
+        Some("#2: add sources"),
         &review_id(run.id(), 0),
     )
     .expect("creates review run");
@@ -1707,8 +1713,33 @@ fn board_review_run_is_created_once_from_worker_results_without_board_tool() {
             .inputs()
             .get("result_1")
             .and_then(|v| v.as_str())
-            .is_some_and(|text| text.contains("Worker result with numbers"))
+            .is_some_and(
+                |text| text.contains("Worker result with numbers") && text.contains("Assignment 1")
+            )
     );
+    let text = |name: &str| {
+        review.inputs()[name]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned()
+    };
+    assert!(text("request").contains("Plan the week"));
+    let task = run.initial_definition().pipeline.steps[0]
+        .instructions
+        .trim();
+    assert!(
+        text("request").contains(task),
+        "the director's own task is part of the request"
+    );
+    assert!(text("previous_review").contains("add sources"));
+    let steps = &review.definition().pipeline.steps;
+    assert_eq!(
+        steps.len(),
+        2,
+        "several results are merged before the review"
+    );
+    assert_eq!(steps[0].id, ANSWER_STEP);
+    assert_eq!(steps[1].dependency_step_ids, [ANSWER_STEP]);
     assert!(matches!(
         review.trigger(),
         Some(RunTrigger::Board { card_id, teammate_id, .. })
@@ -1718,7 +1749,8 @@ fn board_review_run_is_created_once_from_worker_results_without_board_tool() {
         &fixture.state,
         WORKSPACE,
         run.id(),
-        &[(1, "Again".into())],
+        &[result(1, "Again")],
+        None,
         &review_id(run.id(), 0),
     );
     assert!(

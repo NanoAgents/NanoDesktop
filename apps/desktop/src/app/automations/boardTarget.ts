@@ -1,7 +1,7 @@
 import type { ScheduleBoardTarget, ScheduleBoardWorker } from '../../host-api/orchestrationClient';
 import type { TeammateStatusV1, TeammateV1 } from '../../host-api/teammatesClient';
 import {
-  DEFAULT_BOARD_MAX_CHILDREN, MAX_BOARD_MAX_CHILDREN, MAX_BOARD_WORKERS, MIN_BOARD_MAX_CHILDREN,
+  DEFAULT_BOARD_MAX_CHILDREN, DEFAULT_BOARD_REWORK, MAX_BOARD_MAX_CHILDREN, MAX_BOARD_WORKERS, MIN_BOARD_MAX_CHILDREN,
 } from '../../../../../contracts/orchestration-host-v7';
 
 /** A teammate the automation may link to, with the live revision to save. */
@@ -18,6 +18,7 @@ export type BoardTargetProblem = '' | 'choose' | 'saved-changed' | 'saved-unavai
 export interface BoardTargetExtras {
   readonly workers?: readonly ScheduleBoardWorker[];
   readonly maxChildren?: number;
+  readonly maxRework?: number;
 }
 
 export type BoardWorkerIssueKind = 'choose' | 'saved-changed' | 'saved-unavailable' | 'self' | 'limit';
@@ -131,6 +132,7 @@ export function boardTargetFor(
     teammateRevision: option.revision,
     ...(workers.length > 0 ? { workers } : {}),
     ...(maxChildren !== undefined ? { maxChildren } : {}),
+    ...(extra.maxRework !== undefined && extra.maxRework !== DEFAULT_BOARD_REWORK ? { maxRework: extra.maxRework } : {}),
   };
 }
 

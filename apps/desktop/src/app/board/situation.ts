@@ -73,7 +73,7 @@ export function situationOf(board: BoardV1, card: CardV1, handleOf: (teammateId:
     if (stuck) return made('problem', '#{0} did not finish', [stuck.number]);
     const ready = children.filter(isDelivered).length;
     if (card.status === 'inReview') return made('person', 'The results are ready', [], { kind: 'accept' });
-    if (children.length && ready < children.length) return made('wait', '{0} of {1} results are ready', [ready, children.length]);
+    if (children.length && ready < children.length) return made('wait', card.reviewRound ? 'In rework: {0} of {1} results are ready' : '{0} of {1} results are ready', [ready, children.length]);
     if (card.status === 'inProgress' && children.length) return made('wait', 'The review starts next');
     if (card.status === 'blocked') return lastOutcome(card) === 'succeeded' ? made('person', 'Check the results yourself', [], { kind: 'accept' }) : made('problem', 'The run failed', [], ...again);
     return undefined;
@@ -113,6 +113,7 @@ export const SITUATION_COPY: readonly string[] = [
   '#{0} did not finish',
   'The results are ready',
   '{0} of {1} results are ready',
+  'In rework: {0} of {1} results are ready',
   'The review starts next',
   'Check the results yourself',
   'The run failed',

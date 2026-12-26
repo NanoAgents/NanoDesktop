@@ -8,6 +8,14 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 - Antigravity offers its models and reasoning levels before the first conversation.
 
+### Board
+
+- A review judges each result by its own task and returns only the work that needs it, with a remark for each agent.
+- Several results become one final answer on the main card.
+- An automation sets how many times a review may return work by itself, from 0 to 3.
+- The main card shows how many runs and tokens the work took, in total and by agent.
+- When an agent calls the board wrongly, the error names the field to fix.
+
 ### Agent Swarm
 
 - The feed shows who is at work, on which task and what they do right now, before the first reports arrive.

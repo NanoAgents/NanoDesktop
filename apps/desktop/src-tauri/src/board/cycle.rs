@@ -756,6 +756,12 @@ pub(crate) fn on_root_run_end(
         return Ok(false);
     }
     let initial = root_run == run_id;
+    // A review whose remarks already went back says nothing about this round.
+    if run_id.starts_with(crate::board_automation::REVIEW_PREFIX)
+        && run_id != current_review_id(&root, root_run)
+    {
+        return Ok(false);
+    }
     match outcome {
         RunOutcome::Succeeded => reconcile_root(board, card_id, now),
         RunOutcome::Failed => {
@@ -905,8 +911,8 @@ pub(crate) fn on_parent_done(
 #[cfg(test)]
 mod tests {
     use super::super::model::{
-        BoardActor, BoardError, CardChange, CardClaim, CardDraft, CardLink, CardPatch, CardStatus,
-        QueuedStartRecord, RunOutcome,
+        BoardActor, BoardError, CardChange, CardClaim, CardDraft, CardLink, CardPatch, CardRemark,
+        CardStatus, QueuedStartRecord, ReviewRemarks, RunOutcome,
     };
     use super::super::ops::{Availability, BoardService, RunEnd, TeammateRef, push_activity};
     use super::super::store::MemoryBoardStore;
@@ -1863,27 +1869,49 @@ mod tests {
             not_assignable_reason: None,
             availability: Availability::Idle,
         };
-        let review = |round: u8| {
+        let remarks = ReviewRemarks {
+            summary: "not yet".into(),
+            cards: vec![3],
+            notes: vec![CardRemark {
+                card: 3,
+                text: "add numbers".into(),
+            }],
+            answer: false,
+        };
+        let review = |round: u8, remarks: &ReviewRemarks| {
             let id = crate::board_automation::review_id(run_id, round);
             assert!(ready_for_summary(&service.get(PROJECT).unwrap(), &root_id));
             service
                 .begin_review(PROJECT, &root_id, &id, &["worker-0".into()])
                 .expect("review starts");
-            finish(
-                &root_id,
-                &id,
-                &RunEnd::Rejected {
-                    summary: "add numbers".into(),
-                    cards: vec![3],
-                },
-            );
-            assert_eq!(status(&root_id), CardStatus::Blocked);
             service
-                .begin_rework(PROJECT, &root_id, &id, std::slice::from_ref(&teammate))
-                .expect("rework")
+                .finish_review(
+                    PROJECT,
+                    &root_id,
+                    &id,
+                    None,
+                    remarks,
+                    (std::slice::from_ref(&teammate), 1),
+                )
+                .expect("the verdict is recorded")
         };
-        assert!(review(0), "the first rejection returns the work");
+        assert!(review(0, &remarks), "the first rejection returns the work");
         let board = service.get(PROJECT).unwrap();
+        let root = board.card(&root_id).unwrap();
+        assert!(
+            !root.activity.iter().any(|entry| matches!(
+                entry.change,
+                CardChange::Moved {
+                    to: CardStatus::Blocked,
+                    ..
+                }
+            )),
+            "no refusal is shown while the work goes back by itself"
+        );
+        assert!(
+            crate::board_automation::previous_remarks(root, run_id)
+                .is_some_and(|text| text.contains("not yet") && text.contains("#3: add numbers"))
+        );
         assert_eq!(status(&root_id), CardStatus::InProgress);
         assert_eq!(status(&children[0]), CardStatus::InReview, "not named");
         assert_eq!(status(&children[1]), CardStatus::Todo);
@@ -1908,7 +1936,7 @@ mod tests {
             .unwrap();
         claim_child(&service, &children[1], "worker-again");
         finish(&children[1], "worker-again", &done);
-        assert!(!review(1), "the second rejection is the person's");
+        assert!(!review(1, &remarks), "the second rejection is the person's");
         assert_eq!(status(&root_id), CardStatus::Blocked);
         assert_eq!(status(&children[1]), CardStatus::InReview);
         let (root, _) = service
@@ -1917,6 +1945,107 @@ mod tests {
         assert_eq!(root.status, CardStatus::InProgress);
         assert!(root.review_remarks.is_none());
         assert_eq!(status(&children[1]), CardStatus::Todo);
+    }
+
+    #[test]
+    fn remarks_and_rework_limits_of_older_files_keep_their_shape() {
+        let old = serde_json::json!({"summary": "no", "cards": [2]});
+        let remarks: ReviewRemarks = serde_json::from_value(old.clone()).expect("reads");
+        assert_eq!(serde_json::to_value(&remarks).expect("writes"), old);
+        let old = serde_json::json!({"teammateId": "a", "teammateRevision": 1});
+        let mut target: crate::orchestration_schedule::BoardTarget =
+            serde_json::from_value(old.clone()).expect("reads");
+        assert_eq!(serde_json::to_value(&target).expect("writes"), old);
+        assert_eq!(target.rework_limit(), 1);
+        assert!(target.valid());
+        target.max_rework = Some(4);
+        assert!(!target.valid());
+    }
+
+    #[test]
+    fn a_rejection_returns_only_what_it_names() {
+        let done = RunEnd::Succeeded {
+            result: Some("text".into()),
+        };
+        let teammate = TeammateRef {
+            on_assign: TeammateStartRule::Always,
+            id: "t-2".into(),
+            handle: "worker".into(),
+            name: "Worker".into(),
+            role: "works".into(),
+            kind: "simple",
+            on_mention: false,
+            enabled: true,
+            not_assignable_reason: None,
+            availability: Availability::Idle,
+        };
+        let rejected = |run_id: &str, titles: &[&str], answer: bool, limit: u8| {
+            let service = self::service();
+            let root_id = service
+                .ensure_automation_root(PROJECT, run_id, "Root", "mate-a", false)
+                .expect("root")
+                .id;
+            for (index, title) in titles.iter().enumerate() {
+                let card = child(&service, &root_id, run_id, title, CardStatus::Todo);
+                service
+                    .transact(PROJECT, |board, _| {
+                        board.card_mut(&card).expect("child").assignee = Some("t-2".into());
+                        Ok(())
+                    })
+                    .expect("assigns");
+                let worker = format!("worker-{index}");
+                claim_child(&service, &card, &worker);
+                service
+                    .finish_run(PROJECT, &card, &worker, None, &done)
+                    .expect("worker ends");
+            }
+            service
+                .finish_run(PROJECT, &root_id, run_id, None, &done)
+                .expect("director ends");
+            let id = crate::board_automation::review_id(run_id, 0);
+            service
+                .begin_review(PROJECT, &root_id, &id, &["worker-0".into()])
+                .expect("review starts");
+            let remarks = ReviewRemarks {
+                summary: "wrong".into(),
+                answer,
+                ..ReviewRemarks::default()
+            };
+            let returned = service
+                .finish_review(
+                    PROJECT,
+                    &root_id,
+                    &id,
+                    None,
+                    &remarks,
+                    (std::slice::from_ref(&teammate), limit),
+                )
+                .expect("the verdict is recorded");
+            let board = service.get(PROJECT).unwrap();
+            let status = board.card(&root_id).unwrap().status;
+            let ready = ready_for_summary(&board, &root_id);
+            (returned, board.queued_starts.len(), status, ready)
+        };
+        assert_eq!(
+            rejected("schedule-unnamed", &["One", "Two"], false, 1),
+            (false, 0, CardStatus::Blocked, false),
+            "nobody is named: the person decides"
+        );
+        assert_eq!(
+            rejected("schedule-answer", &["One", "Two"], true, 1),
+            (true, 0, CardStatus::InProgress, true),
+            "only the answer is written again"
+        );
+        assert_eq!(
+            rejected("schedule-single", &["One"], false, 1),
+            (true, 1, CardStatus::InProgress, false),
+            "there is only one card to redo"
+        );
+        assert_eq!(
+            rejected("schedule-zero", &["One"], false, 0),
+            (false, 0, CardStatus::Blocked, false),
+            "no automatic rework"
+        );
     }
 
     #[test]

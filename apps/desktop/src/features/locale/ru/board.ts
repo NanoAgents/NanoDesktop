@@ -55,6 +55,13 @@ export const boardRu: Readonly<Record<string, string>> = {
   '#{0} did not finish': 'Не завершена #{0}',
   'The results are ready': 'Результаты готовы',
   '{0} of {1} results are ready': 'Готово результатов: {0} из {1}',
+  'In rework: {0} of {1} results are ready': 'На доработке: готово {0} из {1}',
+  // What a cycle spent
+  Spent: 'Расход',
+  Total: 'Всего',
+  'runs: {0}': 'запусков: {0}',
+  'tokens: {0}': 'токенов: {0}',
+  'tokens: at least {0}': 'токенов: не меньше {0}',
   'The review starts next': 'Дальше проверка',
   'Check the results yourself': 'Проверьте результаты сами',
   'The run failed': 'Запуск завершился ошибкой',

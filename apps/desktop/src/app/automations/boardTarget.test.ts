@@ -159,6 +159,8 @@ describe('board-linked automation teammate options', () => {
       workers: [{ teammateId: 'mate-b', teammateRevision: 2 }], maxChildren: 4,
     });
     // 8 is the default and stays absent so older targets keep their shape.
+    expect(boardTargetFor('mate-a', options, true, undefined, { maxRework: 0 })).toMatchObject({ maxRework: 0 });
+    expect(boardTargetFor('mate-a', options, true, undefined, { maxRework: 1 })).not.toHaveProperty('maxRework');
     expect(boardTargetFor('mate-a', options, true, undefined, { workers: [], maxChildren: 8 })).toEqual({
       teammateId: 'mate-a', teammateRevision: 4,
     });
@@ -241,6 +243,7 @@ describe('board-linked automation teammate options', () => {
       'Saved worker {0} is no longer available. Remove it or choose another teammate.',
       'Only workers set to “Starts when assigned” start a run on their own. “Ask me” waits for you in the Inbox; “Starts only when you press Start run” only assigns the card.',
       'Maximum child cards per run',
+      'Automatic reworks per run',
       '1 to 8. Default 8.',
       'Enter a whole number from 1 to 8.',
       'Wait for the teammate list to finish loading.',

@@ -2273,3 +2273,9 @@ and complex schemes. See [the decision](adr/109-chat-tail.md).
 
 A rejected review returns the named cards to their workers once, then a person decides. The board shows its team in
 one low strip, and a card says why it stands still. Changes ADR-041. See [the decision](adr/110-returned-work-and-team-strip.md).
+
+## ADR-111 — Review by assignment and one assembled answer
+
+A review judges each result against its own card, returns only what it names with a remark for each worker, and merges
+several results into one answer. The number of automatic reworks is a setting. Changes ADR-110. See
+[the decision](adr/111-review-by-assignment.md).

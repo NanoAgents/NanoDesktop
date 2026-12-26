@@ -223,12 +223,8 @@ pub(crate) enum RunEnd {
     Failed {
         reason: String,
     },
-    /// The director's review did not accept the results. `cards`: the numbers
-    /// it wants redone; empty means all of them.
-    Rejected {
-        summary: String,
-        cards: Vec<u64>,
-    },
+    /// The director's review did not accept the results.
+    Rejected(ReviewRemarks),
     Cancelled,
 }
 
@@ -236,7 +232,7 @@ impl RunEnd {
     pub(crate) fn outcome(&self) -> RunOutcome {
         match self {
             Self::Succeeded { .. } => RunOutcome::Succeeded,
-            Self::Failed { .. } | Self::Rejected { .. } => RunOutcome::Failed,
+            Self::Failed { .. } | Self::Rejected(_) => RunOutcome::Failed,
             Self::Cancelled => RunOutcome::Cancelled,
         }
     }
@@ -1242,99 +1238,37 @@ impl BoardService {
         teammate_handle: Option<&str>,
         end: &RunEnd,
     ) -> Result<bool, BoardError> {
-        let outcome = end.outcome();
-        let (changed, _) = self.transact(workspace_id, |board, now| {
-            let Some(card) = board.card(card_id) else {
-                return Ok(false);
-            };
-            let holds = card
-                .claim
-                .as_ref()
-                .is_some_and(|claim| claim.run_id.as_deref() == Some(run_id));
-            if run_end_recorded(card, run_id) {
-                // Recorded before: release a leftover claim, then reconcile
-                // automation state again (idempotent retry).
-                let mut changed = false;
-                if holds && let Some(card) = board.card_mut(card_id) {
-                    card.claim = None;
-                    push_activity(
-                        card,
-                        &BoardActor::Host,
-                        now,
-                        CardChange::Released {
-                            reason: ReleaseReason::RunEnded,
-                        },
-                        false,
-                    );
-                    touch(card, now);
-                    changed = true;
-                }
-                if super::cycle::is_automation_root(board, card_id) {
-                    changed |= super::cycle::on_root_run_end(board, card_id, run_id, outcome, now)?;
-                } else if super::cycle::has_auto_parent(board, card_id) {
-                    changed |= super::cycle::on_child_run_end(board, card_id, outcome, now)?;
-                }
-                return Ok(changed);
-            }
-            let status = card.status;
-            if let Some(card) = board.card_mut(card_id) {
-                if holds {
-                    card.claim = None;
-                    push_activity(
-                        card,
-                        &BoardActor::Host,
-                        now,
-                        CardChange::Released {
-                            reason: ReleaseReason::RunEnded,
-                        },
-                        false,
-                    );
-                }
-                push_activity(
-                    card,
-                    &BoardActor::Host,
-                    now,
-                    CardChange::RunFinished {
-                        run_id: run_id.to_owned(),
-                        outcome,
-                    },
-                    false,
-                );
-                if let RunEnd::Rejected { summary, cards } = end {
-                    card.review_remarks = Some(ReviewRemarks {
-                        summary: summary.clone(),
-                        cards: cards.clone(),
-                    });
-                }
-                touch(card, now);
-            } else {
-                return Ok(false);
-            }
-            if let Some(body) = run_end_comment(end, teammate_handle) {
-                // A card at its comment limit still records the outcome.
-                let _ = comment_in(
-                    board,
-                    card_id,
-                    &BoardActor::Host,
-                    body,
-                    Vec::new(),
-                    Some(run_id.to_owned()),
-                    now,
-                );
-            }
-            if super::cycle::is_automation_root(board, card_id) {
-                super::cycle::on_root_run_end(board, card_id, run_id, outcome, now)?;
-            } else if super::cycle::has_auto_parent(board, card_id) {
-                if let Some(to) = run_end_status(outcome, holds, status) {
-                    set_status_in(board, card_id, to, None, &BoardActor::Host, now, false)?;
-                }
-                super::cycle::on_child_run_end(board, card_id, outcome, now)?;
-            } else if let Some(to) = run_end_status(outcome, holds, status) {
-                set_status_in(board, card_id, to, None, &BoardActor::Host, now, false)?;
-            }
-            Ok(true)
+        let (record, _) = self.transact(workspace_id, |board, now| {
+            finish_run_in(board, card_id, run_id, teammate_handle, end, None, now)
         })?;
-        Ok(changed)
+        Ok(record.changed)
+    }
+
+    /// Records a review that did not accept the results and, while the cycle
+    /// has automatic reworks left, returns the work in the same generation.
+    /// Answers whether the cycle goes on by itself.
+    pub(crate) fn finish_review(
+        &self,
+        workspace_id: &str,
+        root_id: &str,
+        run_id: &str,
+        teammate_handle: Option<&str>,
+        remarks: &ReviewRemarks,
+        rework: (&[TeammateRef], u8),
+    ) -> Result<bool, BoardError> {
+        let end = RunEnd::Rejected(remarks.clone());
+        let (record, _) = self.transact(workspace_id, |board, now| {
+            finish_run_in(
+                board,
+                root_id,
+                run_id,
+                teammate_handle,
+                &end,
+                Some(rework),
+                now,
+            )
+        })?;
+        Ok(record.returned)
     }
 
     /// Releases expired agent claims and run claims whose run is no longer
@@ -1697,6 +1631,129 @@ impl BoardService {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+struct RunEndRecord {
+    changed: bool,
+    /// The review's remarks went back to the workers.
+    returned: bool,
+}
+
+fn finish_run_in(
+    board: &mut Board,
+    card_id: &str,
+    run_id: &str,
+    teammate_handle: Option<&str>,
+    end: &RunEnd,
+    rework: Option<(&[TeammateRef], u8)>,
+    now: &Now,
+) -> Result<RunEndRecord, BoardError> {
+    let outcome = end.outcome();
+    let Some(card) = board.card(card_id) else {
+        return Ok(RunEndRecord::default());
+    };
+    let holds = card
+        .claim
+        .as_ref()
+        .is_some_and(|claim| claim.run_id.as_deref() == Some(run_id));
+    if run_end_recorded(card, run_id) {
+        // Recorded before: release a leftover claim, then reconcile
+        // automation state again (idempotent retry).
+        let mut changed = false;
+        if holds && let Some(card) = board.card_mut(card_id) {
+            card.claim = None;
+            push_activity(
+                card,
+                &BoardActor::Host,
+                now,
+                CardChange::Released {
+                    reason: ReleaseReason::RunEnded,
+                },
+                false,
+            );
+            touch(card, now);
+            changed = true;
+        }
+        if super::cycle::is_automation_root(board, card_id) {
+            changed |= super::cycle::on_root_run_end(board, card_id, run_id, outcome, now)?;
+        } else if super::cycle::has_auto_parent(board, card_id) {
+            changed |= super::cycle::on_child_run_end(board, card_id, outcome, now)?;
+        }
+        return Ok(RunEndRecord {
+            changed,
+            returned: false,
+        });
+    }
+    let status = card.status;
+    if let Some(card) = board.card_mut(card_id) {
+        if holds {
+            card.claim = None;
+            push_activity(
+                card,
+                &BoardActor::Host,
+                now,
+                CardChange::Released {
+                    reason: ReleaseReason::RunEnded,
+                },
+                false,
+            );
+        }
+        push_activity(
+            card,
+            &BoardActor::Host,
+            now,
+            CardChange::RunFinished {
+                run_id: run_id.to_owned(),
+                outcome,
+            },
+            false,
+        );
+        if let RunEnd::Rejected(remarks) = end {
+            card.review_remarks = Some(remarks.clone());
+        }
+        touch(card, now);
+    } else {
+        return Ok(RunEndRecord::default());
+    }
+    if let Some(body) = run_end_comment(end, teammate_handle) {
+        // A card at its comment limit still records the outcome.
+        let _ = comment_in(
+            board,
+            card_id,
+            &BoardActor::Host,
+            body,
+            Vec::new(),
+            Some(run_id.to_owned()),
+            now,
+        );
+    }
+    if super::cycle::is_automation_root(board, card_id) {
+        let returned = match rework {
+            Some((teammates, limit)) => crate::board_automation::rework_after_review(
+                board, card_id, run_id, teammates, limit, now,
+            )?,
+            None => false,
+        };
+        if returned {
+            return Ok(RunEndRecord {
+                changed: true,
+                returned: true,
+            });
+        }
+        super::cycle::on_root_run_end(board, card_id, run_id, outcome, now)?;
+    } else if super::cycle::has_auto_parent(board, card_id) {
+        if let Some(to) = run_end_status(outcome, holds, status) {
+            set_status_in(board, card_id, to, None, &BoardActor::Host, now, false)?;
+        }
+        super::cycle::on_child_run_end(board, card_id, outcome, now)?;
+    } else if let Some(to) = run_end_status(outcome, holds, status) {
+        set_status_in(board, card_id, to, None, &BoardActor::Host, now, false)?;
+    }
+    Ok(RunEndRecord {
+        changed: true,
+        returned: false,
+    })
+}
+
 /// The host comment recording a run's end (none for a cancel).
 pub(crate) fn run_end_comment(end: &RunEnd, teammate_handle: Option<&str>) -> Option<String> {
     let who = teammate_handle.map_or_else(|| "The run".to_owned(), |handle| format!("@{handle}"));
@@ -1717,10 +1774,13 @@ pub(crate) fn run_end_comment(end: &RunEnd, teammate_handle: Option<&str>) -> Op
             format!("{who} failed: {reason}"),
             MAX_RUN_FAILURE_BYTES,
         )),
-        RunEnd::Rejected { summary, .. } => Some(truncate_bytes(
-            format!("{who} asked for changes:\n\n{summary}"),
-            MAX_RUN_FAILURE_BYTES,
-        )),
+        RunEnd::Rejected(remarks) => {
+            let mut text = format!("{who} asked for changes:\n\n{}", remarks.summary);
+            for note in &remarks.notes {
+                text.push_str(&format!("\n\n#{}: {}", note.card, note.text));
+            }
+            Some(truncate_bytes(text, MAX_RUN_FAILURE_BYTES))
+        }
         RunEnd::Cancelled => None,
     }
 }

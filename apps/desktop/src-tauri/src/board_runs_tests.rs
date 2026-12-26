@@ -1,7 +1,9 @@
 //! Board run engine rules: capacity, queue order, cooldown, chain-depth
 //! stop, run-end mapping and idempotent run-end recording.
 
-use super::{capacity_available, cycle_over, format_outputs, needs_run_end, review_end};
+use super::{
+    accepted_answer, capacity_available, cycle_over, format_outputs, needs_run_end, review_end,
+};
 use crate::board::BoardService;
 use crate::board::model::{
     BoardActor, BoardError, CardChange, CardDraft, CardPriority, CardStartMode, CardStatus,
@@ -718,7 +720,35 @@ fn review_verdict_must_explicitly_accept() {
         review_end(RunEnd::Succeeded {
             result: Some(r#"{"accepted":false,"summary":"missing numbers","rework":"2, #5"}"#.into())
         }),
-        RunEnd::Rejected { summary, cards } if summary.contains("missing numbers") && cards == [2, 5]
+        RunEnd::Rejected(remarks) if remarks.summary == "missing numbers" && remarks.cards == [2, 5]
+    ));
+    let RunEnd::Rejected(remarks) = review_end(RunEnd::Succeeded {
+        result: Some(
+            "accepted: false\nsummary: not yet\nrework: #2: no sources\nadd 3 links\n- card 5: wrong sum".into(),
+        ),
+    }) else {
+        panic!("the review rejects");
+    };
+    assert_eq!(
+        remarks.cards,
+        [2, 5],
+        "numbers inside a remark name no card"
+    );
+    assert_eq!(remarks.notes[0].text, "no sources\nadd 3 links");
+    assert_eq!(remarks.notes[1].text, "wrong sum");
+    assert!(matches!(
+        review_end(RunEnd::Succeeded {
+            result: Some(r#"{"accepted":false,"summary":"s","rework":"answer: keep the prices"}"#.into())
+        }),
+        RunEnd::Rejected(remarks)
+            if remarks.answer && remarks.cards.is_empty() && remarks.summary.contains("keep the prices")
+    ));
+    assert!(matches!(
+        accepted_answer(
+            RunEnd::Succeeded { result: Some("checked".into()) },
+            Some("The whole plan".into())
+        ),
+        RunEnd::Succeeded { result: Some(text) } if text.starts_with("The whole plan") && text.ends_with("checked")
     ));
     assert!(matches!(
         review_end(RunEnd::Succeeded {
