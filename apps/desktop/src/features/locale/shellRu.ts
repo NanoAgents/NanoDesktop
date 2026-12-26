@@ -185,7 +185,7 @@ export const shellRu: Readonly<Record<string, string>> = {
   "Skip to main content": "Перейти к основному содержимому",
   "Small": "Мелкий",
   "Start chat": "Начать чат",
-  "Step lists": "Списки шагов",
+  "Pipeline steps": "Шаги конвейера",
   "Stop": "Стоп",
   "Stop agent process": "Остановить процесс агента",
   "Allow Computer Use in this chat": "Разрешить управление компьютером в этом чате",

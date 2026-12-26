@@ -147,7 +147,7 @@
     if (cloudShown) return $t('Nano Cloud');
     const route = store.route;
     if (route.name === 'chat') return store.selectedSession?.title || $t('Chat');
-    if (route.name === 'pipelines') return $t(({ systems: 'Pipelines', runs: 'Runs', schedules: 'Automations', agents: 'Agents', teams: 'Teams', pipelines: 'Step lists' })[route.section]);
+    if (route.name === 'pipelines') return $t(({ systems: 'Pipelines', runs: 'Runs', schedules: 'Automations', agents: 'Agents', teams: 'Teams', pipelines: 'Pipeline steps' })[route.section]);
     return $t(({ home: 'New chat', inbox: 'Inbox', history: 'Session history', board: 'Board', team: 'Team', swarm: 'Swarms', settings: 'Settings' })[route.name]);
   });
   let paletteOpen = $state(false);
@@ -561,7 +561,7 @@
             <Button size="sm" variant="ghost" onclick={() => void store.retryCatalog()}>{$t('Retry')}</Button>
           </div>
         {/if}
-        {#if !cloudShown && !remotePhone?.current && (store.route.name === 'home' || store.route.name === 'chat') && lazyViews.loaded.tabs}
+        {#if !cloudShown && !remotePhone?.current && (store.route.name === 'home' || store.route.name === 'chat' || store.route.name === 'board') && lazyViews.loaded.tabs}
           {@const TabStrip = lazyViews.loaded.tabs}
           <TabStrip />
         {/if}

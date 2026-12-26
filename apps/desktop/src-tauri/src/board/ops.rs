@@ -18,7 +18,7 @@ use super::model::{
     CommentMention, MAX_ACTIVITY_PER_CARD, MAX_CARD_DESCRIPTION_BYTES, MAX_CARD_TITLE_CHARS,
     MAX_CARDS, MAX_COMMENT_BYTES, MAX_COMMENTS_PER_CARD, MAX_LABEL_CHARS, MAX_LABELS_PER_CARD,
     MAX_PENDING, MAX_RESOLVED_PROPOSALS, PendingStart, ProposalStatus, QueuedStartRecord,
-    ReleaseReason, RunOutcome,
+    ReleaseReason, ReviewRemarks, RunOutcome,
 };
 use super::store::{BoardStore, FileBoardStore, workspace_directory_name};
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
@@ -45,8 +45,11 @@ const RUN_TEXT_COMMENTS: usize = 5;
 const MAX_TURN_KEYS: usize = 4096;
 /// Seconds between two automatic run starts of one card.
 pub(crate) const START_COOLDOWN_SECONDS: i64 = 60;
-/// Longest run result copied into a card comment, in UTF-8 bytes.
-pub(crate) const MAX_RUN_RESULT_BYTES: usize = 4 * 1024;
+/// Longest run result copied into a card comment, in UTF-8 bytes: with its
+/// heading it stays under `MAX_COMMENT_BYTES`.
+pub(crate) const MAX_RUN_RESULT_BYTES: usize = 15 * 1024;
+/// Longest failure description copied into a card comment, in UTF-8 bytes.
+const MAX_RUN_FAILURE_BYTES: usize = 4 * 1024;
 /// Most starts waiting for a concurrency slot per board.
 const MAX_QUEUED_STARTS: usize = 500;
 
@@ -220,6 +223,12 @@ pub(crate) enum RunEnd {
     Failed {
         reason: String,
     },
+    /// The director's review did not accept the results. `cards`: the numbers
+    /// it wants redone; empty means all of them.
+    Rejected {
+        summary: String,
+        cards: Vec<u64>,
+    },
     Cancelled,
 }
 
@@ -227,7 +236,7 @@ impl RunEnd {
     pub(crate) fn outcome(&self) -> RunOutcome {
         match self {
             Self::Succeeded { .. } => RunOutcome::Succeeded,
-            Self::Failed { .. } => RunOutcome::Failed,
+            Self::Failed { .. } | Self::Rejected { .. } => RunOutcome::Failed,
             Self::Cancelled => RunOutcome::Cancelled,
         }
     }
@@ -975,6 +984,9 @@ impl BoardService {
                 );
                 touch(card, now);
                 let text = card_task_text(card);
+                if super::cycle::has_auto_parent(board, card_id) {
+                    super::cycle::on_card_changed(board, card_id, now)?;
+                }
                 board
                     .pending_starts
                     .retain(|pending| pending.card_id != card_id);
@@ -1288,6 +1300,12 @@ impl BoardService {
                     },
                     false,
                 );
+                if let RunEnd::Rejected { summary, cards } = end {
+                    card.review_remarks = Some(ReviewRemarks {
+                        summary: summary.clone(),
+                        cards: cards.clone(),
+                    });
+                }
                 touch(card, now);
             } else {
                 return Ok(false);
@@ -1697,7 +1715,11 @@ pub(crate) fn run_end_comment(end: &RunEnd, teammate_handle: Option<&str>) -> Op
         }),
         RunEnd::Failed { reason } => Some(truncate_bytes(
             format!("{who} failed: {reason}"),
-            MAX_RUN_RESULT_BYTES,
+            MAX_RUN_FAILURE_BYTES,
+        )),
+        RunEnd::Rejected { summary, .. } => Some(truncate_bytes(
+            format!("{who} asked for changes:\n\n{summary}"),
+            MAX_RUN_FAILURE_BYTES,
         )),
         RunEnd::Cancelled => None,
     }
@@ -1992,6 +2014,8 @@ pub(crate) fn create_in(
     let order = next_order(board, status, None);
     let mut card = Card {
         review_sources: None,
+        review_round: None,
+        review_remarks: None,
         id: id.clone(),
         number,
         title,
@@ -2387,7 +2411,7 @@ pub(crate) fn release_in(
     Ok(true)
 }
 
-fn add_pending_start(
+pub(crate) fn add_pending_start(
     board: &mut Board,
     card_id: &str,
     teammate_id: &str,
@@ -2789,19 +2813,31 @@ pub(crate) fn card_task_text(card: &Card) -> String {
         text.push_str(&card.description);
         text.push('\n');
     }
-    let start = card.comments.len().saturating_sub(RUN_TEXT_COMMENTS);
-    if start < card.comments.len() {
-        text.push_str("\nRecent comments:\n");
-        for comment in &card.comments[start..] {
-            text.push_str(&format!(
-                "- {} ({}): {}\n",
-                actor_label(&comment.actor),
-                comment.created_at,
-                comment.body
-            ));
+    // The newest comment says what to do now (a review's remarks), so older
+    // comments and the end of a huge description give way to it.
+    const HEADING: &str = "\nRecent comments:\n";
+    let mut recent = Vec::new();
+    let mut size = HEADING.len();
+    for comment in card.comments.iter().rev().take(RUN_TEXT_COMMENTS) {
+        let line = format!(
+            "- {} ({}): {}\n",
+            actor_label(&comment.actor),
+            comment.created_at,
+            comment.body
+        );
+        if size + line.len() > MAX_INPUT_TEXT_BYTES * 3 / 4 {
+            break;
         }
+        size += line.len();
+        recent.push(line);
     }
-    truncate_bytes(text, MAX_INPUT_TEXT_BYTES)
+    if recent.is_empty() {
+        return truncate_bytes(text, MAX_INPUT_TEXT_BYTES);
+    }
+    let mut text = truncate_bytes(text, MAX_INPUT_TEXT_BYTES - size);
+    text.push_str(HEADING);
+    text.extend(recent.into_iter().rev());
+    text
 }
 
 pub(crate) fn truncate_bytes(mut text: String, limit: usize) -> String {

@@ -3,7 +3,7 @@ import { render } from 'svelte/server';
 import { createPiHistoryClient, piHistoryError, type PiHistoryClient } from '../../host-api/piHistoryClient';
 import type { LabHost } from '../../host-api/lab/labHost';
 import { labHost } from '../../host-api/lab/labTestKit';
-import type { SessionCatalogSnapshot, TimelinePage } from '../../host-api/types';
+import type { SessionCatalogEvent, SessionCatalogSnapshot, TimelinePage } from '../../host-api/types';
 import { flatTree } from '../../host-api/lab/scenarios/demoPiHistory';
 import { PiHistoryStore } from './historyStore.svelte';
 import SessionBranches from './SessionBranches.svelte';
@@ -65,6 +65,27 @@ describe('PiHistoryStore over the UI Lab host', () => {
     expect(history.otherResults.map((result) => result.title)).toEqual(['Walk through the orchestration store migration']);
     history.setQuery('');
     expect(history.otherResults).toHaveLength(0);
+    history.dispose();
+  });
+
+  it('clears a failed refresh when a later pass succeeds', async () => {
+    let emit: (event: SessionCatalogEvent) => void = () => {};
+    const snapshot = (sequence: number, freshness: 'current' | 'degraded'): SessionCatalogSnapshot =>
+      ({ protocol: 7, scope: 'personal', sequence, freshness, sessions: [] });
+    const client: PiHistoryClient = {
+      catalog: async () => snapshot(1, 'current'),
+      refresh: async () => snapshot(2, 'degraded'),
+      page: () => new Promise(() => {}),
+      search: async () => [],
+      listenCatalog: async (handler) => { emit = handler; return () => {}; },
+      listenRootHints: async () => () => {},
+    };
+    const history = new PiHistoryStore(client);
+    await history.start();
+    await history.open({ kind: 'personal' });
+    await until(() => history.refreshError !== undefined);
+    emit({ protocol: 7, kind: 'snapshot', snapshot: snapshot(3, 'current') });
+    expect(history.refreshError).toBeUndefined();
     history.dispose();
   });
 

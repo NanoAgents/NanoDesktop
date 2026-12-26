@@ -1199,11 +1199,25 @@ fn scheduled_director_handoff_deduplicates_and_does_not_wake_self() {
     let coded = json_of(&coded);
     assert_eq!(coded["ok"], true);
     let coded_number = coded["card"]["number"].as_u64().unwrap();
+    let other_task = service.apply_agent_operation(
+        &ctx,
+        BoardToolOperation::Handoff {
+            handle: "reviewer".into(),
+            title: "[GROW-1] Draft launch video".into(),
+            description: None,
+            priority: None,
+        },
+    );
+    assert_eq!(
+        json_of(&other_task)["ok"],
+        false,
+        "a different task under a taken code is refused, not merged"
+    );
     let coded_retry = service.apply_agent_operation(
         &ctx,
         BoardToolOperation::Handoff {
             handle: "reviewer".into(),
-            title: "[ grow-1 ]  Completely reworded title".into(),
+            title: "[ grow-1 ]  draft launch Copy".into(),
             description: None,
             priority: None,
         },
@@ -1215,7 +1229,7 @@ fn scheduled_director_handoff_deduplicates_and_does_not_wake_self() {
     assert_eq!(
         board.cards.len(),
         cards_before + 1,
-        "the explicit task code is the idempotency key"
+        "the same task under its code is one card"
     );
     assert_eq!(board.pending_starts.len(), 2);
     let cards_before_self = board.cards.len();
@@ -1310,7 +1324,7 @@ fn scheduled_director_handoff_starts_atomically_recovers_and_protects_live_child
         &ctx,
         BoardToolOperation::Handoff {
             handle: "doer".into(),
-            title: "[task-1] Reworded title".into(),
+            title: "[task-1]  publish POST".into(),
             description: None,
             priority: None,
         },
@@ -1327,7 +1341,7 @@ fn scheduled_director_handoff_starts_atomically_recovers_and_protects_live_child
         &ctx,
         BoardToolOperation::Handoff {
             handle: "doer".into(),
-            title: "[TASK-1] Publish post final".into(),
+            title: "[TASK-1] Publish post".into(),
             description: None,
             priority: None,
         },
@@ -1353,7 +1367,7 @@ fn scheduled_director_handoff_starts_atomically_recovers_and_protects_live_child
         &ctx,
         BoardToolOperation::Handoff {
             handle: "doer".into(),
-            title: "[TASK-1] Publish post final".into(),
+            title: "[TASK-1] Publish post".into(),
             description: None,
             priority: None,
         },
@@ -1368,7 +1382,7 @@ fn scheduled_director_handoff_starts_atomically_recovers_and_protects_live_child
         &ctx,
         BoardToolOperation::Handoff {
             handle: "other".into(),
-            title: "[TASK-1] Publish post final".into(),
+            title: "[TASK-1] Publish post".into(),
             description: None,
             priority: None,
         },

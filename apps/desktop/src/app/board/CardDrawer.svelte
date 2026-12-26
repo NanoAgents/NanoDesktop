@@ -33,6 +33,8 @@
   import type { BoardStore } from './boardStore.svelte';
   import { cardByNumber, isClosed, operationCopy, PRIORITIES, PRIORITY_LABEL, STATUS_LABEL } from './boardModel';
   import CardTimeline from './CardTimeline.svelte';
+  import { ownDescription } from './hostText';
+  import { liveRunOf, situationOf } from './situation';
 
   interface Props {
     board: BoardStore;
@@ -40,8 +42,12 @@
     workspaceId: string;
     onClose: () => void;
     onAnnounce: (text: string) => void;
+    /** What its run does this second. */
+    activityOf: (card: CardV1) => string;
+    /** An unsaved text is in the drawer. */
+    onDirty: (dirty: boolean) => void;
   }
-  let { board, card, workspaceId, onClose, onAnnounce }: Props = $props();
+  let { board, card, workspaceId, onClose, onAnnounce, activityOf, onDirty }: Props = $props();
 
   const store = useWorkspace();
   const team = $derived(teammates.list(workspaceId));
@@ -55,7 +61,9 @@
   const runs = $derived(card.links.filter((link): link is RunLink => link.kind === 'run'));
   const blockers = $derived(card.blockedBy.map((id) => board.card(id)).filter((item): item is CardV1 => item !== undefined));
   const parent = $derived(board.card(card.parentId ?? undefined));
-  const liveRun = $derived(card.claim?.runId);
+  const liveRun = $derived(liveRunOf(card));
+  const situation = $derived(board.board && situationOf(board.board, card, handleOf));
+  const can = (kind: string): boolean => situation?.actions.some((action) => action.kind === kind) === true;
 
   let title = $state('');
   let description = $state('');
@@ -82,14 +90,18 @@
       syncedRevision = next.revision;
       title = next.title;
       labels = next.labels.join(', ');
-      if (!sameCard || description === savedDescription) description = next.description;
-      savedDescription = next.description;
+      if (!sameCard || description === savedDescription) description = ownDescription(next.description);
+      savedDescription = ownDescription(next.description);
     });
   });
-  const descriptionDirty = $derived(description !== card.description);
+  const descriptionDirty = $derived(description !== ownDescription(card.description));
+
+  let commentDraft = $state(false);
+  $effect(() => onDirty(descriptionDirty || commentDraft));
 
   onMount(() => {
     void tick().then(() => heading?.focus());
+    return () => onDirty(false);
   });
 
   async function act(action: () => Promise<unknown>, failure: string, success: string | undefined = undefined): Promise<boolean> {
@@ -379,13 +391,23 @@
         </Button>
         <Button size="sm" variant="ghost" onclick={() => void act(() => board.resolvePendingStart(pendingStart.id, false), 'Could not dismiss the start')} disabled={busy || store.safeMode}>{$t('Dismiss')}</Button>
       {:else if card.claim}
-        <p class="runbar__text">{liveRun ? $t('A run of {0} is working on it.', [handleOf(assignee?.id)]) : $t('The card is claimed.')}</p>
+        <p class="runbar__text">{liveRun ? activityOf(card) || (situation && $t(situation.text, [...situation.params])) : $t('The card is claimed.')}</p>
         {#if liveRun}<Button size="sm" variant="ghost" onclick={() => openRun(liveRun)}>{$t('Open run')}</Button>{/if}
         <Button size="sm" onclick={() => void act(() => board.releaseClaim(card.id), 'Could not release the claim', $t('Released #{0}', [card.number]))} disabled={busy || store.safeMode}>
           {#snippet leading()}<LockOpen size={13} />{/snippet}{liveRun ? $t('Stop run') : $t('Release claim')}
         </Button>
+      {:else if liveRun}
+        <p class="runbar__text">{activityOf(card) || (situation && $t(situation.text, [...situation.params]))}</p>
+        <Button size="sm" variant="ghost" onclick={() => openRun(liveRun)}>{$t('Open run')}</Button>
       {:else if assignee && !closed}
-        <Button size="sm" variant="primary" onclick={() => void act(() => board.startRun(card.id), 'Could not start the run', $t('Started a run for #{0}', [card.number]))} disabled={busy || store.safeMode}>
+        {#if situation}<p class="runbar__text">{$t(situation.text, [...situation.params])}</p>{/if}
+        {#if can('accept')}
+          <Button size="sm" variant="primary" onclick={() => void act(() => board.moveCard(card.id, 'done'), 'Could not update the card')} disabled={busy || store.safeMode}>{$t('Accept')}</Button>
+        {/if}
+        {#if can('return')}
+          <Button size="sm" onclick={() => void act(() => board.returnWork(card.id), 'Could not update the card')} disabled={busy || store.safeMode}>{$t('Return for rework')}</Button>
+        {/if}
+        <Button size="sm" variant={situation && !can('run') ? 'ghost' : 'primary'} onclick={() => void act(() => board.startRun(card.id), 'Could not start the run', $t('Started a run for #{0}', [card.number]))} disabled={busy || store.safeMode}>
           {#snippet leading()}<Play size={13} />{/snippet}{$t('Start run')}
         </Button>
       {/if}
@@ -405,7 +427,7 @@
     {/each}
 
     {#if remoteMode}
-      {#if card.description}<p class="summary-description">{card.description}</p>{/if}
+      {#if ownDescription(card.description)}<p class="summary-description">{card.description}</p>{/if}
       {#if card.labels.length}
         <ul class="chips" aria-label={$t('Labels')}>{#each card.labels as label}<li class="chip">{label}</li>{/each}</ul>
       {/if}
@@ -416,7 +438,7 @@
     </label>
     {#if descriptionDirty}
       <div class="inline-actions">
-        <Button size="sm" variant="ghost" onclick={() => (description = card.description)}>{$t('Discard')}</Button>
+        <Button size="sm" variant="ghost" onclick={() => (description = ownDescription(card.description))}>{$t('Discard')}</Button>
         <Button size="sm" variant="primary" onclick={() => void patch({ description })} loading={busy}>{$t('Save description')}</Button>
       </div>
     {/if}
@@ -522,6 +544,7 @@
           disabled={store.safeMode}
           {busy}
           onSubmit={comment}
+          onDraft={(draft) => (commentDraft = draft)}
         />
       {/if}
     </section>

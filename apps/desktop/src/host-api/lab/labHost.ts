@@ -3,7 +3,7 @@ import { attentionHandlers } from './attentionFake';
 import { backgroundHandlers } from './backgroundFake';
 import { operatorAccessHandlers } from './operatorAccessFake';
 import { interactiveAnswersHandlers } from './interactiveAnswersFake';
-import { boardHandlers, createLabBoards, seedLabBoard } from './boardFake';
+import { boardHandlers, createLabBoards, seedLabBoard, seedLabCycle } from './boardFake';
 import { acpHandlers } from './acpFake';
 import { appUpdateHandlers, updateScenarioFromSearch, type LabUpdateScenario } from './appUpdateFake';
 import { classicHandlers } from './classicFake';
@@ -61,6 +61,8 @@ import { workspaceHandlers } from './workspaceFake';
  * file or makes a network request. Pick a scenario with `?lab=<name>`.
  */
 export interface LabHostOptions {
+  /** Seeds a director's cycle at work on the demo board. */
+  boardCycle?: boolean;
   /** Defaults to `?lab=` in the page URL, then `demo`. */
   readonly scenario?: LabScenarioName;
   /** Timer seam for tests (fake timers work with the default too). */
@@ -152,7 +154,7 @@ function startActivity(activity: readonly SeedActivity[], runtime: LabSessions, 
  * and an enabled board (the piui folder's definitions stay as other suites
  * expect them); other scenarios start without boards.
  */
-function seedBoards(runtime: LabSessions, team: ReturnType<typeof createLabTeam>, boards: ReturnType<typeof createLabBoards>): void {
+function seedBoards(runtime: LabSessions, team: ReturnType<typeof createLabTeam>, boards: ReturnType<typeof createLabBoards>, cycle: boolean): void {
   const { state } = runtime;
   if (state.scenario !== 'demo' && state.scenario !== 'safe') return;
   const trusted = state.projects.filter((item) => !item.personal && !item.missing && item.trustState === 'trusted');
@@ -162,6 +164,7 @@ function seedBoards(runtime: LabSessions, team: ReturnType<typeof createLabTeam>
   const session = [...state.sessions.values()].find((record) => record.workspaceId === project.id && record.runId === undefined);
   const run = state.orchestration.get(project.id)?.runs[0];
   seedLabBoard(runtime, team, boards, project.id, { sessionId: session?.id, runId: run?.id });
+  if (cycle) seedLabCycle(runtime, team, boards, project.id);
 }
 
 export function createLabHost(options: LabHostOptions = {}): LabHost {
@@ -223,7 +226,8 @@ export function createLabHost(options: LabHostOptions = {}): LabHost {
   const scheduler = new LabRunScheduler(runtime, bus);
   const team = createLabTeam();
   const boards = createLabBoards();
-  seedBoards(runtime, team, boards);
+  // `?board=cycle`: a director's cycle at work, up to a rejected and an accepted review.
+  seedBoards(runtime, team, boards, options.boardCycle ?? (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('board') === 'cycle'));
   const fusion = createLabFusion(runtime, bus, {
     codexSandbox: typeof window === 'undefined' ? true : codexSandboxFromSearch(window.location.search),
   });

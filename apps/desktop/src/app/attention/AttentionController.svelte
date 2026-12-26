@@ -1,13 +1,16 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { attentionHost, type AttentionClient } from '../../host-api/attentionClient';
+  import { useTranslation } from '../../features/locale/context';
+  import { toasts } from '../../lib/ui/toast.svelte';
   import { fusionMembership } from '../fusion/fusionMembership.svelte';
   import { remoteMode } from '../nano/remoteMode';
   import { sessionLinks } from '../links/sessionLinks.svelte';
   import { lazyTail } from '../tail/lazyTail.svelte';
   import { useWorkspace } from '../shell/context';
   import { attention } from './attention.svelte';
-  import { evaluateAttention, snapshotOf, type AttentionSnapshot, type RuleApproval, type RuleSession, type RuleTail } from './attentionRules';
+  import { evaluateAttention, snapshotOf, type AttentionRaise, type AttentionSnapshot, type RuleApproval, type RuleSession, type RuleTail } from './attentionRules';
+  import { AttentionToast, type SignalSource } from './attentionToast';
   import { orchestrationHost } from '../../host-api/orchestrationClient';
   import { lazyPipelines } from '../chatPipelines/lazyPipelines.svelte';
   import { RUN_KEY, watchRuns } from './runWatch';
@@ -22,6 +25,8 @@
   let { client = attentionHost }: Props = $props();
 
   const store = useWorkspace();
+  const t = useTranslation();
+  const line = new AttentionToast(toasts);
 
   const readFocus = (): boolean => document.visibilityState === 'visible' && document.hasFocus();
   let focused = $state(readFocus());
@@ -84,13 +89,23 @@
       isReviewer: (id) => lazyTail.code?.tails.isReviewer(id) === true,
     });
     previous = current;
-    announce(attention.apply(verdict).length, isFocused);
+    const news = attention.apply(verdict);
+    // A chat on screen needs no line, even when the window is behind another one.
+    announce(news.length, isFocused, news.filter((item) => !attention.visible.has(item.sessionId)).map(chatSource));
   }
 
-  function announce(news: number, isFocused: boolean): void {
+  function chatSource({ sessionId, kind }: AttentionRaise): SignalSource {
+    const title = store.catalog.sessions.find((session) => session.id === sessionId)?.title;
+    return { key: sessionId, kind, name: title || $t('A chat'), open: () => void store.openSession(sessionId) };
+  }
+
+  function announce(news: number, isFocused: boolean, unshown: readonly SignalSource[]): void {
     if (news > 0) {
-      // One sound per burst, however many chats changed in this tick.
-      if (attention.settings.sound) void playSound(attention.settings.soundId, attention.settings.volume);
+      // One sound per burst, however many chats changed in this tick; the line says whose it was.
+      if (attention.settings.sound) {
+        void playSound(attention.settings.soundId, attention.settings.volume);
+        line.add(unshown, isFocused, $t);
+      }
       if (attention.settings.flash && !isFocused) flashPending = true;
     }
     schedule();
@@ -108,10 +123,16 @@
     return [route.sessionId, ...store.shownSessions].some((id) => chats[id]?.runs.some((entry) => entry.runId === runId));
   }
   if (!remoteMode) {
-    onMount(() => watchRuns(orchestrationHost, ({ id }, kind) => {
+    onMount(() => watchRuns(orchestrationHost, ({ id, workspaceId }, kind, name) => {
       const key = RUN_KEY + id;
       if (kind === undefined || (focused && runShown(id))) attention.markSeen(key);
-      else announce(attention.apply({ raised: [{ sessionId: key, kind }], cleared: [key] }).length, focused);
+      else {
+        const news = attention.apply({ raised: [{ sessionId: key, kind }], cleared: [key] });
+        const unshown = runShown(id) ? [] : news.map((item): SignalSource => ({
+          key, kind: item.kind, name: name || $t('Untitled pipeline'), open: () => store.openRun(workspaceId, id),
+        }));
+        announce(news.length, focused, unshown);
+      }
     }));
   }
   $effect(() => {
@@ -133,6 +154,12 @@
     const shown = route.name === 'chat' ? [route.sessionId, ...store.shownSessions] : [];
     const isFocused = focused;
     untrack(() => observe(sessions, approvals, loaded, tails, shown, isFocused));
+  });
+
+  // A source the person has seen leaves the line.
+  $effect(() => {
+    const waiting = new Set(attention.unseen.keys());
+    untrack(() => line.retire((key) => waiting.has(key)));
   });
 
   // Turning the badge on or off, or clearing a chat, changes the number without a new observation.

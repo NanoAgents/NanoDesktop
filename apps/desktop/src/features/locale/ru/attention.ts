@@ -14,4 +14,5 @@ export const attentionRu: Readonly<Record<string, string>> = {
   'A chat finishes its turn': 'чат закончил ответ',
   'A chat needs an approval or an answer': 'чату нужно разрешение или ответ',
   'A chat fails': 'чат завершился ошибкой',
+  'and {0} more': 'и ещё {0}',
 };

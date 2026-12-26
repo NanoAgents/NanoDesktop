@@ -305,6 +305,9 @@ const DIRECTOR_SELF_FORBIDDEN: BoardError = BoardError::Forbidden(
 const DIRECTOR_REVIEW_FORBIDDEN: BoardError = BoardError::Forbidden(
     "This scheduled director cannot move an unfinished or failed task to review.",
 );
+const DIRECTOR_CODE_TAKEN: BoardError = BoardError::Invalid(
+    "Another card of this cycle already uses this [code] with a different title, and nothing was created. For a separate task, call again with its own code, for example [2]. To continue the same task, use the number of its card.",
+);
 const DUPLICATE_HINT: &str = "Similar open cards exist. Update or comment on one of them, or call create again with confirmNew: true only for a distinct deliverable.";
 
 fn need(allowed: bool) -> Result<(), BoardError> {
@@ -419,9 +422,11 @@ fn normalized_title(title: &str) -> String {
 
 /// Stable per-cycle idempotency key of a director child. An explicit task
 /// code prefix `[code]` at the start of the title is normalized
-/// (case-insensitive, whitespace collapsed) and used alone, so rewording the
-/// rest of the title still finds the same child. Without a prefix the
-/// normalized title is the documented fallback key.
+/// (case-insensitive, whitespace collapsed). Without a prefix the normalized
+/// title is the key.
+///
+/// A code names one task: a second title under a taken code is refused, never
+/// silently folded into the first card.
 fn cycle_task_key(title: &str) -> String {
     let trimmed = title.trim();
     if let Some(rest) = trimmed.strip_prefix('[')
@@ -433,6 +438,16 @@ fn cycle_task_key(title: &str) -> String {
         }
     }
     format!("title:{}", normalized_title(trimmed))
+}
+
+/// What a director child is called without its code and case.
+fn cycle_task_name(title: &str) -> String {
+    let trimmed = title.trim();
+    let name = trimmed
+        .strip_prefix('[')
+        .and_then(|rest| rest.split_once(']'))
+        .map_or(trimmed, |(_, name)| name);
+    normalized_title(name)
 }
 
 fn director_actor(actor: &BoardActor) -> Option<(&str, &str)> {
@@ -543,17 +558,16 @@ fn find_or_create_director_child_in(
     };
     let title = validate_title(&draft.title)?;
     let key = cycle_task_key(&title);
-    if let Some(existing) = board
-        .cards
-        .iter()
-        .find(|card| {
-            card.parent_id.as_deref() == Some(root_id)
-                && created_by_run(card, run_id)
-                && cycle_task_key(&card.title) == key
-        })
-        .map(|card| card.id.clone())
-    {
-        return Ok((existing, false));
+    if let Some(existing) = board.cards.iter().find(|card| {
+        card.parent_id.as_deref() == Some(root_id)
+            && created_by_run(card, run_id)
+            && cycle_task_key(&card.title) == key
+    }) {
+        return if cycle_task_name(&existing.title) == cycle_task_name(&title) {
+            Ok((existing.id.clone(), false))
+        } else {
+            Err(DIRECTOR_CODE_TAKEN)
+        };
     }
     let children = board
         .cards

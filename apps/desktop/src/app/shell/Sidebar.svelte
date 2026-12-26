@@ -17,7 +17,7 @@
   import { t, language } from '../../features/locale/language';
   import { isLinux } from '../../lib/ui/platform';
   import { placements } from '../worktrees/placements.svelte';
-  import { IconButton, StatusDot, Skeleton, type Status } from '../../lib/ui';
+  import { IconButton, StatusDot, Skeleton, Tooltip, type Status } from '../../lib/ui';
   import type { WorkspaceSession, WorkspaceSummary } from '../../../../../contracts/workspace-v15';
   import { SWARM_RUN_PREFIX } from '../../../../../contracts/swarm-v2';
   import type { ProjectDialogRequest } from '../projects/projectActions';
@@ -505,15 +505,20 @@
           <button type="button" class="tiny-action" aria-label={$t('Options for {0}', [name])} disabled><Ellipsis size={14} /></button>
         {/if}
         {#if !workspace.personal && boards?.enabled(workspace.id) && (!interfaceMode.hides('board') || (route.name === 'board' && route.workspaceId === workspace.id))}
-          <button
-            type="button"
-            class="tiny-action"
-            aria-label={$t('Board of {0}', [name])}
-            aria-current={route.name === 'board' && route.workspaceId === workspace.id ? 'page' : undefined}
-            onclick={() => go(() => { store.selectWorkspace(workspace.id); store.navigate({ name: 'board', workspaceId: workspace.id }); })}
-          >
-            <KanbanSquare size={13} />
-          </button>
+          <Tooltip content={$t('Board of {0}', [name])}>
+            {#snippet trigger(props)}
+              <button
+                {...props}
+                type="button"
+                class="tiny-action"
+                aria-label={$t('Board of {0}', [name])}
+                aria-current={route.name === 'board' && route.workspaceId === workspace.id ? 'page' : undefined}
+                onclick={() => go(() => { store.selectWorkspace(workspace.id); store.navigate({ name: 'board', workspaceId: workspace.id }); })}
+              >
+                <KanbanSquare size={13} />
+              </button>
+            {/snippet}
+          </Tooltip>
         {/if}
       </div>
       <IconButton

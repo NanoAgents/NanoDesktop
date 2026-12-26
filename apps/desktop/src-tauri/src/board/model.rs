@@ -361,6 +361,12 @@ pub struct Card {
     /// A director must review the exact successful worker executions before closure.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub review_sources: Option<Vec<String>>,
+    /// How many times the director's review sent work back in this cycle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_round: Option<u8>,
+    /// What the director's review did not accept, until the work is returned.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub review_remarks: Option<ReviewRemarks>,
     pub id: String,
     pub number: u64,
     pub title: String,
@@ -454,6 +460,14 @@ pub struct PendingStart {
 
 /// A run start waiting for a free concurrency slot (`QueuedStartV1`).
 /// Stored in arrival order; starts in card priority order, then age.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ReviewRemarks {
+    pub summary: String,
+    /// The numbers of the cards to redo; empty means all of them.
+    pub cards: Vec<u64>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct QueuedStartRecord {
@@ -590,6 +604,10 @@ pub enum BoardCommandV1 {
         pending_start_id: String,
         accept: bool,
     },
+    ReturnWork {
+        workspace_id: String,
+        card_id: String,
+    },
     ReleaseClaim {
         workspace_id: String,
         card_id: String,
@@ -634,6 +652,7 @@ impl BoardCommandV1 {
             | Self::Assign { workspace_id, .. }
             | Self::StartRun { workspace_id, .. }
             | Self::ResolvePendingStart { workspace_id, .. }
+            | Self::ReturnWork { workspace_id, .. }
             | Self::ReleaseClaim { workspace_id, .. }
             | Self::LinkSession { workspace_id, .. }
             | Self::UnlinkSession { workspace_id, .. }

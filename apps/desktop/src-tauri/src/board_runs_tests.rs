@@ -716,9 +716,9 @@ fn review_verdict_must_explicitly_accept() {
     ));
     assert!(matches!(
         review_end(RunEnd::Succeeded {
-            result: Some(r#"{"accepted":false,"summary":"missing numbers"}"#.into())
+            result: Some(r#"{"accepted":false,"summary":"missing numbers","rework":"2, #5"}"#.into())
         }),
-        RunEnd::Failed { reason } if reason.contains("missing numbers")
+        RunEnd::Rejected { summary, cards } if summary.contains("missing numbers") && cards == [2, 5]
     ));
     assert!(matches!(
         review_end(RunEnd::Succeeded {

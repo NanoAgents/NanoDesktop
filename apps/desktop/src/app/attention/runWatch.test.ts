@@ -32,6 +32,20 @@ describe('attention of pipeline runs', () => {
     expect(heard).toEqual([undefined, 'decision', undefined, 'finished']);
   });
 
+  it('names the run it speaks about', async () => {
+    const names: (string | undefined)[] = [];
+    let emit: Change = () => undefined;
+    const client = {
+      listen: async (handler: Change) => { emit = handler; return () => undefined; },
+      orchestration_get_run_v6: async () => ({ id: 'r', revision: 1, tasks: [], status: 'failed', definition: { pipeline: { name: 'Nightly' } } }),
+    } as unknown as Client;
+    watchRuns(client, (_run, _kind, name) => names.push(name), () => 0);
+    emit({ protocol: 6, type: 'runChanged', workspaceId: 'w', runId: 'r', revision: 1 });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(names).toEqual(['Nightly']);
+  });
+
   it('is silent about an old run and a sub-pipeline', async () => {
     const old = setup(Date.parse('2026-12-25T12:00:00Z'));
     await old.change({ status: 'failed', endedAt: '2026-12-25T09:00:00Z' });

@@ -1672,6 +1672,7 @@ fn board_review_run_is_created_once_from_worker_results_without_board_tool() {
             snapshot.workspace(WORKSPACE).expect("workspace"),
             run.id(),
             &[(1, text.into())],
+            &review_id(run.id(), 0),
         )
     };
     assert!(allowed(" ").is_err(), "a review needs every result");
@@ -1681,9 +1682,10 @@ fn board_review_run_is_created_once_from_worker_results_without_board_tool() {
         WORKSPACE,
         run.id(),
         &[(1, "Worker result with numbers".into())],
+        &review_id(run.id(), 0),
     )
     .expect("creates review run");
-    assert_eq!(review.id(), review_id(run.id()));
+    assert_eq!(review.id(), review_id(run.id(), 0));
     assert_eq!(review.status(), RunStatus::Running);
     assert!(
         review
@@ -1703,7 +1705,7 @@ fn board_review_run_is_created_once_from_worker_results_without_board_tool() {
     assert!(
         review
             .inputs()
-            .get("results")
+            .get("result_1")
             .and_then(|v| v.as_str())
             .is_some_and(|text| text.contains("Worker result with numbers"))
     );
@@ -1712,7 +1714,13 @@ fn board_review_run_is_created_once_from_worker_results_without_board_tool() {
         Some(RunTrigger::Board { card_id, teammate_id, .. })
             if card_id == &format!("automation-{}", run.id()) && teammate_id == &teammate.id
     ));
-    let duplicate = submit_review(&fixture.state, WORKSPACE, run.id(), &[(1, "Again".into())]);
+    let duplicate = submit_review(
+        &fixture.state,
+        WORKSPACE,
+        run.id(),
+        &[(1, "Again".into())],
+        &review_id(run.id(), 0),
+    );
     assert!(
         duplicate.is_err(),
         "the review run is created once per root run"

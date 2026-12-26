@@ -14,8 +14,9 @@
     /** What started the run (v6.3); nothing is shown for a person's manual start. */
     trigger: RunTrigger | undefined;
     onOpenRun: (runId: string) => void;
+    onOpenCard?: ((cardId: string) => void) | undefined;
   }
-  let { trigger, onOpenRun }: Props = $props();
+  let { trigger, onOpenRun, onOpenCard = undefined }: Props = $props();
 </script>
 
 {#if trigger}
@@ -40,7 +41,9 @@
       {/if}
     {:else if trigger.kind === 'board'}
       <KanbanSquare size={13} aria-hidden="true" />
-      <span>{$t('Started from a board card')}</span>
+      {@const card = trigger.cardId}
+      {#if onOpenCard}<button type="button" class="link" onclick={() => onOpenCard?.(card)}>{$t('Open on board')}</button>
+      {:else}<span>{$t('Started from a board card')}</span>{/if}
     {:else if trigger.kind === 'pipeline'}
       {@const parent = trigger.parentRunId}
       <Workflow size={13} aria-hidden="true" />

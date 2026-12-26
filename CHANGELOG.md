@@ -8,6 +8,23 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 No changes yet.
 
+## [0.3.49] - 2026-12-26
+
+### Board
+
+- The team is on the board: those at work stand out with what they do right now, and work flies from one to another.
+- The board opens as a tab beside the chats, and a run links to its card.
+- A card says why it stands still and has the button for the next step.
+- When a review rejects the results, the work goes back to the agents by itself; the second time you decide.
+- A director's tasks no longer merge into one card, and the reviewer reads whole answers.
+- Comments show formatted text. A click beside an open card closes it.
+
+### Fixes
+
+- Session history no longer reports a failed refresh while an agent is writing.
+- A notification sound comes with a line that names the chat or run.
+- "Step lists" left the menu; the pipeline library calls them "Pipeline steps".
+
 ## [0.3.48] - 2026-12-26
 
 ### Agent Swarm

@@ -15,7 +15,12 @@
   import TeammateAvatar from '../team/TeammateAvatar.svelte';
   import { boards } from './boardStore.svelte';
   import { boardIntents } from './intents.svelte';
-  import { COLLAPSIBLE, columnsOf, hasLiveRun, linkCount, orderAt, PRIORITY_LABEL, STATUS_LABEL, type BoardFilter } from './boardModel';
+  import { LiveRuns } from './liveRuns.svelte';
+  import { ACTION_LABEL, isReviewing, liveRunOf, situationOf, type SituationAction } from './situation';
+  import { teamScene, teamShapes, type TeamFigure } from './teamScene';
+  import TeamStage from './TeamStage.svelte';
+  import TeamBot from './TeamBot.svelte';
+  import { COLLAPSIBLE, columnsOf, linkCount, orderAt, PRIORITY_LABEL, STATUS_LABEL, type BoardFilter } from './boardModel';
   import { boardKey, clampFocus, focusOf, type BoardFocus, type KeyColumn } from './boardKeyboard';
   import { remoteMode } from '../nano/remoteMode';
   import BoardSettings from './BoardSettings.svelte';
@@ -41,6 +46,42 @@
   $effect(() => {
     if (board.board?.revision !== undefined) untrack(() => void teammates.load(workspaceId));
   });
+
+  // ---- the team at work -------------------------------------------------------
+
+  // svelte-ignore state_referenced_locally
+  const liveRuns = new LiveRuns(workspaceId, (id) => {
+    if (!store.snapshots[id]) void store.reconcileSession(id);
+  });
+  $effect(() => liveRuns.start());
+  const scene = $derived(board.board ? teamScene(board.board, team, Date.now()) : undefined);
+  const shapes = $derived(teamShapes(team));
+  $effect(() => {
+    const ids = (board.board?.cards ?? []).flatMap((card) => liveRunOf(card) ?? []);
+    untrack(() => liveRuns.follow(ids));
+  });
+  const activityOf = (card: CardV1): string => liveRuns.activity(liveRunOf(card), store.snapshots, $t);
+  const handleOf = (id: string | undefined): string => {
+    const teammate = teammates.get(workspaceId, id);
+    return teammate ? `@${teammate.handle}` : $t('a removed teammate');
+  };
+
+  /** A bot at work opens its card, one without work shows what it has. */
+  function selectFigure(figure: TeamFigure): void {
+    if (figure.card) open(figure.card);
+    else filter.teammate = filter.teammate === figure.teammate.id ? '' : figure.teammate.id;
+  }
+
+  async function act(card: CardV1, action: SituationAction): Promise<void> {
+    try {
+      if (action.kind === 'start') await board.resolvePendingStart(action.pendingStartId, true);
+      else if (action.kind === 'run') await board.startRun(card.id);
+      else if (action.kind === 'return') await board.returnWork(card.id);
+      else await board.moveCard(card.id, 'done');
+    } catch (error) {
+      toasts.error($t('Could not update the card'), $t(errorMessage(error)));
+    }
+  }
 
   let filter = $state<BoardFilter>({ text: '', teammate: '' });
   let expanded = $state<CardStatusV1[]>([]);
@@ -93,6 +134,14 @@
   function open(card: CardV1): void {
     focus = focusOf(keyColumns, card.id) ?? focus;
     store.navigate({ name: 'board', workspaceId, cardId: card.id });
+  }
+
+  let drawerDirty = $state(false);
+  /** A click beside the open card closes it; an unsaved text keeps it open. */
+  function clickBeside(event: MouseEvent): void {
+    if (!cardId || drawerDirty || !(event.target instanceof Element)) return;
+    if (event.target.closest('[data-card-id], button, input, select, a, form')) return;
+    store.navigate({ name: 'board', workspaceId });
   }
 
   function closeDrawer(): void {
@@ -257,8 +306,8 @@
   }
 </script>
 
-<!-- svelte-ignore a11y_no_noninteractive_element_interactions (The board's keyboard model handles keys bubbling from its cards.) -->
-<section class="board" aria-labelledby="board-title" onkeydown={keydown}>
+<!-- svelte-ignore a11y_no_noninteractive_element_interactions (The board's keyboard model handles keys bubbling from its cards; Escape closes the card too.) -->
+<section class="board" aria-labelledby="board-title" onkeydown={keydown} onclick={clickBeside}>
   <header class="head">
     <div class="head__title">
       <KanbanSquare size={18} aria-hidden="true" />
@@ -320,6 +369,9 @@
       </EmptyState>
     </div>
   {:else}
+    {#if scene && team.length > 0}
+      <TeamStage board={board.board} {scene} {activityOf} selectedId={openCard?.assignee ?? filter.teammate} onSelect={selectFigure} onOpenCard={open} />
+    {/if}
     <p id="board-keys" class="visually-hidden">{remoteMode ? $t('Use the arrow keys to browse cards, Enter to open and / to filter.') : $t('Arrows move between cards, Shift+Left or Right moves a card, Enter opens it, N adds a card and / filters.')}</p>
     <div class="columns" role="group" aria-labelledby="board-title" aria-describedby="board-keys" bind:this={columnsElement}>
       {#each columns as column (column.status)}
@@ -380,14 +432,17 @@
             >
               {#each column.cards as card (card.id)}
                 {@const assignee = assigneeOf(card)}
-                {@const live = hasLiveRun(card)}
+                {@const live = liveRunOf(card) !== undefined}
                 {@const waiting = pendingByCard.has(card.id)}
+                {@const situation = board.board && situationOf(board.board, card, handleOf)}
+                {@const steps = liveRuns.steps(card.claim?.runId)}
                 {@const links = linkCount(card)}
                 <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
                 <li
                   class="tile"
                   class:tile--current={cardId === card.id}
                   class:tile--dragging={dragging === card.id}
+                  class:tile--live={live}
                   data-card-id={card.id}
                   data-priority={card.priority}
                   tabindex={tabStop === card.id ? 0 : -1}
@@ -410,7 +465,9 @@
                       <StatusDot status="waiting" label={$t('Waiting for you to start a run')} />
                     {/if}
                     <span class="tile__spacer"></span>
-                    {#if assignee}
+                    {#if assignee && live}
+                      <TeamBot teammate={assignee} shape={shapes.get(assignee.id)} role={isReviewing(card) ? 'check' : 'work'} size={26} label={`@${assignee.handle}`} hop />
+                    {:else if assignee}
                       <TeammateAvatar avatar={assignee.avatar} color={assignee.color} size={18} label={`@${assignee.handle}`} />
                     {/if}
                   </div>
@@ -428,6 +485,19 @@
                     {/if}
                     <span class="visually-hidden">{statusText(card.status)}{assignee ? `, @${assignee.handle}` : ''}</span>
                   </div>
+                  {#if situation && situation.text !== 'Works'}
+                    <div class="tile__now tile__now--{situation.tone}">
+                      <span class="tile__why">{$t(situation.text, [...situation.params])}</span>
+                      {#if !remoteMode}
+                        {#each situation.actions as action (action.kind)}
+                          <button type="button" class="tile__act" disabled={store.safeMode} onclick={(event) => { event.stopPropagation(); void act(card, action); }}>{$t(ACTION_LABEL[action.kind])}</button>
+                        {/each}
+                      {/if}
+                    </div>
+                  {/if}
+                  {#if live}
+                    <span class="tile__bar" class:tile__bar--steps={steps} style:--share={steps ? steps.done / steps.total : undefined} aria-hidden="true"></span>
+                  {/if}
                 </li>
               {/each}
               {#if column.cards.length === 0}
@@ -444,7 +514,7 @@
 </section>
 
 {#if openCard}
-  <CardDrawer {board} card={openCard} {workspaceId} onClose={closeDrawer} onAnnounce={announce} />
+  <CardDrawer {board} card={openCard} {workspaceId} {activityOf} onClose={closeDrawer} onAnnounce={announce} onDirty={(dirty) => (drawerDirty = dirty)} />
 {/if}
 
 <style>
@@ -700,6 +770,72 @@
   }
   .tile__meta:empty {
     display: none;
+  }
+  .tile--live {
+    border-color: color-mix(in srgb, var(--piui-decoration-primary) 40%, var(--piui-border));
+  }
+  .tile__now {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    color: var(--piui-text-muted);
+    font-size: var(--piui-text-xs);
+  }
+  .tile__why {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .tile__now--work .tile__why {
+    color: var(--piui-text);
+    white-space: nowrap;
+  }
+  .tile__now--person .tile__why {
+    color: var(--piui-warning-text, var(--piui-warning));
+  }
+  .tile__now--problem .tile__why {
+    color: var(--piui-danger-text);
+  }
+  .tile__act {
+    padding: 2px 8px;
+    border: 1px solid var(--piui-border);
+    border-radius: var(--piui-radius-sm);
+    background: var(--piui-surface-2);
+    color: var(--piui-text);
+    font-size: var(--piui-text-xs);
+  }
+  .tile__act:hover:not(:disabled) {
+    border-color: var(--piui-decoration-primary);
+  }
+  .tile__bar {
+    position: relative;
+    display: block;
+    height: 3px;
+    margin-top: 2px;
+    overflow: hidden;
+    border-radius: 2px;
+    background: var(--piui-surface-2);
+  }
+  .tile__bar::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(90deg, var(--piui-decoration-primary), var(--piui-decoration-secondary));
+    transform: translateX(-70%);
+    animation: tile-run 1.9s ease-in-out infinite;
+  }
+  .tile__bar--steps::after {
+    transform: scaleX(max(0.06, var(--share)));
+    transform-origin: left;
+    animation: none;
+    transition: transform var(--piui-duration) var(--piui-ease-out);
+  }
+  @keyframes tile-run {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(100%); }
   }
   .priority,
   .label,

@@ -630,7 +630,10 @@ async fn resume_reviews<R: Runtime>(app: &AppHandle<R>) {
                 continue;
             };
             let root_id = format!("automation-{run_id}");
-            let review_id = crate::board_automation::review_id(run_id);
+            let review_id = board.card(&root_id).map_or_else(
+                || crate::board_automation::review_id(run_id, 0),
+                |root| crate::board::cycle::current_review_id(root, run_id),
+            );
             if board
                 .card(&root_id)
                 .is_some_and(|root| crate::board::cycle::review_running(root, run_id))
@@ -646,6 +649,14 @@ async fn resume_reviews<R: Runtime>(app: &AppHandle<R>) {
     }
 }
 
+/// The card numbers in a `rework` answer such as `2, #5`.
+fn card_numbers(text: Option<&str>) -> Vec<u64> {
+    text.unwrap_or_default()
+        .split(|symbol: char| !symbol.is_ascii_digit())
+        .filter_map(|number| number.parse().ok())
+        .collect()
+}
+
 /// A completed model turn is not acceptance. The host accepts a review only
 /// when its validated JSON result explicitly says `accepted: true`.
 fn review_end(end: RunEnd) -> RunEnd {
@@ -657,6 +668,7 @@ fn review_end(end: RunEnd) -> RunEnd {
                     Some((
                         value.get("accepted")?.as_bool()?,
                         value.get("summary")?.as_str()?.trim().to_owned(),
+                        card_numbers(value.get("rework").and_then(|text| text.as_str())),
                     ))
                 })
                 .or_else(|| {
@@ -671,13 +683,12 @@ fn review_end(end: RunEnd) -> RunEnd {
                         .find_map(|line| line.strip_prefix("summary: "))?
                         .trim()
                         .to_owned();
-                    (!summary.is_empty()).then_some((accepted, summary))
+                    let rework = text.lines().find_map(|line| line.strip_prefix("rework: "));
+                    (!summary.is_empty()).then_some((accepted, summary, card_numbers(rework)))
                 });
             match verdict {
-                Some((true, _)) => RunEnd::Succeeded { result: Some(text) },
-                Some((false, summary)) => RunEnd::Failed {
-                    reason: format!("director review did not accept: {summary}"),
-                },
+                Some((true, ..)) => RunEnd::Succeeded { result: Some(text) },
+                Some((false, summary, cards)) => RunEnd::Rejected { summary, cards },
                 None => RunEnd::Failed {
                     reason: "director review returned no valid verdict".to_owned(),
                 },
@@ -752,6 +763,7 @@ async fn finish<R: Runtime>(
             .find(|teammate| teammate.id == finished.teammate_id)
             .map(|teammate| teammate.handle.clone())
     });
+    let rejected = matches!(end, RunEnd::Rejected { .. });
     let finish_service = service.clone();
     let finish_finished = finished.clone();
     let result = tauri::async_runtime::spawn_blocking(move || {
@@ -767,6 +779,19 @@ async fn finish<R: Runtime>(
     if let Ok(Err(error)) = result {
         eprintln!("event=board_run_end_failed code={}", error.code());
     } else if result.is_ok() {
+        if rejected && let Some(api) = app.try_state::<OrchestrationApiState>() {
+            let teammates = teammate_refs_for(api.inner(), &service, &finished.workspace_id);
+            if let Err(error) = service.begin_rework(
+                &finished.workspace_id,
+                &finished.card_id,
+                &finished.run_id,
+                &teammates,
+            ) {
+                eprintln!("event=board_rework_failed code={}", error.code());
+            }
+            // The caller drains the queue of this project next.
+            return;
+        }
         let root_id = service.get(&finished.workspace_id).ok().and_then(|board| {
             if crate::board::cycle::is_automation_root(&board, &finished.card_id) {
                 Some(finished.card_id.clone())
@@ -806,7 +831,12 @@ async fn maybe_start_review<R: Runtime>(app: &AppHandle<R>, workspace_id: &str, 
     {
         return;
     }
-    let review_id = crate::board_automation::review_id(root_run);
+    let Some(review_id) = board
+        .card(root_id)
+        .map(|root| crate::board::cycle::current_review_id(root, root_run))
+    else {
+        return;
+    };
     let Ok(snapshot) = api.snapshot() else { return };
     let Some(workspace) = snapshot.workspace(workspace_id) else {
         return;
@@ -816,7 +846,7 @@ async fn maybe_start_review<R: Runtime>(app: &AppHandle<R>, workspace_id: &str, 
         return;
     }
     let results = crate::board_automation::review_results(&board, root_run).filter(|results| {
-        crate::board_automation::review_allowed(workspace, root_run, results).is_ok()
+        crate::board_automation::review_allowed(workspace, root_run, results, &review_id).is_ok()
     });
     let Some(results) = results else {
         // The automation changed or a result is missing: this review never starts.
@@ -825,17 +855,31 @@ async fn maybe_start_review<R: Runtime>(app: &AppHandle<R>, workspace_id: &str, 
         });
         return;
     };
-    let worker_run_ids: Vec<String> = crate::board_automation::review_sources(&board, root_run)
-        .into_iter()
-        .map(|(_, id)| id)
-        .collect();
+    let sources = crate::board_automation::review_sources(&board, root_run);
+    // The reviewer reads the workers' whole texts; the card keeps a copy that
+    // may be shorter, for a run whose history is gone.
+    let mut results = results;
+    for (number, text) in &mut results {
+        let run = sources
+            .iter()
+            .find(|(source, _)| source == number)
+            .and_then(|(_, id)| workspace.runs.iter().find(|run| run.id() == id));
+        if let Some(run) = run
+            && let Some(whole) = final_result_text(app, workspace_id, run).await
+            && !whole.trim().is_empty()
+        {
+            *text = whole;
+        }
+    }
+    let worker_run_ids: Vec<String> = sources.into_iter().map(|(_, id)| id).collect();
     if service
         .begin_review(workspace_id, root_id, &review_id, &worker_run_ids)
         .is_err()
     {
         return;
     }
-    match crate::board_automation::submit_review(&api, workspace_id, root_run, &results) {
+    match crate::board_automation::submit_review(&api, workspace_id, root_run, &results, &review_id)
+    {
         Ok(run) => {
             emit_run_changed(app, workspace_id, &run);
             let scheduler = scheduler.inner().clone();
