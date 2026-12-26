@@ -22,6 +22,7 @@ could go missing, and two turns merged into one.
   other harnesses keep the last reply rule.
 - A snapshot request leaves a mark in the session's event stream, in the place the bridge took it. The snapshot takes
   its revision when the host reaches that mark.
+  If a person's message published before the mark is still absent from the blocks, the host reads again, at most twice.
 - A swarm agent's reply is JSON for the host. The window shows the lead's words and task titles, or the reviewer's
   decision, while it is still being written too. Text that is not such JSON is shown unchanged.
 
