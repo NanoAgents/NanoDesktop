@@ -6,7 +6,12 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
+No changes yet.
+
+## [0.3.50] - 2026-12-27
+
 - Antigravity offers its models and reasoning levels before the first conversation.
+- The site browser hides by itself when you close its last tab.
 
 ### Board
 
