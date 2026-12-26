@@ -6,7 +6,12 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
-No changes yet.
+### Chats
+
+- Replies stay in place while the agent works. A finished answer no longer moves into the folded work when a background task wakes the agent.
+- A sent message no longer goes missing from the open chat.
+- Opened work is no longer cut off at the right edge.
+- In a swarm agent's chat, the lead's plan and the reviewer's decision read as text instead of raw JSON.
 
 ## [0.3.49] - 2026-12-26
 

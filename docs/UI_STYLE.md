@@ -132,18 +132,21 @@ does not prove that a setting reaches the harness.
 
 ## Chat activity
 
-- A turn reads as the person's message, one quiet line of work and the answer
-  (ADR-073). Every adjacent reasoning and tool block is one group; the groups
+- A finished turn reads as the person's message, one quiet line of work and the
+  answer (ADR-073). Every adjacent reasoning and tool block is one group; the groups
   and the replies written between them fold behind one control ("Worked for
   2m 14s · edited 1 file, ran 4 commands"), 13px muted, the chevron next to the
   label. What follows the last group is the answer and stays in the chat. A
   finished turn never folds its last reply. A reply that failed, was stopped,
   carries a file or has an author or a note stays in the chat. Reasoning is a
   row inside its group, never a control of its own.
-- A turn that is working is one line: a spinner and the action with its detail
-  ("Running a command · pnpm test"); "Working" shows under the person's
-  message until anything arrives. The control stays closed; opened, it lists the
-  groups so far, the replies between them and the live group. A finished
+- A working turn grows downwards and never rearranges (ADR-111): each run of
+  work is its own closed line and every reply stays where it was written. The
+  last line has a spinner and the action with its detail ("Running a command ·
+  pnpm test"); "Working" shows under the person's message until anything
+  arrives. A turn watched while it worked keeps that shape until the next
+  message; a chat opened later shows it folded. An answer the harness ended its
+  turn with never folds, also when a background task wakes the agent. A finished
   control names what was done, with counts, diff totals and failed calls. A
   turn that ended in an error, a failed or a stopped call opens its control.
 - A control with one group lists the calls when opened, with no second header;

@@ -154,7 +154,7 @@ describe('createTimelineGrouper', () => {
     expect(second[0]).not.toBe(first[0]);
   });
 
-  it('keeps the groups and replies of a growing process that did not change', () => {
+  it('keeps the groups and replies of a working turn that did not change', () => {
     const group = createTimelineGrouper();
     const user = block('user', 'user');
     const a = block('a', 'tool');
@@ -166,16 +166,13 @@ describe('createTimelineGrouper', () => {
     const second = group([user, a, note, grown], true);
 
     expect(second[0]).toBe(first[0]);
-    expect(second[1]).not.toBe(first[1]);
-    const before = processes(first)[0]!;
-    const after = processes(second)[0]!;
-    expect(after.parts[0]).toBe(before.parts[0]);
-    expect(after.parts[1]).toBe(before.parts[1]);
-    expect(after.parts[2]).not.toBe(before.parts[2]);
-    expect(after.id).toBe(before.id);
+    expect(second[1]).toBe(first[1]);
+    expect(second[2]).toBe(first[2]);
+    expect(second[3]).not.toBe(first[3]);
+    expect(processes(second).map((item) => item.id)).toEqual(['turn:a', 'turn:b']);
   });
 
-  it('rebuilds the working process once its turn finishes', () => {
+  it('folds the working turn into one process once it finishes', () => {
     const group = createTimelineGrouper();
     const user = block('user', 'user');
     const a = block('a', 'tool', 'streaming');
@@ -184,17 +181,14 @@ describe('createTimelineGrouper', () => {
     const done = { ...a, status: 'complete' as const };
 
     const working = group([user, a, note, b], true);
-    expect(shape(working)).toEqual(['block:user', 'process[(a) note (b)]']);
-    expect(processes(working)[0]).toMatchObject({ live: true });
-    expect(processes(working)[0]?.parts[0]).not.toHaveProperty('live');
-    expect(processes(working)[0]?.parts[2]).toMatchObject({ live: true });
+    expect(shape(working)).toEqual(['block:user', 'process[(a)]', 'block:note', 'process[(b)]']);
+    expect(processes(working).map((item) => item.live)).toEqual([undefined, true]);
 
     const finished = group([user, done, note, b, withText(block('answer', 'assistant'), 'Done')], false);
     expect(shape(finished)).toEqual(['block:user', 'process[(a) note (b)]', 'block:answer']);
     expect(finished[1]).not.toBe(working[1]);
     expect(processes(finished)[0]).not.toHaveProperty('live');
     expect(processes(finished)[0]?.parts[2]).not.toHaveProperty('live');
-    expect(processes(finished)[0]?.parts[2]).not.toBe(processes(working)[0]?.parts[2]);
   });
 
   it('keeps a finished process while a later turn streams', () => {
@@ -271,14 +265,14 @@ describe('groupTranscriptBlocks', () => {
       expect(processes(items)[0]?.parts[0]).toMatchObject({ type: 'activity-group', id: 'activity:plan', blocks: [plan, toolA, toolB, next, toolD] });
     });
 
-    it('folds the reply between two runs of work into the process', () => {
+    it('folds the reply between two runs of work into the process once the turn ends', () => {
       const toolA = block('a', 'tool');
       const toolC = block('c', 'tool');
-      const thought = withText(block('next', 'thinking'), 'Next step');
+      const thought = withText(block('next', 'thinking', 'complete'), 'Next step');
 
-      const items = groupTranscriptBlocks([user, toolA, reply('narration'), toolC, thought], true);
+      const items = groupTranscriptBlocks([user, toolA, reply('narration'), toolC, thought, reply('answer')]);
 
-      expect(shape(items)).toEqual(['block:user', 'process[(a) narration (c+next)]']);
+      expect(shape(items)).toEqual(['block:user', 'process[(a) narration (c+next)]', 'block:answer']);
     });
 
     it('leaves out a completed reasoning block with nothing to show', () => {
@@ -354,7 +348,7 @@ describe('groupTranscriptBlocks', () => {
     it('treats a reply that only has a summary as a reply', () => {
       const summary = { ...block('answer', 'assistant'), safeSummary: 'Answered' };
 
-      expect(shape(groupTranscriptBlocks([block('a', 'tool'), summary, block('b', 'tool')], true))).toEqual(['process[(a) answer (b)]']);
+      expect(shape(groupTranscriptBlocks([block('a', 'tool'), summary, block('b', 'tool')], true))).toEqual(['process[(a)]', 'block:answer', 'process[(b)]']);
       expect(shape(groupTranscriptBlocks([block('a', 'tool'), summary]))).toEqual(['process[(a)]', 'block:answer']);
     });
   });
@@ -368,10 +362,10 @@ describe('groupTranscriptBlocks', () => {
       expect(shape(groupTranscriptBlocks([block('a', 'tool'), done, block('b', 'tool')]))).toEqual(['process[(a+b)]', 'block:done']);
     });
 
-    it('folds with the work that follows it, and stays in place when none does', () => {
+    it('stays in place while the turn works', () => {
       const blank = block('blank', 'assistant', 'streaming');
 
-      expect(shape(groupTranscriptBlocks([user, blank, block('a', 'tool')], true))).toEqual(['block:user', 'process[blank (a)]']);
+      expect(shape(groupTranscriptBlocks([user, blank, block('a', 'tool')], true))).toEqual(['block:user', 'block:blank', 'process[(a)]']);
       expect(shape(groupTranscriptBlocks([user, blank], true))).toEqual(['block:user', 'block:blank']);
     });
 
@@ -442,8 +436,6 @@ describe('groupTranscriptBlocks', () => {
       const input = [user, block('a', 'tool'), reply('answer'), block('b', 'tool')];
 
       expect(shape(groupTranscriptBlocks(input, false))).toEqual(['block:user', 'process[(a)]', 'block:answer', 'process[(b)]']);
-      // While the turn works, the reply is a note between two runs.
-      expect(shape(groupTranscriptBlocks([user, block('a', 'tool'), reply('answer'), block('b', 'tool', 'streaming')], true))).toEqual(['block:user', 'process[(a) answer (b)]']);
     });
 
     it('keeps the replies the owner asks to keep, and ends the process at them', () => {
@@ -496,6 +488,33 @@ describe('groupTranscriptBlocks', () => {
     });
   });
 
+  describe('an answer the harness ended its turn with', () => {
+    const answer: TimelineBlock = { ...reply('answer'), answer: true };
+    const woken = [user, block('a', 'tool'), reply('note'), block('b', 'tool'), answer, block('c', 'tool'), reply('note2'), block('d', 'tool')];
+
+    it('stays in the chat when a finished background task wakes the agent again', () => {
+      expect(shape(groupTranscriptBlocks([...woken, reply('more')]))).toEqual(['block:user', 'process[(a) note (b)]', 'block:answer', 'process[(c) note2 (d)]', 'block:more']);
+    });
+
+    it('keeps the work before it folded while the agent works again', () => {
+      expect(shape(groupTranscriptBlocks(woken, true))).toEqual(['block:user', 'process[(a) note (b)]', 'block:answer', 'process[(c)]', 'block:note2', 'process[(d)]']);
+    });
+
+    it('does not reopen the work of a chat whose agent only starts', () => {
+      const items = groupTranscriptBlocks(woken.slice(0, 5), true);
+
+      expect(shape(items)).toEqual(['block:user', 'process[(a) note (b)]', 'block:answer']);
+      expect(processes(items)[0]).not.toHaveProperty('live');
+    });
+  });
+
+  it('keeps the shape of a turn the reader watched until the next message', () => {
+    const turn = [user, block('a', 'tool'), reply('note'), block('b', 'tool'), reply('answer')];
+
+    expect(shape(groupTranscriptBlocks(turn, false, undefined, true))).toEqual(['block:user', 'process[(a)]', 'block:note', 'process[(b)]', 'block:answer']);
+    expect(shape(groupTranscriptBlocks([...turn, block('next', 'user')], true, undefined, true))).toEqual(['block:user', 'process[(a) note (b)]', 'block:answer', 'block:next']);
+  });
+
   describe('attention', () => {
     const wrapped = (last: TimelineBlock): TimelineBlock[] => [user, block('a', 'tool'), reply('note'), block('b', 'tool'), last];
 
@@ -523,16 +542,14 @@ describe('groupTranscriptBlocks', () => {
   });
 
   describe('live', () => {
-    it('marks the process and only its last group while the last turn works', () => {
+    it('keeps every reply in the chat while the last turn works, and marks only the last group', () => {
       const input = [user, block('a', 'tool'), reply('note'), block('b', 'tool', 'streaming')];
 
       const items = groupTranscriptBlocks(input, true);
-      const process = processes(items)[0]!;
 
-      expect(shape(items)).toEqual(['block:user', 'process[(a) note (b)]']);
-      expect(process).toMatchObject({ live: true });
-      expect(process.parts[0]).not.toHaveProperty('live');
-      expect(process.parts[2]).toMatchObject({ type: 'activity-group', live: true });
+      expect(shape(items)).toEqual(['block:user', 'process[(a)]', 'block:note', 'process[(b)]']);
+      expect(processes(items).map((item) => item.live)).toEqual([undefined, true]);
+      expect(processes(items)[1]!.parts[0]).toMatchObject({ type: 'activity-group', live: true });
     });
 
     it('marks the process even when every call in it has finished and the chat still works', () => {
@@ -555,7 +572,7 @@ describe('groupTranscriptBlocks', () => {
     it('is live while a block of the last turn still streams, running or not', () => {
       const input = [user, block('a', 'tool'), reply('note'), block('b', 'tool', 'streaming')];
 
-      expect(processes(groupTranscriptBlocks(input, false))[0]).toMatchObject({ live: true });
+      expect(processes(groupTranscriptBlocks(input, false))[1]).toMatchObject({ live: true });
     });
 
     it('needs a streaming block when the owner cannot tell whether the agent works', () => {
@@ -563,7 +580,7 @@ describe('groupTranscriptBlocks', () => {
       const streaming = [user, block('a', 'tool'), reply('note'), block('b', 'tool', 'streaming')];
 
       expect(processes(groupTranscriptBlocks(waiting, 'unknown'))[0]).not.toHaveProperty('live');
-      expect(processes(groupTranscriptBlocks(streaming, 'unknown'))[0]).toMatchObject({ live: true });
+      expect(processes(groupTranscriptBlocks(streaming, 'unknown'))[1]).toMatchObject({ live: true });
     });
 
     it('never marks an earlier turn, even while the last one runs', () => {
@@ -634,15 +651,14 @@ describe('a steer the runtime has not reported yet', () => {
   const note = withText(block('note', 'assistant'), 'Checking the build');
   const running = block('tool', 'tool', 'streaming');
 
-  it('does not end the turn that is working: the note stays folded and the process stays live', () => {
+  it('does not end the turn that is working: it does not fold and its work stays live', () => {
     const items = groupTranscriptBlocks([user, note, running, echo], true);
 
-    expect(shape(items)).toEqual(['block:user', 'process[note (tool)]', 'block:piui-steer-echo:r1']);
+    expect(shape(items)).toEqual(['block:user', 'block:note', 'process[(tool)]', 'block:piui-steer-echo:r1']);
     expect(processes(items)[0]).toMatchObject({ live: true });
   });
 
-  it('is what the old split got wrong: a separate turn would show the note as the answer', () => {
-    // A reported steer (complete) still starts a turn of its own.
+  it('starts a turn of its own once it is reported', () => {
     const reported = block('steer', 'user');
     const items = groupTranscriptBlocks([user, note, running, reported], true);
 
@@ -653,7 +669,7 @@ describe('a steer the runtime has not reported yet', () => {
     const second = block('piui-steer-echo:r2', 'user', 'streaming');
     const items = groupTranscriptBlocks([user, note, running, echo, second], 'unknown');
 
-    expect(shape(items)).toEqual(['block:user', 'process[note (tool)]', 'block:piui-steer-echo:r1', 'block:piui-steer-echo:r2']);
+    expect(shape(items)).toEqual(['block:user', 'block:note', 'process[(tool)]', 'block:piui-steer-echo:r1', 'block:piui-steer-echo:r2']);
     expect(processes(items)[0]).toMatchObject({ live: true });
   });
 
@@ -675,7 +691,8 @@ describe('a steer the runtime has not reported yet', () => {
 
     expect(during[0]).toBe(before[0]);
     expect(during[1]).toBe(before[1]);
-    expect(shape(during)).toEqual(['block:user', 'process[note (tool)]', 'block:piui-steer-echo:r1']);
+    expect(during[2]).toBe(before[2]);
+    expect(shape(during)).toEqual(['block:user', 'block:note', 'process[(tool)]', 'block:piui-steer-echo:r1']);
   });
 });
 
@@ -703,8 +720,8 @@ describe('a message that starts a turn while the previous answer is on screen', 
   });
 
   it('is the difference from a steer, which still joins the turn that works', () => {
-    // The same blocks with a steer: the agent is said to be working on that turn, so its answer is a note inside the process.
-    expect(shape(groupTranscriptBlocks([...finished, steer], true))).toEqual(['block:user', 'process[plan (tool) answer (logged)]', 'block:piui-steer-echo:r2']);
+    // The same blocks with a steer: the agent is still working on that turn, so nothing of it folds.
+    expect(shape(groupTranscriptBlocks([...finished, steer], true))).toEqual(['block:user', 'block:plan', 'process[(tool)]', 'block:answer', 'process[(logged)]', 'block:piui-steer-echo:r2']);
   });
 
   it('keeps the chat grouping stable between the waiting message and the reported one', () => {

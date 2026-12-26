@@ -531,6 +531,7 @@ fn block(
         collapsible: None,
         truncated: None,
         fallback: None,
+        answer: None,
     }
 }
 

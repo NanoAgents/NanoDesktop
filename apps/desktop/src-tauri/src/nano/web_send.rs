@@ -818,6 +818,7 @@ mod tests {
             collapsible: None,
             truncated: None,
             fallback: None,
+            answer: None,
         }
     }
 

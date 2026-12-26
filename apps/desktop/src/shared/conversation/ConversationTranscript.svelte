@@ -185,7 +185,17 @@
     const appearance = appearanceByBlock.get(block.id);
     return attachmentsByBlock.has(block.id) || !!appearance?.author || !!appearance?.note;
   }
-  const items = $derived<TimelineViewItem[]>(printMode ? blocks.map(block => ({ type: 'block', block })) : groupBlocks(blocks, running ?? 'unknown', keepVisible));
+  // A turn the reader saw at work keeps its shape when it ends: it folds once the next message starts a new turn.
+  let watchedKey = $state<string>();
+  const atWork = $derived.by(() => {
+    if (running === false || printMode) return false;
+    const last = blocks[blocks.length - 1];
+    return last !== undefined && last.status === 'streaming';
+  });
+  $effect.pre(() => {
+    if (atWork) watchedKey = sessionKey;
+  });
+  const items = $derived<TimelineViewItem[]>(printMode ? blocks.map(block => ({ type: 'block', block })) : groupBlocks(blocks, running ?? 'unknown', keepVisible, watchedKey === sessionKey));
   const hidden = $derived(printMode ? 0 : Math.max(0, items.length - limit));
   const visible = $derived(hidden > 0 ? items.slice(hidden) : items);
   // A window-only owner keeps publishing streaming/paged snapshots. Search those
@@ -207,7 +217,7 @@
   );
   const currentMatch = $derived(Math.min(match, Math.max(0, matches.length - 1)));
   const searching = $derived(!printMode && searchOpen && query.trim().length > 0);
-  // The last assistant message before the reader's next prompt carries the
+  // An answer, or the last assistant message before the reader's next prompt, carries the
   // copy/time actions; intermediate narration between tools stays compact.
   const turnEnds = $derived.by(() => {
     const ends = new Set<string>();
@@ -216,7 +226,7 @@
       const item = list[index];
       if (item?.type !== 'block' || item.block.kind !== 'assistant') continue;
       const next = list[index + 1];
-      if (!next || (next.type === 'block' && next.block.kind === 'user')) ends.add(item.block.id);
+      if (!next || item.block.answer === true || (next.type === 'block' && next.block.kind === 'user')) ends.add(item.block.id);
     }
     return ends;
   });

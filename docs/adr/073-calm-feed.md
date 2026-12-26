@@ -1,6 +1,6 @@
 # ADR-073 — A calm chat feed: one process control per answer
 
-Status: accepted, 2026-11-17. Revises the fold rules of ADR-071.
+Status: accepted, 2026-11-17. Revises the fold rules of ADR-071; changed by ADR-111.
 
 ## Context
 
