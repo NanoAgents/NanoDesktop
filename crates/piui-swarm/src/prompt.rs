@@ -35,7 +35,7 @@ Tasks run at the same time and in any order, so no task may need another one's r
 Split by real units of the work, not to reach a number: one coherent piece is one task.";
 
 /// What a brief must leave out: every agent would do it at the same time.
-const LIGHT_BRIEFS: &str = "The agents share one computer, so no brief may ask for a whole test suite, a build, an install, a server, a browser, a render or screenshots, before or after the change. Ask for reading and editing with light checks of the changed files. The result as a whole is checked once, after all tasks.";
+const LIGHT_BRIEFS: &str = "The agents share one computer, so no brief may ask for a whole test suite, a build, an install, a server, a browser, a render or screenshots, before or after the change. Ask for reading and editing with light checks of the changed files. The result as a whole is checked once, after all tasks. First find out how this project checks its work and what its own rules say about heavy commands; put into every brief which light check an agent may run and what is left to the check at the end, so that no agent has to find a way of its own.";
 
 /// Who runs the heavy checks an agent leaves out.
 #[derive(Clone, Copy, Debug, Default)]
@@ -286,7 +286,7 @@ pub fn sum(
         Access::Read => "",
         _ if checked => "",
         Access::Write | Access::Full => {
-            " The agents left heavy checks out. If the result has to be built, tested, launched or looked at and no result shows that it was, ask for exactly one task that does all of it over the merged project and repairs what it finds."
+            " The agents left heavy checks out. If the result has to be built, tested, launched or looked at and no result shows that it was, ask for exactly one task that does all of it over the merged project the way the project itself prescribes, with its own queue or scripts for that if it has them, and repairs what it finds."
         }
     };
     let more = if room > 0 {

@@ -24,7 +24,7 @@ pub fn background_group(group: crate::ProcessGroupId) -> bool {
 #[cfg(windows)]
 mod windows {
     use crate::{ProcessId, available_memory};
-    use std::collections::HashSet;
+    use std::collections::{HashMap, HashSet};
     use std::ffi::c_void;
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use std::ptr;
@@ -148,7 +148,7 @@ mod windows {
                 allowed = inside;
                 let short = available_memory().is_some_and(|free| free < LOW_MEMORY);
                 low = if short { low + 1 } else { 0 };
-                if low >= LOW_ROUNDS && self.stop_largest() {
+                if low >= LOW_ROUNDS && self.stop_largest(LARGE_COMMAND) {
                     eprintln!("event=background_command_stopped reason=memory");
                     low = 0;
                     std::thread::sleep(Duration::from_secs(4));
@@ -156,7 +156,7 @@ mod windows {
             }
         }
 
-        fn stop_largest(&self) -> bool {
+        fn stop_largest(&self, least: u64) -> bool {
             let inside = self.processes();
             let roots = {
                 let mut roots = self.roots.lock().unwrap_or_else(PoisonError::into_inner);
@@ -170,9 +170,14 @@ mod windows {
             for process in &mut seen {
                 process.memory = memory(process.id);
             }
-            let Some(id) = largest_command(&seen, &roots) else {
-                return false;
-            };
+            let mut stopped = false;
+            for id in largest_command(&seen, &roots, least) {
+                stopped |= self.stop(id);
+            }
+            stopped
+        }
+
+        fn stop(&self, id: u32) -> bool {
             let Some(handle) = open(id, PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION)
             else {
                 return false;
@@ -228,19 +233,44 @@ mod windows {
         memory: u64,
     }
 
-    /// The largest process that is neither a bridge nor a harness.
-    fn largest_command(seen: &[Seen], roots: &HashSet<u32>) -> Option<u32> {
-        seen.iter()
+    /// The processes of the command that takes the most memory, first its own
+    /// and then what it started: a browser spreads over a dozen of them. The
+    /// bridges and the harnesses are no commands.
+    fn largest_command(seen: &[Seen], roots: &HashSet<u32>, least: u64) -> Vec<u32> {
+        let commands: HashMap<u32, &Seen> = seen
+            .iter()
             .filter(|process| {
-                process.memory >= LARGE_COMMAND
-                    && !roots.contains(&process.id)
+                !roots.contains(&process.id)
                     && !roots.contains(&process.parent)
                     && !AGENTS
                         .iter()
                         .any(|name| process.name.eq_ignore_ascii_case(name))
             })
-            .max_by_key(|process| process.memory)
-            .map(|process| process.id)
+            .map(|process| (process.id, process))
+            .collect();
+        let mut trees: HashMap<u32, (u64, Vec<u32>)> = HashMap::new();
+        for process in commands.values() {
+            let mut top = *process;
+            // Ids are used again, so parents could even form a ring.
+            for _ in 0..commands.len() {
+                let Some(parent) = commands.get(&top.parent) else {
+                    break;
+                };
+                top = *parent;
+            }
+            let (memory, ids) = trees.entry(top.id).or_default();
+            *memory += process.memory;
+            ids.push(process.id);
+        }
+        trees
+            .into_iter()
+            .filter(|(_, (memory, _))| *memory >= least)
+            .max_by_key(|(_, (memory, _))| *memory)
+            .map(|(top, (_, mut ids))| {
+                ids.sort_by_key(|id| *id != top);
+                ids
+            })
+            .unwrap_or_default()
     }
 
     fn size<T>() -> u32 {
@@ -345,14 +375,64 @@ mod windows {
                 process(1, 0, "node.exe", 9),
                 process(2, 1, "some-harness.exe", 8),
                 process(3, 9, "Codex.exe", 7),
-                process(4, 2, "chrome.exe", 2),
                 // Its parent has ended already.
                 process(5, 77, "chrome.exe", 3),
                 process(6, 2, "rg.exe", 0),
+                // A browser that is large only as a whole.
+                process(10, 2, "bash.exe", 0),
+                process(11, 10, "chrome.exe", 2),
+                process(12, 11, "chrome.exe", 1),
+                process(13, 11, "chrome.exe", 1),
             ];
-            assert_eq!(largest_command(&seen, &roots), Some(5));
+            let mut stopped = largest_command(&seen, &roots, LARGE_COMMAND);
+            assert_eq!(stopped[0], 10);
+            stopped.sort_unstable();
+            assert_eq!(stopped, [10, 11, 12, 13]);
+            seen.retain(|process| process.id < 10);
+            assert_eq!(largest_command(&seen, &roots, LARGE_COMMAND), [5]);
             seen.retain(|process| process.name != "chrome.exe");
-            assert_eq!(largest_command(&seen, &roots), None);
+            assert!(largest_command(&seen, &roots, LARGE_COMMAND).is_empty());
+        }
+
+        #[test]
+        fn a_stopped_command_leaves_its_agent_running() {
+            use std::io::Write as _;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            // The bridge starts a harness, which starts a command of two.
+            let mut bridge = Command::new("cmd.exe")
+                .args(["/D", "/Q"])
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::null())
+                .creation_flags(CREATE_NO_WINDOW)
+                .spawn()
+                .expect("starts");
+            let group = Group::new().expect("a job");
+            assert!(group.admit(ProcessId::new(bridge.id()).expect("a process")));
+            let mut input = bridge.stdin.take().expect("piped");
+            writeln!(input, "cmd /D /K").expect("the bridge reads");
+            writeln!(input, "cmd /D /C ping -n 60 127.0.0.1").expect("the harness reads");
+            let count = |name: &str| {
+                let inside = group.processes();
+                snapshot()
+                    .iter()
+                    .filter(|process| {
+                        inside.contains(&process.id) && process.name.eq_ignore_ascii_case(name)
+                    })
+                    .count()
+            };
+            let wait = |pings: usize, shells: usize| {
+                (0..100).any(|_| {
+                    std::thread::sleep(Duration::from_millis(100));
+                    count("ping.exe") == pings && count("cmd.exe") == shells
+                })
+            };
+            let started = wait(1, 3);
+            let stopped = group.stop_largest(1);
+            let left = wait(0, 2);
+            drop(input);
+            let _ = bridge.kill();
+            let _ = bridge.wait();
+            assert!(started && stopped && left);
         }
 
         #[test]

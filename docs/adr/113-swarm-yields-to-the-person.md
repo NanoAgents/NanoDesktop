@@ -13,7 +13,9 @@ and 5 GB. Up to seven ran at once, the computer swapped, commands met their time
 
 1. **Heavy work belongs to one place.** The leader may not put servers, browsers, builds or whole test suites into
    the tasks. Agents read and edit, and may run a quick check of the file they changed. When something heavy is
-   needed, the leader asks for one checking task after the results are merged. Reviewers judge by reading.
+   needed, the leader asks for one checking task after the results are merged. Reviewers judge by reading. The
+   leader finds out first how the project checks its work and writes into every task what is left to that check:
+   otherwise each agent sets up a browser of its own, past the project's own queue.
 2. **One heavy command at a time.** An agent that cannot do without one runs it through `swarm-turn.mjs`, a queue
    for all swarms on the computer. The turn is a named pipe or a socket, so it ends with its holder. A command
    waits up to 240 seconds and runs up to 330, together less than the ten minutes an agent's tool allows. After
@@ -26,7 +28,7 @@ and 5 GB. Up to seven ran at once, the computer swapped, commands met their time
    the same 40 get 11 to 16 cores and a program starts in 0.1 second. A hard share of the processor was tried and
    left out: it held the computer no more responsive than the priority alone.
 4. **Memory is guarded on Windows.** When less than 1 GB stays free for over a second, the host stops the largest command
-   of a swarm if it holds at least 1 GB. It never stops an agent or its bridge.
+   of a swarm, with everything it started, if together they hold at least 1 GB: a browser is a dozen small processes. It never stops an agent or its bridge.
 5. **Git records of copies change one at a time.** Files of several copies are still written at once. Reading the
    end of a run's branch is tried again before the run is given up.
 
