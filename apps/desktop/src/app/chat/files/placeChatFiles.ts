@@ -1,7 +1,7 @@
 import type { ConversationAttachment } from '../../../../../../contracts/conversation-presentation-v1';
 import type { ChatFileOrigin, ChatFileV1 } from '../../../host-api/chatFilesClient';
 import type { TimelineBlock } from '../../../host-api/types';
-import { splitTurns } from '../../../features/sessions/timelineView';
+import { splitAtAnswers, splitTurns } from '../../../features/sessions/timelineView';
 
 type Translate = (value: string, parameters?: readonly unknown[]) => string;
 
@@ -111,9 +111,14 @@ export function placeChatFiles(
   if (files.length === 0 || blocks.length === 0) return [];
   const turnOf = new Map<string, number>();
   const answers: (string | undefined)[] = [];
-  splitTurns(blocks, running).forEach((turn, index) => {
-    for (const block of turn) turnOf.set(block.id, index);
-    answers.push(answerOf(turn));
+  splitTurns(blocks, running).forEach((turn) => {
+    let answer: string | undefined;
+    // An answer keeps its files when the agent wakes again after it.
+    for (const stretch of splitAtAnswers(turn)) {
+      answer = answerOf(stretch) ?? answer;
+      for (const block of stretch) turnOf.set(block.id, answers.length);
+      answers.push(answer);
+    }
   });
   const perAnswer = new Map<string, Map<string, ChatFileV1>>();
   for (const file of files) {
@@ -141,7 +146,7 @@ function sameShape(left: readonly TimelineBlock[], right: readonly TimelineBlock
     const a = left[index]!;
     const b = right[index]!;
     if (a === b) continue;
-    if (a.id !== b.id || a.kind !== b.kind || a.status !== b.status || hasText(a) !== hasText(b)) return false;
+    if (a.id !== b.id || a.kind !== b.kind || a.status !== b.status || a.answer !== b.answer || hasText(a) !== hasText(b)) return false;
   }
   return true;
 }

@@ -497,7 +497,8 @@ export function createLabSwarm(
     return turn;
   }
 
-  function end(entry: LabRun, turn: Turn, outcome: SwarmAttemptV2['outcome'], text: string | undefined): void {
+  /** `written` is what the agent's own chat holds: the JSON the swarm reads, as with a real agent. */
+  function end(entry: LabRun, turn: Turn, outcome: SwarmAttemptV2['outcome'], text: string | undefined, written = text): void {
     const { attempt: item, agent } = turn;
     entry.turns.delete(item.id);
     item.outcome = outcome;
@@ -507,7 +508,7 @@ export function createLabSwarm(
     const session = state.sessions.get(item.sessionId);
     if (text !== undefined) {
       item.text = text;
-      if (session) sessionBlock(session, { id: `${item.sessionId}-answer`, kind: 'assistant', label: liveLabel(item.harness, 'assistant'), status: 'complete', text });
+      if (session) sessionBlock(session, { id: `${item.sessionId}-answer`, kind: 'assistant', label: liveLabel(item.harness, 'assistant'), status: 'complete', text: written });
     }
     if (session?.live) {
       session.live.status = 'idle';
@@ -567,7 +568,7 @@ export function createLabSwarm(
       const back = reviewing !== undefined && meta !== undefined && !meta.returned && index % 9 === 4;
       const verdict = reviewText(back, entry.russian);
       if (reviewing !== undefined) {
-        end(entry, reviewing, 'answer', verdict);
+        end(entry, reviewing, 'answer', verdict, JSON.stringify(back ? { pass: false, reason: verdict } : { pass: true }));
         note(entry, { kind: back ? 'returned' : 'accepted', from: speaker(reviewing.agent), about: author, ...about(task), ...(back ? { text: verdict } : {}) });
       }
       if (back) {
@@ -712,7 +713,7 @@ export function createLabSwarm(
       ms: speed.plan,
       finish: (turn) => {
         const tasks = labTasks(Math.min(LAB_SWARM_LEAD_TASKS, run.recipe.maxTasks), entry.russian);
-        end(entry, turn, 'answer', tasks.map((task) => `- ${task.title}`).join('\n'));
+        end(entry, turn, 'answer', tasks.map((task) => `- ${task.title}`).join('\n'), JSON.stringify({ tasks }));
         addTasks(entry, tasks, speaker(turn.agent));
         run.status = 'working';
         pump(entry);
@@ -742,9 +743,10 @@ export function createLabSwarm(
         finish: (turn) => {
           const add = /добав|add/i.test(message);
           const reply = sayTexts(add, entry.russian);
-          end(entry, turn, 'answer', reply);
+          const tasks = add ? labTasks(Math.min(3, MAX_SWARM_TASKS - run.tasks.length), entry.russian, run.tasks.length) : [];
+          end(entry, turn, 'answer', reply, JSON.stringify({ reply, tasks }));
           note(entry, { kind: 'message', from: speaker(turn.agent), text: reply });
-          if (add) addTasks(entry, labTasks(Math.min(3, MAX_SWARM_TASKS - run.tasks.length), entry.russian, run.tasks.length), speaker(turn.agent));
+          if (add) addTasks(entry, tasks, speaker(turn.agent));
           pump(entry);
         },
       });

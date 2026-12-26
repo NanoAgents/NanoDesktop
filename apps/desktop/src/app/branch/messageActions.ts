@@ -8,7 +8,7 @@ import type { BranchCut } from './branchChat';
  * live chat, edited and sent again (a branch cut before it). The answer that
  * ends a turn can be copied and branched into a new chat.
  */
-type MessageBlock = Pick<DesktopTimelineBlock, 'id' | 'kind' | 'text' | 'status'>;
+type MessageBlock = Pick<DesktopTimelineBlock, 'id' | 'kind' | 'text' | 'status' | 'answer'>;
 
 export interface MessageControlOptions {
   /** Copy only: read-only views and chats that cannot branch. */
@@ -47,14 +47,16 @@ export function buildMessageControls(blocks: readonly MessageBlock[], options: M
   const controls: ConversationMessageControls[] = [];
   for (const block of blocks) {
     const user = block.kind === 'user' && hasText(block);
-    if (!user && !ends.has(block.id)) continue;
+    // An answer the agent went on after can be copied; a branch starts only where the turn ends.
+    const passed = !user && !ends.has(block.id);
+    if (passed && !(block.kind === 'assistant' && block.answer === true && hasText(block))) continue;
     // Written by the app to the agent: not the person's message to copy or send again.
     if (user && serviceMessage(block.text ?? '')) continue;
     const actions: ConversationMessageControls['actions'] = [{ kind: 'copy' }];
     if (options.readOnly !== true) {
       // A message still waiting for the agent has nothing to cut before yet.
       if (user && block.status !== 'streaming') actions.push({ kind: 'edit', ...(options.locked ? { disabled: true } : {}) });
-      if (!user) actions.push({ kind: 'branch', ...(options.locked ? { disabled: true } : {}) });
+      if (!user && !passed) actions.push({ kind: 'branch', ...(options.locked ? { disabled: true } : {}) });
     }
     controls.push({ id: block.id, blockId: block.id, actions, ...(options.copiedId === block.id ? { copied: true } : {}) });
   }

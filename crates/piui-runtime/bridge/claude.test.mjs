@@ -134,7 +134,7 @@ async function branchSource() {
 
 // Every emitted event must match the Rust NativeEvent contract, which denies
 // unknown fields and lone surrogates.
-const BLOCK_KEYS = new Set(["id", "kind", "label", "status", "text", "createdAt", "parentId", "safeSummary", "title", "toolName", "collapsible", "truncated", "fallback"]);
+const BLOCK_KEYS = new Set(["id", "kind", "label", "status", "text", "createdAt", "parentId", "safeSummary", "title", "toolName", "collapsible", "truncated", "fallback", "answer"]);
 const APPROVAL_KEYS = new Set(["id", "kind", "title", "description", "decisions", "inputLabel", "options"]);
 const USAGE_KEYS = new Set(["id", "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "totalTokens"]);
 const EVENT_KEYS = {
@@ -551,6 +551,7 @@ test("a prompt streams into blocks, usage and exactly one successful turn", asyn
       ["user", "complete", "slow"], ["assistant", "complete", "ack slow"],
       ["user", "complete", "think"], ["thinking", "complete", "Consider options"], ["assistant", "complete", "Hello world"],
     ]);
+    assert.deepEqual(snapshot.blocks.map((block) => block.answer), [undefined, undefined, undefined, undefined, true], "only the text the turn ended with is an answer");
     assert.deepEqual(log.of("textDelta").filter((event) => event.blockId === snapshot.blocks[4].id).map((event) => event.text), ["Hello", " world"]);
     assert.deepEqual(log.of("turnCompleted").map((event) => event.outcome), ["succeeded", "succeeded"]);
     const statuses = log.events.filter((event) => ["status", "turnCompleted"].includes(event.type)).map((event) => event.status ?? event.outcome);
@@ -1107,7 +1108,7 @@ test("one Claude message with several text blocks gets one distinct stable id pe
     line({ type: "user", uuid: "u1", parentUuid: null, message: { role: "user", content: "go" } }),
     line({ type: "assistant", uuid: "a1", parentUuid: "u1", message: { id: "msg_A", role: "assistant", content: [{ type: "text", text: "one" }] } }),
     line({ type: "assistant", uuid: "a2", parentUuid: "a1", message: { id: "msg_A", role: "assistant", content: [{ type: "text", text: "two" }] } }),
-    line({ type: "assistant", uuid: "a3", parentUuid: "a2", message: { id: "msg_B", role: "assistant", content: [{ type: "text", text: "three" }] } }),
+    line({ type: "assistant", uuid: "a3", parentUuid: "a2", message: { id: "msg_B", role: "assistant", stop_reason: "end_turn", content: [{ type: "text", text: "three" }] } }),
     // A transcript entry without a message id keeps a uuid-derived id.
     line({ type: "assistant", uuid: "a4", parentUuid: "a3", message: { role: "assistant", content: [{ type: "text", text: "four" }] } }),
   ].join("\n"));
@@ -1115,6 +1116,7 @@ test("one Claude message with several text blocks gets one distinct stable id pe
   try {
     const answers = (await adapter.snapshot()).blocks.filter((block) => block.kind === "assistant");
     assert.deepEqual(answers.map((block) => block.text), ["one", "two", "three", "four"]);
+    assert.deepEqual(answers.map((block) => block.answer), [undefined, undefined, true, undefined]);
     assert.equal(new Set(answers.map((block) => block.id)).size, 4);
     assert.match(answers[0].id, /^claude-assistant-[0-9a-f]{24}$/);
     assert.match(answers[3].id, /^claude-history-[0-9a-f]{24}$/);

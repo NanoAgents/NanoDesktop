@@ -33,6 +33,12 @@ describe('message controls', () => {
     expect(kinds(streaming)).toEqual(['u1:copy+edit', 'a2:copy+branch', 'u2:copy+edit']);
   });
 
+  it('offers only copy on an answer the agent went on after', () => {
+    const woken = [block('u1', 'user', 'Question'), { ...block('a1', 'assistant', 'Answer'), answer: true }, block('t1', 'tool'), block('a2', 'assistant', 'More')];
+    expect(kinds(woken)).toEqual(['u1:copy+edit', 'a1:copy', 'a2:copy+branch']);
+    expect(kinds(woken.slice(0, 3), { running: true })).toEqual(['u1:copy+edit', 'a1:copy']);
+  });
+
   it('skips blocks without text and a message still waiting for the agent edits nothing', () => {
     expect(kinds([block('u1', 'user'), block('a1', 'assistant'), block('u2', 'user', 'Pending', 'streaming')])).toEqual(['u2:copy']);
   });
