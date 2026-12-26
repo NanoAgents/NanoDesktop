@@ -89,6 +89,8 @@ export interface DesktopTimelineBlock {
   collapsible?: boolean;
   truncated?: boolean;
   fallback?: boolean;
+  /** The harness ended its turn with this reply: an answer, whatever work follows it. */
+  answer?: boolean;
   status: 'complete' | 'streaming' | 'failed' | 'interrupted';
 }
 

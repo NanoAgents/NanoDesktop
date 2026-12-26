@@ -30,6 +30,12 @@ describe('placeChatFiles', () => {
     expect(cards.map((card) => [card.id, card.blockId])).toEqual([['f1', 'a1'], ['f2', 'a2'], ['f3', 'a2']]);
   });
 
+  it('leaves the files with an answer the agent went on after', () => {
+    const woken = [block('u1', 'user'), block('t1', 'tool'), { ...block('a1', 'assistant'), answer: true }, block('t2', 'tool'), block('a2', 'assistant')];
+    const cards = placeChatFiles(woken, [file('f1', 't1'), file('f2', 't2')], same);
+    expect(cards.map((card) => [card.id, card.blockId])).toEqual([['f1', 'a1'], ['f2', 'a2']]);
+  });
+
   it('shows one card for a file several blocks of a turn touched', () => {
     const cards = placeChatFiles(turns, [file('f1', 't2'), file('f1', 't3')], same);
     expect(cards.map((card) => card.id)).toEqual(['f1']);

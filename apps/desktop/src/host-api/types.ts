@@ -250,6 +250,8 @@ export interface TimelineBlock {
   truncated?: boolean;
   /** True only when this block is the generic compatibility renderer. */
   fallback?: boolean;
+  /** The harness ended its turn with this reply: an answer, whatever work follows it. */
+  answer?: boolean;
   status: 'complete' | 'streaming' | 'failed' | 'interrupted';
 }
 

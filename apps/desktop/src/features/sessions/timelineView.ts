@@ -22,9 +22,10 @@ export interface TimelineActivityGroup {
 export type TimelineProcessPart = TimelineActivityGroup | TimelineBlockItem;
 
 /**
- * Everything the agent did on a turn before its answer, behind one control:
+ * What the agent did on a finished turn before its answer, behind one control:
  * the tool and reasoning groups and the replies written between them
  * ("let me check X"). Only the answer after the last group stays in the chat.
+ * On the turn being watched, one group.
  */
 export interface TimelineTurnProcess {
   type: 'turn-process';
@@ -286,6 +287,34 @@ function lastReply(turn: readonly TimelineBlock[]): TimelineBlock | undefined {
 }
 
 /**
+ * The stretches of one turn. A reply the harness ended its turn with (`answer`)
+ * closes a stretch: what the agent does after it, woken by a finished
+ * background task, is new work and never folds that answer away.
+ */
+export function splitAtAnswers(turn: readonly TimelineBlock[]): TimelineBlock[][] {
+  const stretches: TimelineBlock[][] = [[]];
+  let closed = false;
+  for (const block of turn) {
+    // Several text blocks of one closing message stay together.
+    if (closed && !(block.kind === 'assistant' && block.answer === true)) {
+      stretches.push([]);
+      closed = false;
+    }
+    stretches[stretches.length - 1]!.push(block);
+    if (block.kind === 'assistant' && block.answer === true) closed = true;
+  }
+  return stretches;
+}
+
+/**
+ * A stretch the reader is watching: every group has its own quiet line and
+ * every reply stays where it was written, so nothing shown moves away.
+ */
+function flowTurn(flat: readonly TimelineCatalogItem[]): TimelineViewItem[] {
+  return flat.map((item) => (item.type === 'block' ? item : createProcess([item], {})));
+}
+
+/**
  * Folds one turn's flat items. Everything from the start of a stretch of work
  * up to its last group, replies between the groups included, goes behind one
  * control; what follows the last group is the answer and stays in the chat.
@@ -297,12 +326,11 @@ function lastReply(turn: readonly TimelineBlock[]): TimelineBlock | undefined {
 function foldTurn(
   flat: readonly TimelineCatalogItem[],
   turn: readonly TimelineBlock[],
-  working: boolean,
   keepOwner: (block: TimelineBlock) => boolean,
   /** The turn's blocks with the silent reasoning that was left out of `turn`: the time spent includes it. */
   timing: readonly TimelineBlock[] = turn,
 ): TimelineViewItem[] {
-  const answer = working ? undefined : lastReply(turn);
+  const answer = lastReply(turn);
   const keep = (block: TimelineBlock): boolean => block === answer || keepOwner(block);
   const startedAt = timing[0]!.kind === 'user' ? timing[0]!.createdAt : undefined;
   const endedAt = timing[timing.length - 1]!.createdAt;
@@ -340,10 +368,12 @@ function foldTurn(
 }
 
 /**
- * The chat transcript's grouping. On every turn, the tool and reasoning groups
- * and the replies the agent wrote between them become one `turn-process`
- * control; the answer after the last group stays in the chat. While the turn
- * works, the control is live. No block is reordered or changed; the only blocks
+ * The chat transcript's grouping. On a finished turn, the tool and reasoning
+ * groups and the replies the agent wrote between them become one `turn-process`
+ * control; the answer after the last group stays in the chat, and so does every
+ * reply the harness ended its turn with. While the turn works, and after it for
+ * a reader who watched it (`watched`), replies stay in the chat and each group
+ * is a control of its own; the group at work is live. No block is reordered or changed; the only blocks
  * left out are completed reasoning blocks with nothing to show (`isSilentReasoning`).
  * A steer the runtime has not reported yet stays inside the turn that is working.
  * `keep` names replies that must stay in the chat (a reply that carries a file).
@@ -352,6 +382,7 @@ export function groupTranscriptBlocks(
   blocks: readonly TimelineBlock[],
   running: boolean | 'unknown' = false,
   keep: (block: TimelineBlock) => boolean = () => false,
+  watched = false,
 ): TimelineViewItem[] {
   const turns = splitTurns(blocks, running);
   return turns.flatMap((turn, index) => {
@@ -363,8 +394,16 @@ export function groupTranscriptBlocks(
     while (end > 1 && isPendingSteer(turn[end - 1]!)) end -= 1;
     const core = turn.slice(0, end);
     // A completed reasoning block with nothing to say is not shown, grouped or counted. A failed or stopped one is kept: it says where the turn went wrong.
-    const shown = core.filter((block) => !(block.status === 'complete' && isSilentReasoning(block)));
-    const items: TimelineViewItem[] = shown.length === 0 ? [] : foldTurn(groupTurn(shown, working), shown, working, keep, core);
+    const stretches = splitAtAnswers(core);
+    const items = stretches.flatMap((stretch, at): TimelineViewItem[] => {
+      const shown = stretch.filter((block) => !(block.status === 'complete' && isSilentReasoning(block)));
+      if (shown.length === 0) return [];
+      const last = index === turns.length - 1 && at === stretches.length - 1;
+      // Nothing follows an answer yet: a session that only starts or wakes does not reopen its work.
+      const active = working && last && shown[shown.length - 1]!.answer !== true;
+      const flat = groupTurn(shown, active);
+      return active || (last && watched) ? flowTurn(flat) : foldTurn(flat, shown, keep, stretch);
+    });
     for (const block of turn.slice(end)) items.push({ type: 'block', block });
     return items;
   });
@@ -420,11 +459,12 @@ export function createTimelineGrouper(): (
   blocks: readonly TimelineBlock[],
   running?: boolean | 'unknown',
   keep?: (block: TimelineBlock) => boolean,
+  watched?: boolean,
 ) => TimelineViewItem[] {
   let previous = new Map<string, TimelineViewItem>();
-  return (blocks, running = false, keep = () => false) => {
+  return (blocks, running = false, keep = () => false, watched = false) => {
     const next = new Map<string, TimelineViewItem>();
-    const items = groupTranscriptBlocks(blocks, running, keep).map((item) => {
+    const items = groupTranscriptBlocks(blocks, running, keep, watched).map((item) => {
       const key = item.type === 'block' ? `block:${item.block.id}` : item.id;
       const kept = reuse(previous.get(key), item);
       next.set(key, kept);

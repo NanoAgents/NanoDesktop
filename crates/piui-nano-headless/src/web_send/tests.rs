@@ -37,6 +37,7 @@ fn block(id: &str, kind: BlockKind, text: &str) -> NativeBlock {
         collapsible: None,
         truncated: None,
         fallback: None,
+        answer: None,
     }
 }
 

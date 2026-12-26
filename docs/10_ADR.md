@@ -2273,3 +2273,9 @@ and complex schemes. See [the decision](adr/109-chat-tail.md).
 
 A rejected review returns the named cards to their workers once, then a person decides. The board shows its team in
 one low strip, and a card says why it stands still. Changes ADR-041. See [the decision](adr/110-returned-work-and-team-strip.md).
+
+## ADR-111 — A turn does not rearrange while it is watched
+
+A working turn keeps its replies in place and folds only after the next message. An answer the harness ended its turn
+with never folds. A snapshot's revision covers exactly the blocks it holds. Changes ADR-073.
+See [the decision](adr/111-steady-chat-feed.md).

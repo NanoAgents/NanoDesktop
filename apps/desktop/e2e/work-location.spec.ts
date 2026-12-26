@@ -8,8 +8,11 @@ test('cloud entry names the work location and preserves the local chat', async (
   await expect(trigger).toHaveText('');
   await expect(trigger).toHaveAccessibleName('Work location: This computer');
   // The switch shares its row with the account and Settings.
-  const [switchBox, settingsBox] = [await trigger.boundingBox(), await lab.nav('Settings').boundingBox()];
-  expect(switchBox && settingsBox && Math.abs(switchBox.y + switchBox.height / 2 - settingsBox.y - settingsBox.height / 2)).toBeLessThan(2);
+  // The status bar may still be appearing between two measurements.
+  await expect(async () => {
+    const [switchBox, settingsBox] = [await trigger.boundingBox(), await lab.nav('Settings').boundingBox()];
+    expect(switchBox && settingsBox && Math.abs(switchBox.y + switchBox.height / 2 - settingsBox.y - settingsBox.height / 2)).toBeLessThan(2);
+  }).toPass({ timeout: 5_000 });
 
   await trigger.press('Enter');
   await expect(local).toBeChecked();

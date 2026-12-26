@@ -10,6 +10,7 @@
   import HarnessMark from '../shell/HarnessMark.svelte';
   import type { WorkspaceStore } from '../workspaceStore.svelte';
   import { agentModel, speakerName } from './agentText';
+  import { readableBlocks } from './swarmAnswer';
   import type { FigureMood } from './stage';
   import SwarmFigure from './SwarmFigure.svelte';
 
@@ -32,7 +33,7 @@
   const task = $derived(run.tasks.find((item) => item.id === agent.taskId));
   const snapshot = $derived(store.snapshots[agent.sessionId]);
   // The first message is the task as the agent got it; its title is above.
-  const blocks = $derived(snapshot ? snapshot.blocks.slice(snapshot.blocks[0]?.kind === 'user' ? 1 : 0) : []);
+  const blocks = $derived(snapshot ? readableBlocks(snapshot.blocks.slice(snapshot.blocks[0]?.kind === 'user' ? 1 : 0), $t) : []);
 
   // Reading a chat makes the host stream it here from now on.
   $effect(() => {

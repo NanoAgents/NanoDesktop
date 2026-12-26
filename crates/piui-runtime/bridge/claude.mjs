@@ -852,6 +852,10 @@ export async function createClaudeAdapter(config, emit, coordinatorRequest, boar
     putBlock({ id: entry.blockId, kind, label: labelFor(kind), status: "streaming", text: "" });
     return entry.blockId;
   };
+  const markAnswer = (id) => {
+    const block = blocks.get(id);
+    if (block && block.answer !== true) putBlock({ ...block, answer: true });
+  };
   const appendText = (entry, delta) => {
     if (typeof delta !== "string" || !delta) return;
     const id = ensureTextBlock(entry);
@@ -917,6 +921,12 @@ export async function createClaudeAdapter(config, emit, coordinatorRequest, boar
       else if (block.type === "thinking") appendText(entry, block.thinking);
       return;
     }
+    // The turn ends with this message: its text is the answer, even when a
+    // finished background task wakes Claude Code again right after it.
+    if (event.type === "message_delta" && event.delta?.stop_reason === "end_turn") {
+      for (const { blockId, type } of entries) if (type === "text" && blockId) markAnswer(blockId);
+      return;
+    }
     const entry = entries.find((candidate) => candidate.index === event.index);
     if (!entry) return;
     if (event.type === "content_block_delta" && isRecord(event.delta)) {
@@ -937,8 +947,8 @@ export async function createClaudeAdapter(config, emit, coordinatorRequest, boar
     }
     const existing = blocks.get(id) ?? { id, kind, label: labelFor(kind) };
     const next = { ...existing, text: text || existing.text || "", status: aborted ? "interrupted" : "complete" };
-    if (existing.text === next.text && existing.status === next.status) return;
-    putBlock(next);
+    if (existing.text !== next.text || existing.status !== next.status) putBlock(next);
+    return id;
   };
   const handleAssistant = (message) => {
     if (message.parent_tool_use_id != null || !isRecord(message.message)) return;
@@ -963,7 +973,8 @@ export async function createClaudeAdapter(config, emit, coordinatorRequest, boar
         const identity = entry?.nativeMessageId !== undefined
           ? { messageId: entry.nativeMessageId, rank: entry.rank }
           : typeof payload.id === "string" && payload.id ? { messageId: payload.id, rank: nextRank(payload.id, kind) } : undefined;
-        finalizeText(entry, kind, typeof text === "string" ? text : "", aborted, identity);
+        const id = finalizeText(entry, kind, typeof text === "string" ? text : "", aborted, identity);
+        if (id && part.type === "text" && payload.stop_reason === "end_turn") markAnswer(id);
       } else if (part.type === "tool_use" && typeof part.id === "string") {
         const entry = entries?.find((candidate) => candidate.toolId === part.id);
         if (entry) entry.matched = true;
@@ -1759,7 +1770,7 @@ export async function createClaudeAdapter(config, emit, coordinatorRequest, boar
           const stable = answerId(kind, entry.message.id, rank, usedIds);
           const id = stable ?? opaque("claude-history", `${key}:${index}`);
           usedIds.add(id);
-          result.push({ id, kind, label: labelFor(kind), status: "complete", text: part.type === "text" ? part.text : part.thinking, ...createdAt });
+          result.push({ id, kind, label: labelFor(kind), status: "complete", text: part.type === "text" ? part.text : part.thinking, ...(part.type === "text" && entry.message.stop_reason === "end_turn" ? { answer: true } : {}), ...createdAt });
         } else if (part.type === "tool_use" && typeof part.id === "string") {
           const toolName = safeToolName(part.name);
           toolIndex.set(part.id, result.length);

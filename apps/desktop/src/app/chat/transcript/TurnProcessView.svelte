@@ -187,6 +187,8 @@
   .turn__body {
     --piui-activity-gap: 0px;
     display: grid;
+    /* Long commands and wide answers scroll or clip inside the column. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 2px;
     margin: 2px 0 var(--piui-space-2) 5px;
     padding-left: 12px;
