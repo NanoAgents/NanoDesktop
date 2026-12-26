@@ -2631,6 +2631,7 @@ impl WorkspaceHost {
                 coordination: coordinator.is_some(),
                 // The Nano source needs a process of its own.
                 swarm: swarm && !nano_source,
+                background: swarm,
                 plugin_mcp_servers,
                 daemon_socket: isolated_daemon_socket(
                     record.harness,
@@ -3692,6 +3693,7 @@ impl WorkspaceHost {
             background_tasks: None,
             coordination: false,
             swarm: false,
+            background: false,
             plugin_mcp_servers: Vec::new(),
             daemon_socket: None,
             package_root: None,
@@ -5349,6 +5351,7 @@ pub(crate) fn catalog_probe_config(
         background_tasks: None,
         coordination: false,
         swarm: false,
+        background: false,
         plugin_mcp_servers: Vec::new(),
         daemon_socket,
         package_root: None,

@@ -1407,6 +1407,9 @@ pub struct NativeRuntimeConfig {
     /// not started once per agent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub swarm: bool,
+    /// Its processes yield to the person's own work (ADR-113).
+    #[serde(skip)]
+    pub background: bool,
     /// Plugin MCP servers for an ordinary chat of a harness that
     /// [`HarnessKind::accepts_session_mcp`]; empty everywhere else.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1490,6 +1493,7 @@ impl fmt::Debug for NativeRuntimeConfig {
             .field("has_kernel_python", &self.kernel_python.is_some())
             .field("coordination", &self.coordination)
             .field("swarm", &self.swarm)
+            .field("background", &self.background)
             .field("plugin_mcp_servers", &self.plugin_mcp_servers.len())
             .field("host_tools", &self.host_tools)
             .field("has_nano", &self.nano.is_some())
@@ -2405,6 +2409,10 @@ impl NativeRuntime {
                 .id()
                 .and_then(|pid| ProcessId::new(pid).ok())
                 .and_then(|pid| {
+                    if config.background {
+                        // The outer job has to come first.
+                        let _ = piui_platform::background_process(pid);
+                    }
                     windows_job
                         .assign_before_resume(SuspendedProcess::from_created_suspended(pid))
                         .ok()
@@ -2433,6 +2441,9 @@ impl NativeRuntime {
                 let _ = child.wait().await;
                 return Err(NativeRuntimeError::Containment);
             };
+            if config.background {
+                let _ = piui_platform::background_group(id);
+            }
             UnixProcessGroup::from_spawned_group(id)
         };
 
@@ -5335,6 +5346,7 @@ mod tests {
             kernel_python: None,
             coordination: false,
             swarm: false,
+            background: false,
             plugin_mcp_servers: Vec::new(),
             host_tools: Vec::new(),
             nano: None,

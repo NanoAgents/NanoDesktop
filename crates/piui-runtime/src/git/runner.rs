@@ -168,7 +168,7 @@ pub(crate) async fn run_contained(
 ) -> Result<GitOutput, GitRunError> {
     let mut command = std::process::Command::new(program);
     command.args(&request.args);
-    run_command(command, request, environment).await
+    run_command(command, request, environment, false).await
 }
 
 /// [`run_contained`] for a command whose arguments are already in place.
@@ -176,8 +176,10 @@ pub(super) async fn run_command(
     command: std::process::Command,
     request: GitRequest<'_>,
     environment: &[(OsString, OsString)],
+    background: bool,
 ) -> Result<GitOutput, GitRunError> {
-    let (mut child, mut containment) = spawn_contained(command, request.cwd, environment).await?;
+    let (mut child, mut containment) =
+        spawn_contained(command, request.cwd, environment, background).await?;
     let stdin = child.stdin.take();
     let input = request.stdin.to_vec();
     let writer = tokio::spawn(async move {
@@ -327,6 +329,7 @@ async fn spawn_contained(
     mut standard: std::process::Command,
     cwd: &Path,
     environment: &[(OsString, OsString)],
+    background: bool,
 ) -> Result<(tokio::process::Child, GitContainment), GitRunError> {
     #[cfg(windows)]
     let mut job = WindowsJob::new().map_err(|_| GitRunError::NotStarted)?;
@@ -357,6 +360,9 @@ async fn spawn_contained(
             .id()
             .and_then(|pid| ProcessId::new(pid).ok())
             .and_then(|pid| {
+                if background {
+                    let _ = piui_platform::background_process(pid);
+                }
                 job.assign_before_resume(SuspendedProcess::from_created_suspended(pid))
                     .ok()
             });
@@ -384,6 +390,9 @@ async fn spawn_contained(
             let _ = child.wait().await;
             return Err(GitRunError::Unobserved);
         };
+        if background {
+            let _ = piui_platform::background_group(group);
+        }
         GitContainment {
             group: Some(UnixProcessGroup::from_spawned_group(group)),
         }

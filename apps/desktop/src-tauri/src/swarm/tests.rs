@@ -26,7 +26,8 @@ use tokio::sync::watch;
 
 /// The prompt scripts the agent: `write:<path>=<text>` edits its folder,
 /// `ask` requests an approval, `limit-once` reports a usage limit the first
-/// time any agent meets it, `sign-in` a missing sign-in, `hold` never ends.
+/// time any agent meets it, `sign-in` a missing sign-in, `hold` never ends,
+/// `heavy` runs the command of `PIUI_SWARM_LOAD`, in the queue when told of one.
 const AGENT: &str = r#"
     const fs = await import('node:fs');
     const path = await import('node:path');
@@ -46,7 +47,7 @@ const AGENT: &str = r#"
         return {nativeId:path.basename(config.sessionDir),materialized:false,title:config.title ?? 'Agent',status,blocks,approvals:pending ? [pending] : [],
           capabilities:{prompt:native,resume:native,models:native,approvals:native,instructions:unsupported,toolPolicy:native,nativeSubagents:unsupported},models:[]};
       },
-      prompt({ text }) {
+      async prompt({ text }) {
         const task = /<task>([^]*?)<\/task>/.exec(text)?.[1] ?? text;
         setStatus('running');
         if (task.includes('sign-in')) { fail('Codex authentication is unavailable.'); return {accepted:true}; }
@@ -58,6 +59,17 @@ const AGENT: &str = r#"
         for (const [, file, value] of task.matchAll(/write:(\S+)=(\S+)/g)) {
           fs.mkdirSync(path.dirname(path.join(config.cwd, file)), {recursive:true});
           fs.writeFileSync(path.join(config.cwd, file), value + '\n');
+        }
+        if (task.includes('heavy')) {
+          say('Working');
+          const { spawn } = await import('node:child_process');
+          const queue = process.env.PIUI_SWARM_DIRECT ? undefined : /node "([^"]+)"/.exec(text)?.[1];
+          const command = process.env.PIUI_SWARM_LOAD;
+          const child = queue
+            ? spawn(process.execPath, [queue, command], {stdio:'ignore',windowsHide:true})
+            : spawn(command, {shell:true,stdio:'ignore',windowsHide:true});
+          child.on('close', (code) => { say(`Heavy ${code}`); end('succeeded'); });
+          return {accepted:true};
         }
         if (task.includes('ask')) {
           pending = {id:'ask-1',kind:'command',title:'Run',description:'echo',decisions:['approve-once','deny']};
@@ -173,6 +185,7 @@ impl SwarmHost for Anywhere {
         fn release(&self, run: RunRef, attempt: String) -> piui_swarm::host::HostFuture<()>;
         fn apply(&self, run: RunRef, base: String, tip: String) -> piui_swarm::host::HostFuture<Result<(), SwarmError>>;
         fn forget(&self, run: RunRef, sessions: Vec<String>, discard: Option<String>) -> piui_swarm::host::HostFuture<()>;
+        fn queue(&self) -> Option<String>;
         fn free_memory(&self) -> Option<u64>;
         fn weight(&self, agent: &Agent) -> u64;
     }
@@ -736,5 +749,66 @@ fn the_history_of_a_finished_agent_stays_readable_after_its_copy_is_gone() {
             .session_cwd(&session, Path::new("elsewhere"));
         assert_eq!(kept.as_deref(), Some(cwd.as_path()));
         assert_eq!(std::fs::read_dir(&cwd).expect("empty folder").count(), 0);
+    });
+}
+
+/// The load of a whole swarm on this computer, for a sampler beside it
+/// (ADR-113): `PIUI_SWARM_AGENTS` agents, each with one heavy command.
+#[test]
+#[ignore = "loads the computer; run by hand"]
+fn load_of_many_agents() {
+    let count: u32 = std::env::var("PIUI_SWARM_AGENTS")
+        .expect("PIUI_SWARM_AGENTS")
+        .parse()
+        .expect("a number");
+    let (test, _) = Test::new("swarm-load");
+    let (workspace, _) = test.repository();
+    block_on(async {
+        let service = service(&test);
+        let started = ask(
+            &service,
+            Command::Start {
+                workspace_id: workspace,
+                recipe: Recipe {
+                    concurrent: count,
+                    ..recipe(&[("claude-code", 100)], Access::Full)
+                },
+                goal: "Change the project".into(),
+                items: Some(
+                    (0..count)
+                        .map(|index| format!("heavy write:f{index}.txt=x"))
+                        .collect(),
+                ),
+                title: None,
+            },
+        )
+        .await;
+        let mut peak = 0;
+        loop {
+            let run = ask(
+                &service,
+                Command::Run {
+                    run_id: started.summary.id.clone(),
+                },
+            )
+            .await;
+            let working = run
+                .tasks
+                .iter()
+                .filter(|task| task.status == TaskStatus::Running)
+                .count();
+            peak = peak.max(working);
+            if !matches!(run.summary.status, RunStatus::Working | RunStatus::Planning) {
+                println!(
+                    "done={} peak={peak} {:?}",
+                    run.summary.done, run.summary.status
+                );
+                for task in run.tasks.iter().filter(|task| task.note.is_some()) {
+                    println!("{}: {:?} {:?}", task.title, task.status, task.note);
+                }
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(500)).await;
+        }
     });
 }

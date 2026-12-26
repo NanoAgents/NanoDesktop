@@ -2285,3 +2285,9 @@ See [the decision](adr/111-steady-chat-feed.md).
 A review judges each result against its own card, returns only what it names with a remark for each worker, and merges
 several results into one answer. The number of automatic reworks is a setting. Changes ADR-110. See
 [the decision](adr/112-review-by-assignment.md).
+
+## ADR-113 — A swarm yields to the person
+
+Heavy commands of a swarm run in one place and one at a time, and the host keeps all its agents below normal
+priority, whatever they start. The number of agents stays. Extends ADR-104 and
+ADR-108. See [the decision](adr/113-swarm-yields-to-the-person.md).

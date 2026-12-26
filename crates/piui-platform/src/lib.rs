@@ -7,6 +7,7 @@
 
 #![forbid(unsafe_op_in_unsafe_fn)]
 
+mod background;
 mod containment;
 mod disk_space;
 mod file_links;
@@ -44,7 +45,12 @@ pub use project_watch::{
 pub use trash::{TrashError, move_file_to_trash};
 
 #[cfg(unix)]
+pub use background::background_group;
+#[cfg(unix)]
 pub use containment::{ProcessGroupId, UnixProcessGroup};
+
+#[cfg(windows)]
+pub use background::background_process;
 
 #[cfg(windows)]
 pub use containment::{AssignedBeforeResume, ContainedProcess, SuspendedProcess, WindowsJob};

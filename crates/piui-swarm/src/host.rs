@@ -136,6 +136,11 @@ pub trait SwarmHost: Send + Sync + 'static {
         session_ids: Vec<String>,
         discard: Option<String>,
     ) -> HostFuture<()>;
+    /// The start of a command line that runs one heavy command in the queue of
+    /// all agents on this computer; `None` when there is no queue.
+    fn queue(&self) -> Option<String> {
+        None
+    }
     /// Megabytes the computer can still give, when known.
     fn free_memory(&self) -> Option<u64>;
     /// Megabytes one more agent of this harness is expected to take.

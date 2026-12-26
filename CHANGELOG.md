@@ -6,7 +6,12 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
+No changes yet.
+
+## [0.3.50] - 2026-12-27
+
 - Antigravity offers its models and reasoning levels before the first conversation.
+- The site browser hides by itself when you close its last tab.
 
 ### Board
 
@@ -28,6 +33,10 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 - Models say how many tasks each one took of its part, such as "4 of 8 tasks", instead of percentages.
 - Agents show the command they run without the path to the shell.
 - In a swarm agent's chat, the lead's plan and the reviewer's decision read as text instead of raw JSON.
+- A large swarm no longer takes over the computer: your own programs go first.
+- Agents no longer each start tests, servers and browsers. One agent checks the merged result, and heavy commands wait for their turn.
+- When memory runs out on Windows, the largest command of a swarm is stopped, not the whole swarm.
+- A swarm of dozens of agents no longer fails when git copies of the project are made at the same moment.
 
 ## [0.3.49] - 2026-12-26
 

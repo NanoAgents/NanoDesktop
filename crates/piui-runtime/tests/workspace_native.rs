@@ -118,6 +118,7 @@ fn native_config(kind: HarnessKind, label: &str) -> NativeRuntimeConfig {
         kernel_python: None,
         coordination: false,
         swarm: false,
+        background: false,
         plugin_mcp_servers: Vec::new(),
         host_tools: Vec::new(),
         nano: None,

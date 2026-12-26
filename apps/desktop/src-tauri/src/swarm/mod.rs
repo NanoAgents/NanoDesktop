@@ -199,6 +199,10 @@ impl<D: Desktop> SwarmHost for DesktopSwarm<D> {
         })
     }
 
+    fn queue(&self) -> Option<String> {
+        copies::queue(self.0.host())
+    }
+
     fn free_memory(&self) -> Option<u64> {
         piui_platform::available_memory().map(|bytes| bytes / MEGABYTE)
     }
