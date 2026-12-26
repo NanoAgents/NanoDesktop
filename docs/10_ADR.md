@@ -2279,3 +2279,9 @@ one low strip, and a card says why it stands still. Changes ADR-041. See [the de
 A working turn keeps its replies in place and folds only after the next message. An answer the harness ended its turn
 with never folds. A snapshot's revision covers exactly the blocks it holds. Changes ADR-073.
 See [the decision](adr/111-steady-chat-feed.md).
+
+## ADR-112 — Review by assignment and one assembled answer
+
+A review judges each result against its own card, returns only what it names with a remark for each worker, and merges
+several results into one answer. The number of automatic reworks is a setting. Changes ADR-110. See
+[the decision](adr/112-review-by-assignment.md).

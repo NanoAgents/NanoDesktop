@@ -79,7 +79,7 @@ Priorities: `urgent`, `high`, `normal`, `low`.
 ## Automations
 
 Protocol 2 or 3: `listSchedules`, `saveSchedule`, `setScheduleEnabled`, `deleteSchedule`.
-`saveSchedule` `{workspaceId, expectedRevision?, value:{id, name, launchCommandId, trigger, missedRunPolicy:"skip"|"coalesce", overlapPolicy:"skip"|"allow", boardTarget?:{teammateId, teammateRevision, workers?:[{teammateId, teammateRevision}], maxChildren?}}}`.
+`saveSchedule` `{workspaceId, expectedRevision?, value:{id, name, launchCommandId, trigger, missedRunPolicy:"skip"|"coalesce", overlapPolicy:"skip"|"allow", boardTarget?:{teammateId, teammateRevision, workers?:[{teammateId, teammateRevision}], maxChildren?, maxRework?}}}`.
 `trigger`: `{"type":"once","at","timeZone"}`, `{"type":"interval","every","unit":"minutes"|"hours","anchorAt","timeZone"}` or `{"type":"calendar","time":"HH:MM","days":[1-7],"startsAt","timeZone"}`.
 A saved schedule is off; enabling it is a separate call. A `boardTarget` needs that teammate's `launchCommandId` and `overlapPolicy:"skip"`.
 

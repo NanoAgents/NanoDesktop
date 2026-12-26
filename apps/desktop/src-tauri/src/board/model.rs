@@ -460,12 +460,25 @@ pub struct PendingStart {
 
 /// A run start waiting for a free concurrency slot (`QueuedStartV1`).
 /// Stored in arrival order; starts in card priority order, then age.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ReviewRemarks {
     pub summary: String,
-    /// The numbers of the cards to redo; empty means all of them.
+    /// The numbers of the cards to redo.
     pub cards: Vec<u64>,
+    /// What to redo in one card, for the cards the review said it about.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<CardRemark>,
+    /// The results are right and only the answer assembled from them is not.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub answer: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CardRemark {
+    pub card: u64,
+    pub text: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

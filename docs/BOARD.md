@@ -206,12 +206,13 @@ cards. Creating from a chat links the card to that chat and makes it active.
 ## Board-linked automations
 
 A timed or event schedule may carry an optional `boardTarget { teammateId,
-teammateRevision, workers, maxChildren }`; overlap must be `skip`, the target
+teammateRevision, workers, maxChildren, maxRework }`; overlap must be `skip`, the target
 must be an enabled assignable agent teammate (Pi/Codex/Claude Code, not an
 `llm`/callable/conditional/router director) of the same launch command with
 board `read/create/assign`, and all pipeline inputs remain required. `workers`
 is an explicit allowlist of assignable non-self teammates (no board write rights
-required); `maxChildren` defaults to 8 and is capped at 8. Save/enable and
+required); `maxChildren` defaults to 8 and is capped at 8. `maxRework` (0 to 3, default 1)
+is how many times a review may return work without a person. Save/enable and
 every due or event claim revalidate the target and worker revisions and inputs;
 stale targets fail the occurrence with `launch-command-changed`, never
 synthesize data, and leave ordinary schedules unchanged. One open cycle per
@@ -245,14 +246,24 @@ Each child keeps its own `[code]`: a code repeated with another title is
 refused. Once the initial run and every child execution really
 succeeded, the host freezes the successful worker run ids, links and starts one
 deterministic read-only review run `board-review-<rootRunId>` (no tools, launch
-command, network or board writes) containing the original request and bounded
-child results: each whole up to 15 KiB, and the reviewer is told when one was cut.
+command, network or board writes). It gets the request (the run inputs, the
+director's own task, expected result and role) and, for each card, its assignment
+(title and description) with its result; the reviewer is told when one was cut.
+With two or more results the run has two steps: `answer` merges them into one
+answer, and `review` judges each result against its own assignment and the answer
+against the request. A repeated review also gets the earlier remarks, checks them
+first and does not reopen work that was not sent back.
 Only a validated JSON verdict `accepted: true` with a non-empty
 `summary` moves the root to `inReview`; `false`, malformed output or a failed
-review leaves it blocked with a reason. The first rejection returns the cards
-named in `rework` (all when none is named) to their workers and is followed by
-a second review `board-review-<rootRunId>-r2`. After that the root keeps
-`reviewRemarks`: a person accepts it (`done`) or sends it back (`returnWork`). A
+review leaves it blocked with a reason. The accepted answer itself is the result
+comment on the root, with the verdict after it. `rework` has one line per card,
+`#2: what to redo`, or `answer: what to change` when only the merged answer is
+wrong. While reworks are left (`maxRework`), the verdict and the return are one
+board transaction: each named worker gets its own line, and the next review is
+`board-review-<rootRunId>-r2`, `-r3` and so on. An `answer` alone starts no
+worker, only the next review. When several cards are open to blame and none is
+named, nothing goes back by itself. Then the root keeps `reviewRemarks`: a person
+accepts it (`done`) or sends it back (`returnWork`; all cards when none is named). A
 review delayed by a pause or a restart starts on a later sweep. One that can no
 longer start (the automation or teammate changed, a result is missing) hands the
 root to the person in `inReview` with a comment.

@@ -11,6 +11,7 @@ import {
   retireOwnProcessGroupAfterChildren,
   runBridge,
   sidekickOperationHash,
+  boardOperationProblem,
   validateBoardOperation,
   sidekickOperationProblem,
   validateSidekickOperation,
@@ -515,6 +516,15 @@ test("board operations need exact keys, types, enum values and bounded text", ()
     { op: "context", query: "x".repeat(501) },
   ];
   for (const operation of invalid) assert.equal(validateBoardOperation(operation), false, JSON.stringify(operation)?.slice(0, 80));
+});
+
+test("a refused board operation names the field and the fields the op takes", () => {
+  assert.match(boardOperationProblem({ op: "delete" }), /must be one of: context, search/);
+  assert.match(boardOperationProblem({ op: "assign", card: 1 }), /missing `handle`.*assign needs card and handle/);
+  assert.match(boardOperationProblem({ op: "get", card: "7" }), /`card` has an invalid value.*number of a card/);
+  assert.match(boardOperationProblem({ op: "update", card: 1, status: "done" }), /`status` is not a field of update.*Use move/);
+  assert.doesNotMatch(boardOperationProblem({ op: "roster", "x y\nz": 1 }), /x y/);
+  assert.equal(boardOperationProblem({ op: "roster" }), undefined);
 });
 
 test("board requests are separate from coordination, validated and single-use", async () => {

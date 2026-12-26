@@ -949,7 +949,7 @@ export async function createPiAdapter(config, emit, _coordinatorRequest, boardRe
       return;
     }
     if (!validBoardOperation(call.operation)) {
-      replyValue({ ok: false, code: "invalid-board-operation", message: "The board operation is invalid. Check `op` and its fields." });
+      replyValue({ ok: false, code: "invalid-board-operation", message: boardRequest.problem?.(call.operation) ?? "The board operation is invalid. Check `op` and its fields." });
       return;
     }
     let pending;

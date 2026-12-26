@@ -1,6 +1,6 @@
 import { labIso } from '../labClock';
 import {
-  MAX_BOARD_MAX_CHILDREN, MAX_BOARD_WORKERS, MAX_DEBOUNCE_SECONDS, MAX_TRIGGER_PATTERNS, MIN_BOARD_MAX_CHILDREN,
+  MAX_BOARD_MAX_CHILDREN, MAX_BOARD_REWORK, MAX_BOARD_WORKERS, MAX_DEBOUNCE_SECONDS, MAX_TRIGGER_PATTERNS, MIN_BOARD_MAX_CHILDREN,
   MIN_DEBOUNCE_SECONDS,
   type AgentProfile, type DefinitionSummary, type DeleteDefinitionRequest, type EventTrigger, type LaunchCommandReference,
   type PipelineDefinition, type SaveDefinitionRequest, type SaveGraphRequest, type SaveScheduleRequest,
@@ -311,6 +311,7 @@ function normalizeBoardTarget(target: ScheduleBoardTarget): ScheduleBoardTarget 
     teammateRevision: target.teammateRevision,
     ...(workers.length ? { workers } : {}),
     ...(maxChildren !== undefined && maxChildren !== null ? { maxChildren } : {}),
+    ...(typeof target.maxRework === 'number' ? { maxRework: target.maxRework } : {}),
   };
 }
 
@@ -364,7 +365,8 @@ function scheduleValid(value: ScheduleDefinition): boolean {
   const maxChildrenValid = maxChildren === undefined || maxChildren === null
     || (Number.isInteger(maxChildren) && maxChildren >= MIN_BOARD_MAX_CHILDREN && maxChildren <= MAX_BOARD_MAX_CHILDREN);
   const targetValid = boardTarget === undefined || boardTarget === null
-    || (!blank(boardTarget.teammateId) && value.overlapPolicy === 'skip' && workersValid && maxChildrenValid);
+    || (!blank(boardTarget.teammateId) && value.overlapPolicy === 'skip' && workersValid && maxChildrenValid
+      && (boardTarget.maxRework ?? 0) <= MAX_BOARD_REWORK);
   return !blank(value.id) && !blank(value.name) && !blank(value.launchCommandId) && timing && targetValid;
 }
 

@@ -13,7 +13,7 @@
     boardMaxChildrenProblem, boardMaxChildrenValue, boardTargetAfterLaunchChange, boardTargetFor, boardTargetLabel,
     boardTargetProblem, boardWorkerSelection, eligibleBoardTeammates, eligibleBoardWorkers,
   } from './boardTarget';
-  import { DEFAULT_BOARD_MAX_CHILDREN, MAX_BOARD_WORKERS } from '../../../../../contracts/orchestration-host-v7';
+  import { DEFAULT_BOARD_MAX_CHILDREN, DEFAULT_BOARD_REWORK, MAX_BOARD_REWORK, MAX_BOARD_WORKERS } from '../../../../../contracts/orchestration-host-v7';
 
   interface Props {
     open: boolean;
@@ -64,6 +64,7 @@
   let boardWorkerIds = $state<string[]>([]);
   let boardWorkerExplicitIds = $state<string[]>([]);
   let boardMaxChildren = $state(String(DEFAULT_BOARD_MAX_CHILDREN));
+  let boardMaxRework = $state(String(DEFAULT_BOARD_REWORK));
   let problem = $state('');
   let timeZone = $state(zone);
   let draft = $state<EventDraft>(eventDraftFrom(undefined, ''));
@@ -101,6 +102,7 @@
     boardWorkerIds = savedTarget?.workers?.map((worker) => worker.teammateId) ?? [];
     boardWorkerExplicitIds = [];
     boardMaxChildren = String(savedTarget?.maxChildren ?? DEFAULT_BOARD_MAX_CHILDREN);
+    boardMaxRework = String(savedTarget?.maxRework ?? DEFAULT_BOARD_REWORK);
     // A new rule waits for another pipeline than the one it starts. Reading
     // `launchCommandId` here would re-run this reset on every pipeline change.
     const other = launchCommands.find((command) => command.id !== target) ?? launchCommands[0];
@@ -265,6 +267,7 @@
     boardWorkerIds = [];
     boardWorkerExplicitIds = [];
     boardMaxChildren = String(DEFAULT_BOARD_MAX_CHILDREN);
+    boardMaxRework = String(DEFAULT_BOARD_REWORK);
   }
 
   function changeLaunchCommand(next: string): void {
@@ -342,6 +345,7 @@
       ? boardTargetFor(boardTargetId, eligibleTargets, boardTargetExplicit, schedule?.value.boardTarget, {
           workers: boardWorkerSelectionState.workers,
           maxChildren: maxChildrenValue,
+          maxRework: Number(boardMaxRework),
         })
       : undefined;
     const { inputs: _previousInputs, boardTarget: _previousBoardTarget, ...previous } = schedule?.value ?? ({} as Partial<ScheduleDefinition>);
@@ -451,6 +455,13 @@
           {#if boardMaxChildrenIssue === 'range' && !teammatesLoading}
             <p class="note note--warn" role="status">{$t('Enter a whole number from 1 to 8.')}</p>
           {/if}
+        </Field>
+        <Field label={$t('Automatic reworks per run')}>
+          <Segmented
+            label={$t('Automatic reworks per run')}
+            bind:value={boardMaxRework}
+            options={Array.from({ length: MAX_BOARD_REWORK + 1 }, (_, count) => ({ value: String(count), label: String(count) }))}
+          />
         </Field>
       {/if}
     {/if}
