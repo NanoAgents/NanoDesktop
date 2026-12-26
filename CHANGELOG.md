@@ -6,6 +6,8 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
+- Antigravity offers its models and reasoning levels before the first conversation.
+
 ### Agent Swarm
 
 - The feed shows who is at work, on which task and what they do right now, before the first reports arrive.
