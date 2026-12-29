@@ -267,6 +267,9 @@ fn the_golden_fixture_matches_the_rust_contract() {
         expected["position"] = serde_json::json!([0, 0]);
     }
     assert_eq!(serde_json::to_value(&dropped).expect("json"), expected);
+    // The host listens to the WebView's events, where `unstable` delivers drags.
+    let webview = tauri::WebviewEvent::DragDrop(tauri::DragDropEvent::Leave);
+    assert!(super::webview_drop_event(&drops, false, &webview).is_some());
     let leave = drop_event(&drops, false, &tauri::DragDropEvent::Leave).expect("leave");
     assert_eq!(
         serde_json::to_value(&leave).expect("json"),

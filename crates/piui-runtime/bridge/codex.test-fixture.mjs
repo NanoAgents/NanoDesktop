@@ -760,7 +760,7 @@ input.on("line", (line) => {
         send({ method: "thread/status/changed", params: { threadId, status: { type: "systemError" } } });
       }
       const finalStatus = failureInfo === "tooManyDenials" ? "interrupted" : failureInfo ? "failed" : "completed";
-      send({ method: "thread/tokenUsage/updated", params: { threadId, tokenUsage: { total: {inputTokens:10,outputTokens:4,cachedInputTokens:2,totalTokens:14} } } });
+      send({ method: "thread/tokenUsage/updated", params: { threadId, tokenUsage: { total: {inputTokens:10,outputTokens:4,cachedInputTokens:2,totalTokens:14}, ...(process.argv.includes("--context") ? { last: {totalTokens:9000}, modelContextWindow: 32000 } : {}) } } });
       if (process.argv.includes("--external-settings")) {
         // Settings changed by another client of the same thread.
         send({ method: "thread/settings/updated", params: settingsUpdated({ model: "fixture-model-2", effort: "high", serviceTier: "fast" }) });

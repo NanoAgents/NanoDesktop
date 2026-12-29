@@ -18,6 +18,11 @@ export interface ComposerSnapshot {
    * (harness protocol and current model). Absent means no.
    */
   capabilities: { steer: boolean; compact: boolean; images?: boolean };
+  /**
+   * Additive within v19: tokens in the model context and its window, as the
+   * harness reports them. Absent means unknown; it is never estimated here.
+   */
+  context?: { used: number; size: number };
   queue: { revision: number; paused: boolean; items: QueuedMessage[] };
 }
 export type ComposerCommand =

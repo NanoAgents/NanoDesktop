@@ -236,6 +236,17 @@ test('images reach Hermes as ACP image blocks when the agent declares image inpu
   } finally { await a.dispose(); }
 });
 
+test('the context fill is what Hermes reports in usage_update', async () => {
+  const e = events(), a = await createHermesAdapter(config, e.emit);
+  try {
+    assert.equal(a.composerCapabilities().context, undefined);
+    const done = e.next(v => v.type === 'turnCompleted');
+    await a.prompt({ text: 'hello', mode: 'prompt' });
+    await done;
+    assert.deepEqual(a.composerCapabilities().context, { used: 9000, size: 32000 });
+  } finally { await a.dispose(); }
+});
+
 test('an agent without image input refuses images and lists its ACP commands', async () => {
   const a = await createHermesAdapter({ ...config, runtimeArgs: [...config.runtimeArgs, '--no-image'] }, () => {});
   try {

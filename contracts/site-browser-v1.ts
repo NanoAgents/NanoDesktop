@@ -34,3 +34,15 @@ export interface SiteBrowserSnapshot {
   readonly tabs: readonly SiteBrowserTab[];
   readonly active: number | null;
 }
+
+/**
+ * Arguments of the agent's `browser` tool (MCP server `nano-browser`, ADR-114).
+ * Native only: the WebView never sends or receives these.
+ */
+export type SiteBrowserAgentCall =
+  | { action: 'open'; url: string; newTab?: boolean }
+  | { action: 'tabs' }
+  | { action: 'read' | 'back' | 'screenshot'; tab?: number }
+  | { action: 'click'; tab?: number; ref: number }
+  | { action: 'type'; tab?: number; ref: number; text: string; submit?: boolean }
+  | { action: 'scroll'; tab?: number; ref?: number; direction?: 'up' | 'down' };

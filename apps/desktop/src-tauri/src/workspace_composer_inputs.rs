@@ -472,6 +472,18 @@ pub(crate) fn drop_event(
     })
 }
 
+/// [`drop_event`] for the main WebView's own events.
+pub(crate) fn webview_drop_event(
+    drops: &ComposerDrops,
+    safe_mode: bool,
+    event: &tauri::WebviewEvent,
+) -> Option<ComposerDropEvent> {
+    let tauri::WebviewEvent::DragDrop(drag) = event else {
+        return None;
+    };
+    drop_event(drops, safe_mode, drag)
+}
+
 #[cfg(windows)]
 fn watch_clipboard_files(window: &tauri::WebviewWindow, app: &AppHandle) {
     use webview2_com::{
@@ -627,17 +639,17 @@ pub fn watch_file_drops(app: &AppHandle) {
     #[cfg(windows)]
     watch_clipboard_files(&window, app);
     let handle = app.clone();
-    window.on_window_event(move |event| {
-        let tauri::WindowEvent::DragDrop(drag) = event else {
-            return;
-        };
+    // With Tauri's `unstable` feature (embedded site views) even the only
+    // WebView is a child of its window, so drags arrive as WebView events and
+    // `on_window_event` never sees them.
+    window.on_webview_event(move |event| {
         let safe_mode = handle
             .try_state::<HostState>()
             .is_none_or(|state| state.safe_mode);
         let Some(drops) = handle.try_state::<ComposerDrops>() else {
             return;
         };
-        if let Some(payload) = drop_event(&drops, safe_mode, drag) {
+        if let Some(payload) = webview_drop_event(&drops, safe_mode, event) {
             let _ = handle.emit_to(
                 tauri::EventTarget::webview_window("main"),
                 COMPOSER_DROP_EVENT,

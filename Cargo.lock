@@ -4007,6 +4007,7 @@ dependencies = [
  "chrono-tz",
  "enigo",
  "gtk",
+ "javascriptcore-rs",
  "minisign-verify",
  "notify",
  "piui-contracts",

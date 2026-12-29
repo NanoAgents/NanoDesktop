@@ -540,6 +540,11 @@ process.stdin.on("data", (chunk) => {
       write({ id: request.id, type: "response", command: request.type, success: true });
       write({ type: "message_start", message: twoTurnEntries[2].message });
     }
+    else if (request.type === "prompt" && request.message === "hold") {
+      // A run that stays open.
+      write({ id: request.id, type: "response", command: request.type, success: true });
+      write({ type: "agent_start" });
+    }
     else if (request.type === "prompt" && request.message === "/skill-paths") {
       write({ id: request.id, type: "response", command: request.type, success: true, data: { disposition: "handled" } });
     }
@@ -603,6 +608,10 @@ process.stdin.on("data", (chunk) => {
     // Like real Pi RPC, `follow_up` only queues and never starts an idle run.
     else if (request.type === "follow_up") write({ id: request.id, type: "response", command: request.type, success: true });
     else if (request.type === "set_session_name") { sessionName = request.name; write({ id: request.id, type: "response", command: request.type, success: true }); }
+    else if (request.type === "get_session_stats" && process.argv.includes("--context-stats")) {
+      const tokens = process.argv.includes("--context-unknown") ? null : 9000;
+      write({ id: request.id, type: "response", command: request.type, success: true, data: { tokens: { total: 14 }, contextUsage: { tokens, contextWindow: 32000, percent: tokens && 28 } } });
+    }
     else if (request.type === "compact") {
       // Models an older build that reports only the start of manual compaction.
       write({ type: "compaction_start", reason: "manual" });

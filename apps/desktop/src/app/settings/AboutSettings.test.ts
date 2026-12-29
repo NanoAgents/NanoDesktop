@@ -20,7 +20,7 @@ function html(updates: AppUpdates, safeMode = false): string {
 
 /** The text of the release-notes box (its class carries the component's scope hash). */
 function notesOf(body: string): string | undefined {
-  return /<div class="notes[^"]*">([^]*?)<\/div>/.exec(body)?.[1];
+  return /<div class="notes[^"]*"[^>]*>([^]*?)<\/div>/.exec(body)?.[1];
 }
 
 afterEach(() => {

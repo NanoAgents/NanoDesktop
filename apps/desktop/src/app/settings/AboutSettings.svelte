@@ -130,7 +130,8 @@
         {/if}
         {#if notes}
           <!-- Release notes are plain text from the feed, never HTML. -->
-          <div class="notes">{notes}</div>
+          <!-- svelte-ignore a11y_no_noninteractive_tabindex (Long notes scroll; keyboard users need to reach them.) -->
+          <div class="notes" role="region" tabindex="0" aria-labelledby="about-offer-title">{notes}</div>
         {/if}
       </article>
     {/if}
@@ -234,6 +235,8 @@
     gap: var(--piui-space-2);
   }
   .notes {
+    max-height: clamp(120px, 40vh, 360px);
+    overflow-y: auto;
     padding: var(--piui-space-2) var(--piui-space-3);
     border-radius: var(--piui-radius-sm);
     background: var(--piui-bg-sunken);
@@ -241,6 +244,10 @@
     line-height: var(--piui-leading-normal);
     white-space: pre-wrap;
     overflow-wrap: anywhere;
+  }
+  .notes:focus-visible {
+    outline: 2px solid var(--piui-focus);
+    outline-offset: -2px;
   }
   progress {
     width: 100%;

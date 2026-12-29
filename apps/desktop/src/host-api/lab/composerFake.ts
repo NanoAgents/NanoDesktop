@@ -174,6 +174,12 @@ function steer(
   settle(runtime, record, requestId, attempt(() => runtime.prompt(record, body, 'steer', undefined, images)));
 }
 
+/** A fixed fill once the model has answered; unknown right after a compaction. */
+function labContext(record: LabSessionRecord): ComposerSnapshot['context'] {
+  const last = [...record.blocks].reverse().find((block) => block.kind === 'assistant' || block.kind === 'compaction');
+  return last?.kind === 'assistant' ? { used: 172_000, size: 200_000 } : undefined;
+}
+
 function composer(runtime: LabSessions, command: ComposerCommand): ComposerSnapshot {
   const { state } = runtime;
   if (state.safeMode) throw workspaceFailure('SAFE_MODE');
@@ -250,7 +256,9 @@ function composer(runtime: LabSessions, command: ComposerCommand): ComposerSnaps
     }
   }
   const { revision, paused, items } = record.composer;
+  const context = labContext(record);
   return {
+    ...(context ? { context } : {}),
     protocol: 19,
     sessionId: command.sessionId,
     capabilities,

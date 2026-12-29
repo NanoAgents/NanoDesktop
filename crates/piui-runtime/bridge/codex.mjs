@@ -1527,6 +1527,7 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
     }
     emit({ type: "error", message });
   };
+  let contextUsage;
   const handleNotification = (message) => {
     const method = message.method;
     const params = message.params || {};
@@ -1725,6 +1726,8 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
       return;
     }
     if (method === "item/started") {
+      // Cleared on start only: Codex reports the compacted size before the item completes.
+      if (params.item?.type === "contextCompaction") contextUsage = undefined;
       putItem(params.item, "streaming", createdAtFromMs(params.startedAtMs));
       return;
     }
@@ -1824,6 +1827,10 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
       return;
     }
     if (method === "thread/tokenUsage/updated") {
+      // `last` is the latest request, `total` the whole thread.
+      const used = params.tokenUsage?.last?.totalTokens;
+      const size = params.tokenUsage?.modelContextWindow;
+      contextUsage = Number.isSafeInteger(used) && used >= 0 && Number.isSafeInteger(size) && size > 0 ? { used, size } : undefined;
       const native = params.tokenUsage?.total;
       if (native) {
         const usage = { id: "codex-session-total" };
@@ -2359,7 +2366,7 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
     // Images follow the current model's native `inputModalities`.
     async composerCapabilities() {
       if (!modelModalities.size) await adapter.models().catch(() => undefined);
-      return { steer: true, compact: true, images: acceptsImages() };
+      return { steer: true, compact: true, images: acceptsImages(), ...(contextUsage ? { context: contextUsage } : {}) };
     },
     // Codex app-server exposes no slash-command catalog (its TUI expands
     // custom prompts itself); skills are mentioned as `$name`.
@@ -2377,6 +2384,7 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
     async compact() {
       if (status !== "idle" || activeTurnId || startingTurn) throw fail("turn-active", "Wait for the current turn before compacting.");
       startingTurn = true;
+      contextUsage = undefined;
       try { await callNative("thread/compact/start", { threadId: nativeId }); return { accepted: true }; }
       finally { startingTurn = false; }
     },
@@ -2552,6 +2560,7 @@ export async function createCodexAdapter(config, emit, coordinatorRequest, openC
         ...(nextServiceTier ? { serviceTier: nextServiceTier === "fast" ? "fast" : "default" } : {}),
         ...(typeof effectiveEffort === "string" ? { effort: effectiveEffort } : {}),
       });
+      if (currentModel?.id !== model.id) contextUsage = undefined;
       serviceTier = nextServiceTier || serviceTier;
       currentProvider = model.provider || currentProvider;
       currentModel = { id: model.id, ...(currentProvider ? { provider: currentProvider } : {}), name: model.name || model.id };

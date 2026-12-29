@@ -189,6 +189,8 @@ test('the update feed lists only signed artifacts with release URLs', () => {
     },
   });
   const unsigned = RELEASE_FILES.filter((name) => !name.endsWith('.sig'));
+  const sized = updaterFeed({ files: RELEASE_FILES, signature: () => 's', size: (name) => name.length, version: '0.2.0', tag: 'v0.2.0', repository: 'example/piui', notes: '', pubDate: '' });
+  assert.equal(sized.platforms['linux-x86_64-appimage'].size, 'NanoDesktop_0.2.0_amd64.AppImage'.length);
   assert.equal(updaterFeed({ files: unsigned, signature: () => '', version: '0.2.0', tag: 'v0.2.0', repository: 'example/piui', notes: '', pubDate: '' }), null);
   assert.throws(
     () =>

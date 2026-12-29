@@ -1595,6 +1595,17 @@ impl WorkspaceHost {
     }
 
     /// Applies the host-owned preference to chats that start after this change.
+    pub(crate) fn set_browser_agent(&self, endpoint: String) {
+        self.inner.computer_use.set_browser_endpoint(endpoint);
+    }
+
+    /// Checked on every browser tool call, not only when access was granted.
+    pub(crate) fn browser_agent_chat(&self, state: &HostState, token: &str) -> Option<String> {
+        let chat = self.inner.computer_use.browser_chat(token)?;
+        let record = self.record(&chat).ok()?;
+        desktop_access_allowed(state, &record).then_some(chat)
+    }
+
     pub(crate) fn set_interactive_answers(&self, enabled: bool) {
         self.inner
             .interactive_answers
@@ -2475,14 +2486,19 @@ impl WorkspaceHost {
             Vec::new()
         } else {
             let mut servers = self.plugin_mcp_servers(&record, &cwd, managed).await;
-            if !managed
-                && supports_computer_use(&record)
-                && let Some(server) = self.inner.computer_use.server(&record.id)
-            {
-                if servers.len() >= piui_runtime::workspace_runtime::MAX_SESSION_MCP_SERVERS {
-                    return Err(WorkspaceError::not_supported());
+            if !managed && supports_computer_use(&record) {
+                let desktop = self
+                    .inner
+                    .computer_use
+                    .server(&record.id)
+                    .filter(|_| crate::computer_use::available());
+                let browser = self.inner.computer_use.browser_server(&record.id);
+                for server in desktop.into_iter().chain(browser) {
+                    if servers.len() >= piui_runtime::workspace_runtime::MAX_SESSION_MCP_SERVERS {
+                        return Err(WorkspaceError::not_supported());
+                    }
+                    servers.push(server);
                 }
-                servers.push(server);
             }
             servers
         };
@@ -2522,6 +2538,13 @@ impl WorkspaceHost {
         #[cfg(windows)]
         if browser_form.is_some() && !plain_transferred_native {
             host_tools.push(HostTool::BrowserForm);
+        }
+        if plugin_mcp_servers
+            .iter()
+            .any(|server| server.name == crate::site_browser::agent::SERVER)
+        {
+            instructions =
+                merge_instructions(instructions, Some(crate::site_browser::agent::INSTRUCTION));
         }
         if self.inner.interactive_answers.load(Ordering::Relaxed)
             && !sidekick
@@ -2913,7 +2936,7 @@ impl WorkspaceHost {
         // never acknowledge its revision without the block. Retry only across
         // user events, not each streamed token.
         let mut retries = 2;
-        let (native, revision) = loop {
+        let (mut native, revision, turn_v1) = loop {
             let before = lock(&state.last_user_block)?.clone();
             let (native, place) = marked_snapshot(&runtime, &state).await?;
             let missing = place.last_user_block != before
@@ -2921,7 +2944,7 @@ impl WorkspaceHost {
                     .last_user_block
                     .is_some_and(|id| native.blocks.iter().all(|block| block.id != id));
             if !missing {
-                break (native, place.revision);
+                break (native, place.revision, place.turn_v1);
             }
             if retries == 0 {
                 return Err(WorkspaceError::runtime());
@@ -2942,6 +2965,12 @@ impl WorkspaceHost {
             *lock(&state.status)? = native.status;
             *lock(&state.approvals)? = approval_map(session_id, &native.approvals);
         }
+        // A turn that began while the bridge built its reply is missing from
+        // it, yet its status event is already counted by `revision`: without
+        // the event's turn the window could never address Stop to it.
+        native.turn_v1 = native
+            .turn_v1
+            .or_else(|| turn_for_status(turn_v1, native.status));
         self.snapshot_from_native(session_id, native, &state, revision)
     }
 
@@ -4530,6 +4559,15 @@ fn supports_computer_use(record: &PersistedSession) -> bool {
         && !record.nano_connector
 }
 
+/// Desktop and browser control: never in safe mode or an untrusted project.
+fn desktop_access_allowed(state: &HostState, record: &PersistedSession) -> bool {
+    !state.safe_mode
+        && !state.is_shutting_down()
+        && supports_computer_use(record)
+        && (state.is_personal_workspace(&record.workspace_id)
+            || crate::api::verified_project_directory(state, &record.workspace_id, true).is_ok())
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ComputerUseSettingsV1 {
@@ -4548,14 +4586,10 @@ pub fn workspace_computer_use_v1(
     let host = &state.workspace;
     let record = host.record(&session_id)?;
     let grants = &host.inner.computer_use;
-    let available = !state.safe_mode
-        && crate::computer_use::available()
-        && supports_computer_use(&record)
+    let available = (crate::computer_use::available() || grants.browser_ready())
         && (record.harness != HarnessKind::Pi
             || piui_runtime::workspace_runtime::installed_pi_takes_session_mcp())
-        && (state.is_personal_workspace(&record.workspace_id)
-            || crate::api::verified_project_directory(state.inner(), &record.workspace_id, true)
-                .is_ok());
+        && desktop_access_allowed(state.inner(), &record);
     if let Some(enabled) = enabled {
         if enabled {
             if !available {
@@ -5827,6 +5861,7 @@ pub(crate) fn event_publisher(app: AppHandle) -> WorkspaceEventPublisher {
 struct SnapshotPlace {
     revision: u64,
     last_user_block: Option<String>,
+    turn_v1: Option<NativeTurnV1>,
 }
 
 impl LiveState {
@@ -5838,6 +5873,7 @@ impl LiveState {
                 .lock()
                 .ok()
                 .and_then(|last| last.clone()),
+            turn_v1: self.turn_v1.lock().ok().and_then(|turn| *turn),
         }
     }
 }
@@ -6004,6 +6040,13 @@ fn spawn_event_forwarder(forwarding: EventForwarding) -> JoinHandle<()> {
                         && let Ok(mut cause) = state.turn_cause.lock()
                     {
                         cause.pending_limit = Some(limit.to_owned());
+                    }
+                    // A compaction changes the context fill in mid-turn.
+                    if block.kind == BlockKind::Compaction {
+                        WorkspaceHost {
+                            inner: inner.clone(),
+                        }
+                        .notify_composer(&session_id);
                     }
                     WorkspaceEventPayload::Block { block }
                 }
@@ -6570,6 +6613,21 @@ fn advance_revision(revision: &AtomicU64) -> u64 {
         .unwrap_or(u64::MAX)
 }
 
+/// The turn reference a session in `status` may carry.
+fn turn_for_status(turn: Option<NativeTurnV1>, status: SessionStatus) -> Option<NativeTurnV1> {
+    turn.filter(|turn| match turn.phase {
+        NativeTurnPhaseV1::Active => status == SessionStatus::Running,
+        NativeTurnPhaseV1::Stopping => {
+            matches!(status, SessionStatus::Running | SessionStatus::Stopping)
+        }
+        NativeTurnPhaseV1::Unknown => matches!(
+            status,
+            SessionStatus::Running | SessionStatus::Stopping | SessionStatus::Idle
+        ),
+        _ => status == SessionStatus::Idle,
+    })
+}
+
 fn publish(
     publisher: &WorkspaceEventPublisher,
     state: &LiveState,
@@ -6579,26 +6637,10 @@ fn publish(
     // Keep the same target on rename, model and usage events. Never attach a
     // running target to an idle or closed record, or restore one from disk.
     if let WorkspaceEventPayload::Session { session } = &mut event {
-        session.turn_v1 =
-            state
-                .turn_v1
-                .lock()
-                .ok()
-                .and_then(|turn| *turn)
-                .filter(|turn| match turn.phase {
-                    NativeTurnPhaseV1::Active => session.status == SessionStatus::Running,
-                    NativeTurnPhaseV1::Stopping => matches!(
-                        session.status,
-                        SessionStatus::Running | SessionStatus::Stopping
-                    ),
-                    NativeTurnPhaseV1::Unknown => {
-                        matches!(
-                            session.status,
-                            SessionStatus::Running | SessionStatus::Stopping | SessionStatus::Idle
-                        )
-                    }
-                    _ => session.status == SessionStatus::Idle,
-                });
+        session.turn_v1 = turn_for_status(
+            state.turn_v1.lock().ok().and_then(|turn| *turn),
+            session.status,
+        );
     }
     if let WorkspaceEventPayload::Block { block } = &event
         && block.kind == BlockKind::User
@@ -6955,6 +6997,20 @@ fn lock<T>(mutex: &Mutex<T>) -> Result<MutexGuard<'_, T>, WorkspaceError> {
 #[cfg(test)]
 mod tests {
     use super::TurnCause;
+
+    #[test]
+    fn a_running_session_keeps_the_stop_target_of_its_status_event() {
+        use super::{NativeTurnPhaseV1, NativeTurnV1, SessionStatus, turn_for_status};
+        let turn = NativeTurnV1 {
+            id: uuid::Uuid::new_v4(),
+            phase: NativeTurnPhaseV1::Active,
+        };
+        assert_eq!(
+            turn_for_status(Some(turn), SessionStatus::Running),
+            Some(turn)
+        );
+        assert_eq!(turn_for_status(Some(turn), SessionStatus::Idle), None);
+    }
 
     #[test]
     fn a_turns_cause_belongs_to_the_turn_that_failed_and_never_leaks_to_the_next() {

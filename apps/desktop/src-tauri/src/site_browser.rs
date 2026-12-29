@@ -1,5 +1,6 @@
 //! A local toolbar and separate, unprivileged site views (ADR-081).
 
+pub(crate) mod agent;
 #[cfg(windows)]
 pub(crate) mod form;
 
@@ -39,7 +40,7 @@ const POPUP_BLOCKED: &str = "piui://site-browser-popup-blocked-v1";
 const DOWNLOAD_BLOCKED: &str = "piui://site-browser-download-blocked-v1";
 // The two toolbar rows in SiteBrowser.svelte occupy 88 CSS pixels.
 const CHROME_HEIGHT: f64 = 88.0;
-const SUPPORTED: bool = cfg!(any(windows, target_os = "linux"));
+pub(crate) const SUPPORTED: bool = cfg!(any(windows, target_os = "linux"));
 
 pub struct SiteBrowser {
     profile: Option<PathBuf>,
@@ -49,6 +50,11 @@ pub struct SiteBrowser {
     tabs: Mutex<Tabs>,
     #[cfg(any(windows, target_os = "linux"))]
     dock_open: AtomicBool,
+    #[cfg(any(windows, target_os = "linux"))]
+    agent: agent::Tabs,
+    /// Started and finished page loads of each tab.
+    #[cfg(any(windows, target_os = "linux"))]
+    loads: tokio::sync::watch::Sender<std::collections::HashMap<u32, (u64, u64)>>,
 }
 
 #[derive(Default)]
@@ -137,7 +143,42 @@ impl SiteBrowser {
             tabs: Mutex::new(Tabs::default()),
             #[cfg(any(windows, target_os = "linux"))]
             dock_open: AtomicBool::new(false),
+            #[cfg(any(windows, target_os = "linux"))]
+            agent: agent::Tabs::default(),
+            #[cfg(any(windows, target_os = "linux"))]
+            loads: tokio::sync::watch::channel(Default::default()).0,
         }
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    fn loads(&self, tab: u32) -> (u64, u64) {
+        self.loads.borrow().get(&tab).copied().unwrap_or_default()
+    }
+
+    /// Waits for a navigation that began after `before`, if one begins at all.
+    #[cfg(any(windows, target_os = "linux"))]
+    async fn settle(&self, tab: u32, before: (u64, u64), grace: std::time::Duration) {
+        let mut loads = self.loads.subscribe();
+        let started = loads.wait_for(|loads| {
+            loads
+                .get(&tab)
+                .is_some_and(|now| now.0 > before.0 || now.1 > before.1)
+        });
+        if tokio::time::timeout(grace, started).await.is_err() {
+            return;
+        }
+        let finished = loads.wait_for(|loads| loads.get(&tab).is_some_and(|now| now.1 > before.1));
+        let _ = tokio::time::timeout(std::time::Duration::from_secs(20), finished).await;
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    async fn live_tabs(&self) -> Vec<u32> {
+        self.tabs.lock().await.ids.clone()
+    }
+
+    #[cfg(any(windows, target_os = "linux"))]
+    async fn on_screen(&self, tab: u32) -> bool {
+        self.tabs.lock().await.active == Some(tab) && self.dock_open.load(Ordering::Acquire)
     }
 
     fn new_tab(&self, tabs: &mut Tabs) {
@@ -399,6 +440,16 @@ async fn create_site_view<R: Runtime>(
             NewWindowResponse::Deny
         })
         .on_page_load(move |view, event| {
+            #[cfg(any(windows, target_os = "linux"))]
+            if let Some(browser) = view.app_handle().try_state::<SiteBrowser>() {
+                browser.loads.send_modify(|loads| {
+                    let count = loads.entry(tab).or_default();
+                    match event.event() {
+                        tauri::webview::PageLoadEvent::Started => count.0 += 1,
+                        tauri::webview::PageLoadEvent::Finished => count.1 += 1,
+                    }
+                });
+            }
             if event.event() == tauri::webview::PageLoadEvent::Finished {
                 #[cfg(windows)]
                 if let Some(document) = &loaded_document {
@@ -477,25 +528,15 @@ async fn open_browser<R: Runtime>(
         .ok_or(SiteBrowserError::Unavailable)?;
     window.unminimize()?;
     window.set_focus()?;
-    if window.get_webview(CHROME).is_none() {
-        let chrome = add_toolbar(&window, browser).await?;
-        #[cfg(windows)]
-        if let Err(error) = dock::configure(&chrome).await {
-            let _ = chrome.close();
-            return Err(error.into());
-        }
-        #[cfg(target_os = "linux")]
-        let _ = chrome;
-        *tabs = Tabs::default();
-    }
+    ensure_toolbar(&window, browser, &mut tabs).await?;
     let was_open = browser.dock_open.load(Ordering::Acquire);
     // Reserve the right half before adding a visible child WebView.
-    dock::set_open(&window, browser, tabs.active, true).await?;
+    dock::set_open(&window, browser, tabs.active, true, true).await?;
     let tab = if let Some(target) = link {
         match open_link_tab(browser, &mut tabs, &window, target).await {
             Ok(tab) => Some(tab),
             Err(error) => {
-                let _ = dock::set_open(&window, browser, tabs.active, was_open).await;
+                let _ = dock::set_open(&window, browser, tabs.active, was_open, true).await;
                 return Err(error);
             }
         }
@@ -507,6 +548,54 @@ async fn open_browser<R: Runtime>(
     };
     signal(app, CHANGED);
     Ok(tab)
+}
+
+#[cfg(any(windows, target_os = "linux"))]
+async fn ensure_toolbar<R: Runtime>(
+    window: &Window<R>,
+    browser: &SiteBrowser,
+    tabs: &mut Tabs,
+) -> Result<(), SiteBrowserError> {
+    if window.get_webview(CHROME).is_some() {
+        return Ok(());
+    }
+    let chrome = add_toolbar(window, browser).await?;
+    #[cfg(windows)]
+    if let Err(error) = dock::configure(&chrome).await {
+        let _ = chrome.close();
+        return Err(error.into());
+    }
+    #[cfg(target_os = "linux")]
+    let _ = chrome;
+    *tabs = Tabs::default();
+    Ok(())
+}
+
+/// A tab for an agent: shown in the panel without restoring the window or
+/// moving the keyboard focus.
+#[cfg(any(windows, target_os = "linux"))]
+async fn open_agent_tab<R: Runtime>(
+    app: &AppHandle<R>,
+    browser: &SiteBrowser,
+    url: Url,
+) -> Result<u32, SiteBrowserError> {
+    let mut tabs = browser.tabs.lock().await;
+    let window = app
+        .get_window(WINDOW)
+        .ok_or(SiteBrowserError::Unavailable)?;
+    ensure_toolbar(&window, browser, &mut tabs).await?;
+    let was_open = browser.dock_open.load(Ordering::Acquire);
+    dock::set_open(&window, browser, tabs.active, true, false).await?;
+    match open_link_tab(browser, &mut tabs, &window, url.into()).await {
+        Ok(tab) => {
+            signal(app, CHANGED);
+            Ok(tab)
+        }
+        Err(error) => {
+            let _ = dock::set_open(&window, browser, tabs.active, was_open, false).await;
+            Err(error)
+        }
+    }
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]
@@ -608,7 +697,7 @@ pub async fn site_browser_hide_v1<R: Runtime>(
     #[cfg(any(windows, target_os = "linux"))]
     {
         let tabs = browser.tabs.lock().await;
-        dock::set_open(&chrome.window(), &browser, tabs.active, false).await?;
+        dock::set_open(&chrome.window(), &browser, tabs.active, false, true).await?;
         Ok(())
     }
     #[cfg(not(any(windows, target_os = "linux")))]
@@ -667,7 +756,7 @@ pub async fn site_browser_action_v1<R: Runtime>(
             })?;
             if tabs.ids.is_empty() {
                 #[cfg(any(windows, target_os = "linux"))]
-                if let Err(error) = dock::set_open(&window, &browser, None, false).await {
+                if let Err(error) = dock::set_open(&window, &browser, None, false, true).await {
                     // The dock rolled back to visible, but the closed view is gone.
                     browser.new_tab(&mut tabs);
                     signal(chrome.app_handle(), CHANGED);

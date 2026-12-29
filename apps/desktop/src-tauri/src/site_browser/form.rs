@@ -10,10 +10,7 @@ use piui_runtime::workspace_runtime::{BrowserFormField, BrowserFormOperation};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, Url, Webview};
 use tokio::sync::{oneshot, watch};
-use webview2_com::{
-    CallDevToolsProtocolMethodCompletedHandler, CoTaskMemPWSTR,
-    DevToolsProtocolEventReceivedEventHandler,
-};
+use webview2_com::{CoTaskMemPWSTR, DevToolsProtocolEventReceivedEventHandler};
 
 use super::{LinkTarget, SiteBrowser, chat_site_url, open_browser, tab_label};
 use crate::state::HostState;
@@ -424,37 +421,15 @@ async fn protocol(
     args: Value,
 ) -> Result<Value, &'static str> {
     let document = document.clone();
-    let (send, receive) = oneshot::channel();
-    view.with_webview(move |platform| {
-        if send.is_closed() || document.check().is_err() {
-            return;
-        }
-        // COM controller, command and completion all run on the WebView thread.
-        unsafe {
-            let Ok(core) = platform.controller().CoreWebView2() else {
-                return;
-            };
-            let method = CoTaskMemPWSTR::from(method);
-            let args = args.to_string();
-            let args = CoTaskMemPWSTR::from(args.as_str());
-            let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(
-                move |status, json| {
-                    let result = status.map_err(|_| "protocol-unavailable").and_then(|()| {
-                        serde_json::from_str(&json).map_err(|_| "protocol-unavailable")
-                    });
-                    let _ = send.send(result);
-                    Ok(())
-                },
-            ));
-            let _ = core.CallDevToolsProtocolMethod(
-                *method.as_ref().as_pcwstr(),
-                *args.as_ref().as_pcwstr(),
-                &done,
-            );
-        }
-    })
-    .map_err(|_| "document-closed")?;
-    receive.await.map_err(|_| "protocol-unavailable")?
+    super::agent::page::devtools(view, method, args, move || document.check().is_ok())
+        .await
+        .map_err(|code| {
+            if code == "page-closed" {
+                "document-closed"
+            } else {
+                "protocol-unavailable"
+            }
+        })
 }
 
 struct ContextListener {

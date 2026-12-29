@@ -10,7 +10,7 @@
 //       platform there (latest-windows.json, latest-linux.json, latest-macos.json)
 //   node scripts/release-feed.mjs release-notes --dir release --tag v0.2.0 --windows-signing signed|unsigned --out notes.md
 //       writes the GitHub release description
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -72,14 +72,15 @@ export function platformKeys(name) {
  * The static Tauri updater feed, or null when no file has an update signature.
  * `files` are release file names; `signature(name)` reads `<name>.sig`.
  */
-export function updaterFeed({ files, signature, version, tag, repository, notes, notesRu = '', pubDate }) {
+export function updaterFeed({ files, signature, size, version, tag, repository, notes, notesRu = '', pubDate }) {
   const platforms = {};
   for (const name of [...files].sort()) {
     if (!files.includes(`${name}.sig`)) continue;
     const keys = platformKeys(name);
     if (keys.length === 0) continue;
     const url = `https://github.com/${repository}/releases/download/${encodeURIComponent(tag)}/${encodeURIComponent(name)}`;
-    const entry = { signature: signature(name).trim(), url };
+    // The host's progress total when a proxy drops `Content-Length`.
+    const entry = { signature: signature(name).trim(), url, ...(size ? { size: size(name) } : {}) };
     for (const key of keys) {
       if (platforms[key]) throw new Error(`Two release files claim the updater platform ${key}.`);
       platforms[key] = entry;
@@ -194,6 +195,7 @@ function main(argv) {
     const feed = updaterFeed({
       files,
       signature: (name) => readFileSync(join(directory, `${name}.sig`), 'utf8'),
+      size: (name) => statSync(join(directory, name)).size,
       version,
       tag,
       repository: option(rest, 'repository'),

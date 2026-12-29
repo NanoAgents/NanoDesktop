@@ -17,7 +17,7 @@
 // Nothing secret is read, and `gh` runs without the signing variables in its environment.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -111,6 +111,7 @@ export function buildFeed({ root, directory, files, version, repository, pubDate
   const feed = updaterFeed({
     files: files.filter((name) => name !== 'latest.json'),
     signature: (name) => readFileSync(join(directory, `${name}.sig`), 'utf8'),
+    size: (name) => statSync(join(directory, name)).size,
     version,
     tag: `v${version}`,
     repository,

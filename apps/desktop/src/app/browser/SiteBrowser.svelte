@@ -21,6 +21,7 @@
   let editing = $state(false);
   let notice = $state('');
   let revision = 0;
+  let middlePressed: number | undefined;
   const docked = desktopAvailable && typeof navigator !== 'undefined' && /^(Win|Linux)/.test(navigator.platform);
 
   $effect(() => {
@@ -100,6 +101,21 @@
     void hideSiteBrowser().catch(() => { notice = 'Could not complete the browser action.'; });
   }
 
+  // Mouse events, not auxclick: older WebKitGTK never sends it. Preventing
+  // the press also stops autoscroll and the Linux middle-button paste.
+  function middleDown(event: MouseEvent, tab: number): void {
+    if (event.button !== 1) return;
+    event.preventDefault();
+    middlePressed = tab;
+  }
+
+  function middleUp(event: MouseEvent, tab: number): void {
+    if (event.button !== 1 || middlePressed !== tab) return;
+    event.preventDefault();
+    middlePressed = undefined;
+    void run({ action: 'close', tab });
+  }
+
   function keydown(event: KeyboardEvent): void {
     if (docked && event.key === 'Escape' && !event.defaultPrevented) {
       event.preventDefault();
@@ -124,7 +140,8 @@
   <div class="tab-row">
     <div class="tabs" aria-label={$t('Browser tabs')} role="group">
       {#each snapshot.tabs as tab (tab.id)}
-        <div class="tab" class:active={tab.id === snapshot.active}>
+        <!-- A pointer shortcut; the close button serves the keyboard. -->
+        <div class="tab" class:active={tab.id === snapshot.active} role="presentation" onmousedown={(event) => middleDown(event, tab.id)} onmouseup={(event) => middleUp(event, tab.id)}>
           <button type="button" class="tab-label" title={tab.host ?? $t('New tab')} aria-pressed={tab.id === snapshot.active} onclick={() => void run({ action: 'select', tab: tab.id })}>
             <Globe size={14} />
             <span>{tab.host ?? $t('New tab')}</span>

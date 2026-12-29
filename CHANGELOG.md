@@ -6,7 +6,14 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
-No changes yet.
+- Word and Excel files of a chat open beside it: accept or reject tracked changes one by one or all at once, see comments and browse sheets.
+- An agent allowed to use the computer opens websites in the built-in browser, in its own tab, without taking your mouse, keyboard or browser.
+- The middle mouse button closes a tab of the built-in browser.
+- Files dragged onto the window attach to the message again.
+- The update button shows a progress ring while downloading, and a turning arc while the size is unknown.
+- Long release notes scroll inside the update card.
+- The line about checking the status before stopping no longer sits under the composer, and Stop keeps working after a chat is reread mid-turn.
+- The composer of an open chat shows how full the context is, with a button to compact it where the harness can.
 
 ## [0.3.50] - 2026-12-27
 

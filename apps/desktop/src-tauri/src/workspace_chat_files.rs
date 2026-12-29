@@ -2089,6 +2089,9 @@ pub(crate) async fn run_chat_files(
     }
 }
 
+#[path = "workspace_chat_document.rs"]
+pub mod document;
+
 #[tauri::command]
 pub async fn workspace_chat_files_v1(
     state: State<'_, HostState>,

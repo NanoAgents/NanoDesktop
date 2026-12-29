@@ -284,6 +284,18 @@ test("composer commands use native compaction and steer without inventing a queu
   } finally { await adapter.dispose(); }
 });
 
+test("the context fill comes from the last request and is dropped on compaction", async () => {
+  const adapter = await createCodexAdapter({ ...config, runtimeArgs: [fixture, "--context"] }, () => {});
+  try {
+    assert.equal("context" in await adapter.composerCapabilities(), false);
+    await adapter.prompt({ text: "first", mode: "prompt" });
+    await waitFor(() => adapter.snapshot().status === "idle");
+    assert.deepEqual((await adapter.composerCapabilities()).context, { used: 9000, size: 32000 });
+    await adapter.compact();
+    assert.equal("context" in await adapter.composerCapabilities(), false);
+  } finally { await adapter.dispose(); }
+});
+
 test("accepts the Windows canonical project path returned by the host", { skip: process.platform !== "win32" }, async () => {
   const adapter = await createCodexAdapter({ ...config, cwd: toNamespacedPath(process.cwd()), runtimeArgs: [fixture, "--plain-cwd"] }, () => {});
   try { assert.equal(adapter.snapshot().status, "idle"); assert.equal((await adapter.catalogModels())[0].supportsFast, true); }

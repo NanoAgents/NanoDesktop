@@ -51,7 +51,7 @@ test('streams LF-framed text, tools, plans and usage with a generic fallback', a
     assert.doesNotMatch(JSON.stringify(e.values), /SECRET-MUST-NOT-LEAK|never shown/);
     assert.deepEqual(e.values.filter(v => v.type === 'binding'), [{ type: 'binding', nativeId: 'fixture-session' }]);
     assert.equal(a.snapshot().materialized, true);
-    assert.deepEqual(a.composerCapabilities(), { steer: false, compact: false });
+    assert.deepEqual(a.composerCapabilities(), { steer: false, compact: false, context: { used: 9000, size: 32000 } });
   } finally { await a.dispose(); }
 });
 

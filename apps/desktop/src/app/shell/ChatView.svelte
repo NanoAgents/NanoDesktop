@@ -28,6 +28,7 @@
   import HarnessMark from './HarnessMark.svelte';
   import { remotePhone } from '../nano/remotePhone.svelte';
   import ChatDetails from './ChatDetails.svelte';
+  import { documentKind } from '../chat/documents/documentKind';
   import ChatComposer from '../chat/ChatComposer.svelte';
   import LimitNotice from '../chat/LimitNotice.svelte';
   import { lazyTail } from '../tail/lazyTail.svelte';
@@ -83,6 +84,8 @@
 
   // Loaded on first use; a script-level import lets the dev server see its dependencies.
   const loadReviewPanel = () => import('../review/ReviewPanel.svelte');
+  // The viewer and its parsers load with the first document.
+  const loadDocumentPanel = () => import('../chat/documents/DocumentPanel.svelte');
 
   interface Props {
     sessionId: string;
@@ -224,6 +227,11 @@
   const fileCards = $derived(chatFiles ? placeFiles(shownBlocks, chatFiles.files, $t, running) : []);
   async function fileAction(action: 'open' | 'reveal' | 'save', id: string): Promise<void> {
     if (!chatFiles) return;
+    const file = chatFiles.files.find((item) => item.id === id);
+    if (action === 'open' && file && documentKind(file.name)) {
+      openDocument = { sessionId, id, name: file.name, revealable: file.revealable };
+      return;
+    }
     try {
       if (action === 'save') {
         if (await chatFiles.save(id)) toasts.success($t('File saved'));
@@ -271,6 +279,9 @@
   let detailsOpen = $state(readDetailsOpen());
   /** The review panel replaces the details panel while open (one inspector). */
   let reviewOpen = $state(false);
+  /** The document shown in the inspector's place (ADR-116). */
+  let openDocument = $state.raw<{ sessionId: string; id: string; name: string; revealable: boolean }>();
+  const shownDocument = $derived(openDocument?.sessionId === sessionId && !store.safeMode ? openDocument : undefined);
   let searchOpen = $state(false);
   let renaming = $state(false);
   let marking = $state(false);
@@ -278,7 +289,7 @@
   let titleDraft = $state('');
   let titleInput = $state<HTMLInputElement | null>(null);
 
-  const detailsShown = $derived(roomy && detailsOpen && !reviewOpen);
+  const detailsShown = $derived(roomy && detailsOpen && !reviewOpen && !shownDocument);
   /** What the agent runs now (ADR-072); the toolbar says so while the details panel is closed. */
   const runningWork = $derived(sessionActivity(snapshot).ongoing);
 
@@ -290,6 +301,7 @@
     }
   }
   function toggleDetails(): void {
+    openDocument = undefined;
     detailsOpen = reviewOpen ? true : !detailsOpen;
     reviewOpen = false;
     try {
@@ -299,6 +311,7 @@
     }
   }
   function toggleReview(): void {
+    openDocument = undefined;
     reviewOpen = !reviewOpen;
   }
 
@@ -453,7 +466,7 @@
 <svelte:window onkeydown={keydown} />
 
 {#if session}
-  <div class="chat" class:chat--details={roomy && detailsOpen && !reviewOpen} class:chat--review={roomy && reviewOpen} bind:clientWidth={width}>
+  <div class="chat" class:chat--details={roomy && detailsOpen && !reviewOpen && !shownDocument} class:chat--review={roomy && reviewOpen && !shownDocument} class:chat--document={shownDocument !== undefined} class:chat--document-only={shownDocument !== undefined && !roomy} bind:clientWidth={width}>
     <section class="chat__main" class:chat__main--computer-use={computerUseActive} aria-labelledby={active ? 'chat-title' : undefined} aria-label={active ? undefined : session.title} bind:clientWidth={mainWidth} bind:this={main}>
       <header class="chat__head" class:chat__head--titled={titled}>
         {#if titled}
@@ -737,7 +750,6 @@
                   updateImages={(images) => store.updateAttachments(snapshot.session.id, images)}
                   refresh={() => void store.reconcileSession(snapshot.session.id)}
                   interrupt={stopDisplayedTurn}
-                  {stopReason}
                   interruptBusy={store.interruptBusy}
                   safeMode={store.safeMode}
                   {active}
@@ -763,7 +775,21 @@
         {/if}
     </section>
 
-    {#if !roomy}
+    {#if shownDocument}
+      {@const current = shownDocument}
+      {#await loadDocumentPanel() then viewer}
+        {#key current.id}
+          <viewer.default
+            sessionId={current.sessionId}
+            fileId={current.id}
+            name={current.name}
+            onClose={() => (openDocument = undefined)}
+            onSave={() => void fileAction('save', current.id)}
+            onReveal={current.revealable ? () => void fileAction('reveal', current.id) : undefined}
+          />
+        {/key}
+      {/await}
+    {:else if !roomy}
       <!-- A narrow pane has no room for an inspector. -->
     {:else if reviewOpen}
       <!-- Loaded on first use; keyed so each chat gets its own review state. -->
@@ -803,6 +829,16 @@
   }
   .chat--review {
     grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .chat--document {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  /* A narrow pane shows the document instead of the chat. */
+  .chat--document-only {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .chat--document-only .chat__main {
+    display: none;
   }
   .chat__main {
     display: flex;

@@ -459,6 +459,18 @@ pub struct ComposerCapabilities {
     /// The harness protocol and the current model accept image input.
     #[serde(default)]
     pub images: bool,
+    /// Context fill the harness itself reports; absent when it reports none.
+    /// The composer snapshot carries it beside the capabilities.
+    #[serde(default, skip_serializing)]
+    pub context: Option<ContextUsage>,
+}
+
+/// Tokens in the model context and the size of its window.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContextUsage {
+    pub used: u64,
+    pub size: u64,
 }
 
 /// One image of a prompt: sniffed bytes, base64-encoded for the bridge frame.
@@ -7715,6 +7727,33 @@ mod tests {
         assert_eq!(validate_config(&config), Ok(()));
         config.service_tier = None;
         assert_eq!(validate_config(&config), Ok(()));
+    }
+
+    #[test]
+    fn composer_context_is_optional_strict_and_not_a_capability_on_the_wire() {
+        let value: ComposerCapabilities = serde_json::from_value(
+            json!({"steer": true, "compact": true, "context": {"used": 9000, "size": 32000}}),
+        )
+        .expect("context");
+        assert_eq!(
+            value.context,
+            Some(ContextUsage {
+                used: 9000,
+                size: 32000
+            })
+        );
+        assert!(
+            serde_json::to_value(&value)
+                .expect("json")
+                .get("context")
+                .is_none()
+        );
+        assert!(
+            serde_json::from_value::<ComposerCapabilities>(
+                json!({"steer": true, "compact": true, "context": {"used": 1}})
+            )
+            .is_err()
+        );
     }
 
     #[test]

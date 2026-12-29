@@ -575,3 +575,8 @@ unknown fields; local paths and bytes never cross IPC; downloads check
 atomic commit under custody locks; receipt recovery uses
 `nano_cloud_case_receipt_v2`; handover, return and withdrawal stay in the
 isolated cloud window via `nano_cloud_open_target_v1`.
+
+## Chat documents v1
+
+`chat-documents-v1.ts` (`workspace_chat_document_v1`, ADR-116): `read` and `write` of a chat's `.docx`/`.xlsx`
+by the ids of chat files v1. `write` needs the `revision` returned by `read`.

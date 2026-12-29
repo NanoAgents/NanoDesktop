@@ -326,6 +326,7 @@ export async function createAcpAdapter(config, emit, coordinatorRequest, boardRe
   };
   // The model source is part of a model's identity: a model of the other
   // source is refused, never matched by its id alone.
+  let contextUsage;
   const selectModel = async (id, provider) => {
     if (nanoModes && provider !== nanoProvider) throw fail('invalid-model', `The selected model is not offered by ${name}.`);
     if (!modelControl || !models.some(item => item.id === id)) throw fail('invalid-model', `The selected model is not offered by ${name}.`);
@@ -547,8 +548,13 @@ export async function createAcpAdapter(config, emit, coordinatorRequest, boardRe
         break;
       case 'current_mode_update': if (typeof update.currentModeId === 'string' && (gooseNano || modes.some(item => item.id === update.currentModeId))) currentModeId = update.currentModeId; break;
       case 'config_option_update': applyConfigOptions(update.configOptions); break;
-      // Context size and agent-side titles are not PiUI turn data.
-      case 'usage_update': case 'session_info_update': break;
+      case 'usage_update':
+        contextUsage = Number.isSafeInteger(update.used) && update.used >= 0 && Number.isSafeInteger(update.size) && update.size > 0
+          // Goose assumes its own window when the Nano mode has none.
+          && (!gooseNano || process.env.GOOSE_CONTEXT_LIMIT) ? { used: update.used, size: update.size } : undefined;
+        break;
+      // Agent-side titles are not PiUI turn data.
+      case 'session_info_update': break;
       default: unsupportedUpdate(kind);
     }
   };
@@ -986,7 +992,7 @@ export async function createAcpAdapter(config, emit, coordinatorRequest, boardRe
     async models() { return models.map(workspaceModel); },
     async catalogModels() { return models.map(model => ({ ...workspaceModel(model), supportsFast: false })); },
     async resources() { return { items: commands.map(command => ({ kind: 'skill', id: command, name: command, enabled: true, configurable: false })), warnings: [] }; },
-    composerCapabilities() { return { steer: false, compact: false }; },
+    composerCapabilities() { return { steer: false, compact: false, ...(contextUsage ? { context: contextUsage } : {}) }; },
     async prompt({ text, mode } = {}) {
       if (managedAntigravity && currentModeId !== 'default') {
         throw fail('unsupported-settings', 'The transferred Antigravity session requires native review.');
@@ -1019,7 +1025,7 @@ export async function createAcpAdapter(config, emit, coordinatorRequest, boardRe
       if (!model || typeof model.id !== 'string') throw fail('invalid-request', 'A model is required.');
       // A change of model source needs a new session: refused, never matched by id.
       if (nanoModes && model.provider !== nanoProvider) throw fail('invalid-model', `The selected model is not offered by ${name}.`);
-      if (nanoModes || model.id !== 'default') await selectModel(model.id, model.provider);
+      if (nanoModes || model.id !== 'default') { await selectModel(model.id, model.provider); contextUsage = undefined; }
       if (thinkingLevel != null) await selectThought(thinkingLevel);
       const current = currentModel();
       return { ...(current ? { model: workspaceModel(current) } : {}), ...(currentThought ? { thinkingLevel: currentThought } : {}) };

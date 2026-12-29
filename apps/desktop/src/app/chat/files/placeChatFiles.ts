@@ -2,6 +2,7 @@ import type { ConversationAttachment } from '../../../../../../contracts/convers
 import type { ChatFileOrigin, ChatFileV1 } from '../../../host-api/chatFilesClient';
 import type { TimelineBlock } from '../../../host-api/types';
 import { splitAtAnswers, splitTurns } from '../../../features/sessions/timelineView';
+import { documentKind } from '../documents/documentKind';
 
 type Translate = (value: string, parameters?: readonly unknown[]) => string;
 
@@ -64,7 +65,8 @@ function describeFile(file: ChatFileV1, blockId: string, translate: Translate): 
     ...(file.origin === 'written' ? { group: 'changed-files' as const } : {}),
     detail,
     unavailable: file.unavailable === true ? true : undefined,
-    openable: file.openable && file.unavailable !== true,
+    // A document opens in the built-in viewer (ADR-116), never in the system application.
+    openable: (file.openable || documentKind(file.name) !== undefined) && file.unavailable !== true,
     downloadable: file.unavailable !== true,
     revealable: file.revealable && file.unavailable !== true,
     saveAs: true,
