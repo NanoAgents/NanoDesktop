@@ -60,7 +60,7 @@ test('use the keyboard to opt in, pair and move a Nano chat with approved files'
   const calls = await page.evaluate(() => (window as Window & { __piuiLabNanoMoves?: NanoMoveWorkRequestV1[] }).__piuiLabNanoMoves ?? []);
   expect(calls).toHaveLength(2);
   expect(calls[1]).toEqual({ ...calls[0], attachmentIds: [] });
-  expect(calls[0]?.attachmentIds).toHaveLength(4);
+  expect(calls[0]?.attachmentIds).toHaveLength(6);
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
   await expect(lab.main.getByText(active, { exact: true })).toBeVisible();
