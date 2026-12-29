@@ -6,6 +6,10 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 ## [Unreleased]
 
+No changes yet.
+
+## [0.3.51] - 2026-12-29
+
 - Word and Excel files of a chat open beside it: accept or reject tracked changes one by one or all at once, see comments and browse sheets.
 - An agent allowed to use the computer opens websites in the built-in browser, in its own tab, without taking your mouse, keyboard or browser.
 - The middle mouse button closes a tab of the built-in browser.
