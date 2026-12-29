@@ -29,9 +29,9 @@ describe('UI Lab chat files', () => {
     const id = sessionId(host, LAB_CHAT_FILES_SESSION_TITLE);
     const block = host.state.sessions.get(id)?.blocks.find((candidate) => candidate.toolName === 'fileChange');
     const all = await listed(host, id);
-    expect(all.map((file) => file.name)).toEqual(['transport-diagram.png', 'narration.wav', 'transport-notes.md', 'install-helper.exe']);
+    expect(all.map((file) => file.name)).toEqual(['transport-diagram.png', 'narration.wav', 'transport-notes.md', 'contract.docx', 'estimate.xlsx', 'install-helper.exe']);
     expect(all.every((file) => file.blockId === block?.id && file.id.length === 36)).toBe(true);
-    const [image, audio, source, program] = all;
+    const [image, audio, source, , , program] = all;
     expect([image?.kind, image?.previewable]).toEqual(['image', true]);
     expect([audio?.kind, audio?.previewable]).toEqual(['audio', true]);
     expect([source?.kind, source?.previewable, source?.openable]).toEqual(['text', true, true]);
@@ -82,7 +82,7 @@ describe('UI Lab chat files', () => {
     expect(project.file).toMatchObject({ name: 'lab-spec.pdf', kind: 'pdf', origin: 'returned', blockId: '' });
     expect((await resolve('./docs/lab-spec.pdf')).file?.id).toBe(project.file?.id);
     // A mention names no message: the list does not grow.
-    expect((await listed(host, id)).length).toBe(4);
+    expect((await listed(host, id)).length).toBe(6);
     expect((await resolve('missing.png')).file).toBeNull();
     for (const name of ['../x.png', 'docs/../../x.png', '/etc/passwd', 'C:\\Windows\\win.ini', '\\\\server\\share\\a.png', '', 'a\u0000b.png']) {
       expect(await code(files(host, { type: 'resolve', sessionId: id, name })), JSON.stringify(name)).toBe('INVALID_ARGUMENT');

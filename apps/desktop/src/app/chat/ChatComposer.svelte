@@ -19,6 +19,7 @@
   import { runLauncher } from '../triggers/runLauncher.svelte';
   import { remotePhone } from '../nano/remotePhone.svelte';
   import RuntimeChip from './RuntimeChip.svelte';
+  import ContextRing from './composer/ContextRing.svelte';
   import { steerEchoes, userBlockIds } from './steerEcho.svelte';
   import ExecutorPicker, { type Executor } from '../chatPipelines/ExecutorPicker.svelte';
   import PipelineInputsBar from '../chatPipelines/PipelineInputsBar.svelte';
@@ -63,14 +64,13 @@
     updateImages?: (images: readonly ComposerImage[]) => void;
     refresh: () => void;
     interrupt: () => Promise<boolean>;
-    stopReason?: string;
     interruptBusy?: boolean;
     safeMode?: boolean;
     onEditMacro?: (macroId: string) => void;
     /** False in a split pane that is not the selected chat: it takes neither focus on open nor dropped files. */
     active?: boolean;
   }
-  let { snapshot, draft, updateDraft, images = [], updateImages = () => undefined, refresh, interrupt, stopReason, interruptBusy = false, safeMode = false, onEditMacro, active = true }: Props = $props();
+  let { snapshot, draft, updateDraft, images = [], updateImages = () => undefined, refresh, interrupt, interruptBusy = false, safeMode = false, onEditMacro, active = true }: Props = $props();
 
   const store = useWorkspace();
 
@@ -409,6 +409,12 @@
   $effect(() => {
     void modelId;
     if (untrack(() => composer)) void read();
+  });
+
+  // The context fill moves with every turn and compaction.
+  const idle = $derived(snapshot.session.status === 'idle');
+  $effect(() => {
+    if (idle && untrack(() => composer)) void read();
   });
 
   function accept(next: ComposerSnapshot): void {
@@ -1024,6 +1030,13 @@
         {/if}
       </div>
       <div class="composer__right">
+        {#if composer?.context && !dictating}
+          <ContextRing
+            context={composer.context}
+            onCompact={composer.capabilities.compact ? () => void action({ type: 'compact', sessionId }) : undefined}
+            compactDisabled={busy || safeMode || !idle || composer.queue.items.length > 0}
+          />
+        {/if}
         {#if !remoteMode}
           <DictateButton bind:this={dictate} bind:active={dictationActive} onText={dictated} prepareSend={prepareDictatedSend} scope={`chat:${sessionId}`} disabled={busy || safeMode} />
         {/if}
@@ -1033,9 +1046,8 @@
             type="button"
             data-nano-composer="send"
             onclick={interrupt}
-            disabled={interruptBusy || stopping || !!stopReason}
-            title={stopReason ? $t(stopReason) : undefined}
-            aria-label={interruptBusy || stopping ? $t('Stopping…') : stopReason ? $t(stopReason) : $t('Stop turn')}
+            disabled={interruptBusy || stopping || safeMode}
+            aria-label={interruptBusy || stopping ? $t('Stopping…') : $t('Stop turn')}
             aria-keyshortcuts="Control+."
           >
             {#if interruptBusy || stopping}<Spinner size={14} />{:else}<Square size={12} fill="currentColor" />{/if}
@@ -1058,7 +1070,6 @@
       <div class="composer__drop" aria-hidden="true">{$t('Drop images or files to attach')}</div>
     {/if}
   </div>
-  {#if showStop && stopReason && !stopping && stopReason !== 'Checking status…'}<p class="composer__warning" role="status">{$t(stopReason)}</p>{/if}
   {#if error}<p class="error" role="alert">{$t(error)}</p>{/if}
 </div>
 {#if attachments.references.length}

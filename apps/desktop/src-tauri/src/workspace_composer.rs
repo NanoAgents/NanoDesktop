@@ -3,7 +3,7 @@ use super::attachments::{AttachmentStore, MAX_ATTACHMENTS_PER_MESSAGE, StoredIma
 use super::*;
 use base64::Engine as _;
 use piui_runtime::workspace_runtime::{
-    BridgeFailureCode, ComposerCapabilities, NativeRuntimeError, PromptImage,
+    BridgeFailureCode, ComposerCapabilities, ContextUsage, NativeRuntimeError, PromptImage,
 };
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -169,6 +169,9 @@ pub struct ComposerSnapshot {
     protocol: u8,
     session_id: String,
     capabilities: ComposerCapabilities,
+    /// Additive within v19.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    context: Option<ContextUsage>,
     queue: QueueState,
 }
 
@@ -321,7 +324,7 @@ impl WorkspaceHost {
         self.inner.attachments.retain_only(&referenced)
     }
 
-    fn notify_composer(&self, id: &str) {
+    pub(super) fn notify_composer(&self, id: &str) {
         if let Ok(Some((_, state))) = self.live_runtime(id)
             && let Ok(notify) = state.composer_notify.lock()
             && let Some(notify) = notify.as_ref()
@@ -771,6 +774,7 @@ async fn run_composer_from(
     Ok(ComposerSnapshot {
         protocol: 19,
         session_id: id,
+        context: capabilities.context.filter(|context| context.size > 0),
         capabilities,
         queue,
     })
@@ -990,9 +994,21 @@ mod tests {
             session_id: expected["sessionId"].as_str().expect("session id").into(),
             capabilities: serde_json::from_value(expected["capabilities"].clone())
                 .expect("capabilities"),
+            context: None,
             queue: serde_json::from_value(expected["queue"].clone()).expect("queue"),
         };
         assert_eq!(serde_json::to_value(&snapshot).expect("json"), expected);
+        // `context` is additive within v19: present only when the harness reports it.
+        let mut with_context = expected.clone();
+        with_context["context"] = serde_json::json!({"used": 9000, "size": 32000});
+        let snapshot = ComposerSnapshot {
+            context: Some(ContextUsage {
+                used: 9000,
+                size: 32000,
+            }),
+            ..snapshot
+        };
+        assert_eq!(serde_json::to_value(&snapshot).expect("json"), with_context);
     }
 
     #[test]

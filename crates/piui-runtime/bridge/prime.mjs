@@ -707,7 +707,21 @@ export async function createPrimeAdapter(config, emit, coordinatorRequest, board
       };
     },
     // The Prime SDK connection PiUI drives takes text prompts only.
-    composerCapabilities() { return { steer: typeof connection.steer === "function", compact: typeof connection.compact === "function", images: false }; },
+    async composerCapabilities() {
+      const stats = typeof connection.getSessionStats === "function" ? await connection.getSessionStats().catch(() => undefined) : undefined;
+      const usage = stats?.contextUsage;
+      let known = stats?.tokens?.total > 0 && Number.isSafeInteger(usage?.tokens) && usage.tokens >= 0
+        && Number.isSafeInteger(usage?.contextWindow) && usage.contextWindow > 0;
+      // The Nano source fills a missing mode window with 128000 above.
+      if (known && nanoSource) {
+        const modelId = (await connection.getState().catch(() => undefined))?.model?.id;
+        known = nanoSource.modes.some((mode) => mode.id === modelId && mode.contextWindow > 0);
+      }
+      return {
+        steer: typeof connection.steer === "function", compact: typeof connection.compact === "function", images: false,
+        ...(known ? { context: { used: usage.tokens, size: usage.contextWindow } } : {}),
+      };
+    },
     // No slash-command or skill-mention discovery is exposed through the SDK.
     composerCatalog() { return { commands: [], skills: [] }; },
     async compact() {

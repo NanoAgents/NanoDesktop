@@ -266,7 +266,7 @@ main()
 `;
   const child = start(config.runtimeArgs[0] === '-m' ? ['-P', '-c', launchSource] : config.runtimeArgs);
   const pending = new Map(); const approvals = new Map(); const blocks = new Map();
-  let sequence = 0, buffer = '', sessionId, boundNativeId, title = config.title ?? 'Hermes conversation', status = 'starting', currentModel, models = [], turn = 0, streamingId, disposed = false, loading = false;
+  let sequence = 0, buffer = '', sessionId, boundNativeId, title = config.title ?? 'Hermes conversation', status = 'starting', currentModel, contextUsage, models = [], turn = 0, streamingId, disposed = false, loading = false;
   // ACP `promptCapabilities.image` and the latest `available_commands_update`.
   let acceptsImages = false, availableCommands = [];
   const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
@@ -459,7 +459,9 @@ main()
           ...(typeof command.input?.hint === 'string' && command.input.hint.trim() ? { hint: command.input.hint.slice(0, 240) } : {}),
           source: 'command',
         }));
-    } else if (!['usage_update', 'current_mode_update', 'session_info_update', 'config_option_update'].includes(kind)) {
+    } else if (kind === 'usage_update') {
+      contextUsage = Number.isSafeInteger(u.used) && u.used >= 0 && Number.isSafeInteger(u.size) && u.size > 0 ? { used: u.used, size: u.size } : undefined;
+    } else if (!['current_mode_update', 'session_info_update', 'config_option_update'].includes(kind)) {
       reportUnsupported(`update:${safeName(kind)}`, { title: 'Hermes event', text: `Unsupported Hermes event: ${safeName(kind)}` });
     }
   };
@@ -501,7 +503,7 @@ main()
   child.once('error', exited); child.once('exit', exited);
   try {
     let initialized;
-    try { initialized = await request('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'piui', version: '0.3.50' } }); }
+    try { initialized = await request('initialize', { protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'piui', version: '0.3.51' } }); }
     // An error answer means this agent does not speak the handshake PiUI
     // patches and drives. An exit is a crash and says nothing about it.
     catch (error) { throw error?.bridgeCode === 'native-request-failed' ? protocolMismatch() : error; }
@@ -536,7 +538,7 @@ main()
     async models() { return models; },
     async catalogModels() { return models.map(m => ({ ...m, supportsFast: false })); },
     resources,
-    composerCapabilities() { return { steer: false, compact: false, images: acceptsImages }; },
+    composerCapabilities() { return { steer: false, compact: false, images: acceptsImages, ...(contextUsage ? { context: contextUsage } : {}) }; },
     // Hermes skills have no mention syntax of their own; its ACP commands do.
     composerCatalog() { return { commands: availableCommands, skills: [] }; },
     async prompt({ text, mode, images: attached }) {
@@ -560,7 +562,7 @@ main()
       for (const { requestId } of approvals.values()) send({ id: requestId, result: { outcome: { outcome: 'cancelled' } } });
       retireApprovals();
     },
-    async setModel({ model, thinkingLevel, serviceTier }) { if (status !== 'idle' || thinkingLevel || serviceTier === 'fast' || !models.some(m => m.id === model.id)) throw fail('unsupported-settings'); await request('session/set_model', { sessionId, modelId: model.id }); currentModel = models.find(m => m.id === model.id); },
+    async setModel({ model, thinkingLevel, serviceTier }) { if (status !== 'idle' || thinkingLevel || serviceTier === 'fast' || !models.some(m => m.id === model.id)) throw fail('unsupported-settings'); await request('session/set_model', { sessionId, modelId: model.id }); currentModel = models.find(m => m.id === model.id); contextUsage = undefined; },
     async respond({ requestId: approvalId, decision }) {
       const approval = approvals.get(approvalId); if (!approval) throw fail('invalid-approval');
       const option = approval.options.find(o => o.kind === (decision === 'approve-once' ? 'allow_once' : 'reject_once'));

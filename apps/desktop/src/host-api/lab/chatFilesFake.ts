@@ -69,7 +69,7 @@ function mentionComponents(name: string): string[] | undefined {
 }
 
 /** The files the lab's one demo chat reports, each with the tool block that "wrote" it. */
-function demoFiles(state: LabState, sessionId: string): LabFile[] {
+export function demoFiles(state: LabState, sessionId: string): LabFile[] {
   const record = requireRecord(state, sessionId);
   if (record.title !== LAB_CHAT_FILES_SESSION_TITLE) return [];
   const block = record.blocks.find((candidate) => candidate.kind === 'tool' && candidate.toolName === 'fileChange')
@@ -83,6 +83,9 @@ function demoFiles(state: LabState, sessionId: string): LabFile[] {
     make('transport-diagram.png', { kind: 'image', mediaType: 'image/png', size: 156, origin: 'generated', openable: true, previewable: true }, LAB_SCREENSHOT_PNG),
     make('narration.wav', { kind: 'audio', mediaType: 'audio/wav', size: 844, origin: 'generated', openable: true, previewable: true }, silentWav()),
     make('transport-notes.md', { kind: 'text', mediaType: 'text/markdown', size: 2048, origin: 'written', openable: true, previewable: true }, btoa('# Transport\n<example>literal source</example>')),
+    // Documents of the built-in viewer (ADR-116); their bytes live in chatDocumentsFake.
+    make('contract.docx', { kind: 'file', mediaType: 'application/octet-stream', size: 4096, origin: 'generated', openable: false, previewable: false }),
+    make('estimate.xlsx', { kind: 'file', mediaType: 'application/octet-stream', size: 8192, origin: 'generated', openable: false, previewable: false }),
     make('install-helper.exe', { kind: 'file', mediaType: 'application/octet-stream', size: 4096, origin: 'written', openable: false, previewable: false }),
   ];
 }

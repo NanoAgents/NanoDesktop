@@ -37,7 +37,9 @@ export type WorkspaceErrorCode =
   | 'CHAT_FILE_UNAVAILABLE'
   | 'CHAT_FILE_NOT_PREVIEWABLE'
   | 'CHAT_FILE_OPEN_REFUSED'
-  | 'CHAT_FILE_FAILED';
+  | 'CHAT_FILE_FAILED'
+  | 'CHAT_DOCUMENT_UNSUPPORTED'
+  | 'CHAT_DOCUMENT_CHANGED';
 
 /** `SESSION_CLOSED` is the host's `closed()` constructor: code NOT_FOUND with its own message. */
 const WORKSPACE_ERRORS: Readonly<Record<WorkspaceErrorCode, readonly [string, string]>> = {
@@ -68,6 +70,8 @@ const WORKSPACE_ERRORS: Readonly<Record<WorkspaceErrorCode, readonly [string, st
   CHAT_FILE_NOT_PREVIEWABLE: ['CHAT_FILE_NOT_PREVIEWABLE', 'This file cannot be previewed. Open it or save a copy.'],
   CHAT_FILE_OPEN_REFUSED: ['CHAT_FILE_OPEN_REFUSED', 'Nano Desktop does not open this kind of file. Save a copy or show it in its folder.'],
   CHAT_FILE_FAILED: ['CHAT_FILE_FAILED', 'The file action could not be completed.'],
+  CHAT_DOCUMENT_UNSUPPORTED: ['CHAT_DOCUMENT_UNSUPPORTED', 'This document cannot be shown.'],
+  CHAT_DOCUMENT_CHANGED: ['CHAT_DOCUMENT_CHANGED', 'The file changed. Check it and decide again.'],
 };
 
 export function workspaceFailure(kind: WorkspaceErrorCode): HostErrorPayload {

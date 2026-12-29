@@ -78,4 +78,7 @@ export const chatRu: Readonly<Record<string, string>> = {
   'The agent is not running. Your message is still queued.': 'Агент не запущен. Сообщение осталось в очереди.',
   'An attached image is no longer available. Remove this message and attach the image again.':
     'Прикреплённое изображение больше недоступно. Уберите это сообщение и прикрепите изображение снова.',
+  'Context: {0} of {1}, {2}%': 'Контекст: {0} из {1}, {2}%',
+  '{0} of {1}, {2}%': '{0} из {1}, {2}%',
+  'Compact context': 'Сжать',
 };

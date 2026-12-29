@@ -287,3 +287,17 @@ fn contract_shapes_match_the_public_fixture() {
         serde_json::from_value::<AppUpdateAutoCheckRequestV1>(json!({ "enabled": "yes" })).is_err()
     );
 }
+
+#[test]
+fn the_feed_names_the_size_of_the_package_being_downloaded() {
+    let url = tauri::Url::parse("https://example.test/a.AppImage").expect("url");
+    let feed = serde_json::json!({ "platforms": {
+        "linux-x86_64-deb": { "url": "https://example.test/a.deb", "size": 5 },
+        "linux-x86_64-appimage": { "url": "https://example.test/a.AppImage", "size": 9 },
+    } });
+    assert_eq!(super::feed_size(&feed, &url), Some(9));
+    assert_eq!(
+        super::feed_size(&serde_json::json!({ "platforms": {} }), &url),
+        None
+    );
+}

@@ -19,6 +19,7 @@ import { createLabNanoCloudRich } from './nanoCloudRichFake';
 import { nanoChatGptHandler, nanoProvidersHandler } from './nanoProvidersFake';
 import { composerHandlers } from './composerFake';
 import { composerInputsHandlers } from './composerInputsFake';
+import { chatDocumentsHandlers } from './chatDocumentsFake';
 import { chatFilesHandlers } from './chatFilesFake';
 import { chatLinkHandlers } from './chatLinkFake';
 import { dictationHandlers } from './dictationFake';
@@ -285,6 +286,7 @@ export function createLabHost(options: LabHostOptions = {}): LabHost {
     ...composerHandlers(runtime),
     ...composerInputsHandlers(runtime),
     ...chatFiles,
+    ...chatDocumentsHandlers(runtime),
     ...chatLinkHandlers(state),
     ...classicHandlers(runtime),
     ...orchestrationHandlers(runtime, scheduler, bus, team),

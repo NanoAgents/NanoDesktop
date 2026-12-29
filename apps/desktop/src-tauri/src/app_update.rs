@@ -585,9 +585,11 @@ pub async fn download_verified<R: Runtime>(
 ) -> Result<Vec<u8>, AppUpdateErrorCode> {
     let mut downloaded: u64 = 0;
     let mut last_event: Option<Instant> = None;
+    let listed = feed_size(&update.raw_json, &update.download_url);
     update
         .download(
             |chunk, total| {
+                let total = total.or(listed);
                 downloaded = downloaded.saturating_add(chunk as u64);
                 let finished = total.is_some_and(|total| downloaded >= total);
                 if finished || last_event.is_none_or(|at| at.elapsed() >= PROGRESS_EVENT_INTERVAL) {
@@ -605,6 +607,24 @@ pub async fn download_verified<R: Runtime>(
         )
         .await
         .map_err(|error| classify(&error, Stage::Download))
+}
+
+/// The package size the release feed names, for a response without
+/// `Content-Length` (a proxy re-chunking the download). Display only.
+pub(crate) fn feed_size(feed: &Value, download_url: &Url) -> Option<u64> {
+    feed.get("platforms")?
+        .as_object()?
+        .values()
+        .find(|entry| {
+            entry
+                .get("url")
+                .and_then(Value::as_str)
+                .and_then(|url| Url::parse(url).ok())
+                .is_some_and(|url| url == *download_url)
+        })?
+        .get("size")?
+        .as_u64()
+        .filter(|size| *size > 0)
 }
 
 fn valid_version_text(version: &str) -> bool {

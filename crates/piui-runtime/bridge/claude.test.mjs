@@ -738,6 +738,21 @@ test("interrupt aborts the native turn and reports it as interrupted", async () 
   } finally { await adapter.dispose(); }
 });
 
+test("context fill is the last request against the window of its model", async () => {
+  const { config } = setup();
+  const adapter = await createClaudeAdapter(config, recorder().emit);
+  try {
+    assert.equal("context" in adapter.composerCapabilities(), false);
+    await adapter.prompt({ text: "context", mode: "prompt" });
+    await waitFor(() => adapter.composerCapabilities().context);
+    assert.deepEqual(adapter.composerCapabilities().context, { used: 9000, size: 200000 });
+    await waitFor(async () => (await adapter.snapshot()).status === "idle");
+    await adapter.prompt({ text: "compact", mode: "prompt" });
+    await waitFor(async () => (await adapter.snapshot()).blocks.some((block) => block.text === "Compacted."));
+    assert.equal("context" in adapter.composerCapabilities(), false);
+  } finally { await adapter.dispose(); }
+});
+
 test("steer is folded into the running turn at a tool boundary", async () => {
   const { config, records } = setup();
   const log = recorder();

@@ -36,6 +36,15 @@ const boardExtensionPath = (args) => {
   return undefined;
 };
 
+test("Pi reports its own context fill and nothing while it is unknown", async () => {
+  for (const [args, context] of [[["--context-stats"], { used: 9000, size: 32000 }], [["--context-stats", "--context-unknown"], undefined], [[], undefined]]) {
+    const adapter = await createPiAdapter(config({ runtimeArgs: [fixture, ...args] }), () => {});
+    try {
+      assert.deepEqual((await adapter.composerCapabilities()).context, context);
+    } finally { await adapter.dispose(); }
+  }
+});
+
 test("Pi rejects per-session resource filtering before starting the native process", async () => {
   for (const kind of ["skill", "mcp"]) {
     await assert.rejects(createPiAdapter(config({ runtimeProgram: "must-not-launch", resourceRules: [{ kind, id: "canary", enabled: false }] }), () => {}), { bridgeCode: "unsupported-resource-policy" });
@@ -529,6 +538,18 @@ test("Pi local commands complete without an agent event and leave the next promp
     assert.equal(completed().length, 1);
     await waitFor(() => completed().length === 2);
     assert.deepEqual(completed().map(event => event.outcome), ["succeeded", "succeeded"]);
+  } finally { await adapter.dispose(); }
+});
+
+test("a Pi local command inside a running turn does not end that turn", async () => {
+  const events = [];
+  const adapter = await createPiAdapter(config(), event => events.push(event));
+  try {
+    await adapter.prompt({ text: "hold", mode: "prompt" });
+    await waitFor(() => events.some(event => event.type === "status" && event.status === "running"));
+    await adapter.prompt({ text: "/skill-paths", mode: "follow-up" });
+    assert.equal(events.some(event => event.type === "turnCompleted"), false);
+    assert.equal((await adapter.snapshot()).status, "running");
   } finally { await adapter.dispose(); }
 });
 

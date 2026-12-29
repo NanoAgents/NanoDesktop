@@ -960,6 +960,7 @@ export async function createClaudeAdapter(config, emit, coordinatorRequest, boar
       return;
     }
     const payload = message.message;
+    noteContextUsed(payload);
     const entries = typeof payload.id === "string" ? streams.get(payload.id) : undefined;
     const aborted = message.aborted === true;
     for (const part of Array.isArray(payload.content) ? payload.content : []) {
@@ -1032,6 +1033,9 @@ export async function createClaudeAdapter(config, emit, coordinatorRequest, boar
   };
   const handleResult = (message) => {
     nativeActive = false;
+    for (const [name, row] of Object.entries(isRecord(message.modelUsage) ? message.modelUsage : {})) {
+      if (Number.isSafeInteger(row?.contextWindow) && row.contextWindow > 0) contextWindows.set(name, row.contextWindow);
+    }
     emitUsage(message);
     if (runTurns.size === 0 && turns.length > 0) {
       const echoed = typeof message.user_message_uuid === "string" ? message.user_message_uuid : undefined;
@@ -1119,6 +1123,7 @@ export async function createClaudeAdapter(config, emit, coordinatorRequest, boar
     if (entry.id === after) entry.id = id;
     currentModelId = entry.id;
     observedModel = undefined;
+    contextUsed = undefined;
     launchSettings.model = entry.id;
     return entry;
   };
@@ -1151,7 +1156,25 @@ export async function createClaudeAdapter(config, emit, coordinatorRequest, boar
       stopForPolicy("Claude Code offered the sidekick a shell, network, MCP or editing tool outside its tool set; the session was stopped.");
     }
   };
+  let contextUsed;
+  let contextModel;
+  const contextWindows = new Map(); // model id (may carry "[1m]") -> window
+  const noteContextUsed = (payload) => {
+    const usage = payload.usage;
+    if (!isRecord(usage)) return;
+    const used = [usage.input_tokens, usage.cache_read_input_tokens, usage.cache_creation_input_tokens]
+      .reduce((sum, value) => sum + (Number.isSafeInteger(value) && value > 0 ? value : 0), 0);
+    if (used > 0 && typeof payload.model === "string") { contextUsed = used; contextModel = payload.model; }
+  };
+  const contextUsage = () => {
+    if (contextUsed === undefined) return undefined;
+    const sizes = new Set([...contextWindows]
+      .filter(([name]) => name === contextModel || name.startsWith(`${contextModel}[`))
+      .map(([, size]) => size));
+    return sizes.size === 1 ? { used: contextUsed, size: [...sizes][0] } : undefined;
+  };
   const startCompaction = () => {
+    contextUsed = undefined;
     if (compactionId) return;
     compactionId = liveId("compaction");
     compactionSettledByStatus = false;
@@ -1296,6 +1319,7 @@ export async function createClaudeAdapter(config, emit, coordinatorRequest, boar
         }
         return;
       case "compact_boundary":
+        contextUsed = undefined;
         if (compactionId) finishCompaction("complete", "Context was compacted.");
         else if (compactionSettledByStatus) compactionSettledByStatus = false;
         else putBlock({ id: liveId("compaction"), kind: "compaction", label: "Compaction", status: "complete", safeSummary: "Context was compacted." });
@@ -2384,7 +2408,10 @@ export async function createClaudeAdapter(config, emit, coordinatorRequest, boar
     // next tool boundary, which is native steering. Compaction is only a
     // `/compact` prompt in headless mode, so it is not offered.
     // Every Claude model takes image content blocks in stream-json input.
-    composerCapabilities() { return { steer: true, compact: false, images: true }; },
+    composerCapabilities() {
+      const context = contextUsage();
+      return { steer: true, compact: false, images: true, ...(context ? { context } : {}) };
+    },
     // Slash commands Claude Code runs itself when a prompt starts with
     // `/<name>` (its skills are among them). Claude has no `$` mention syntax.
     composerCatalog() {
@@ -2464,6 +2491,7 @@ export async function createClaudeAdapter(config, emit, coordinatorRequest, boar
       }
       if (entry.id !== currentModelId) {
         await controlRequest({ subtype: "set_model", model: entry.id });
+        contextUsed = undefined;
         currentModelId = entry.id;
         observedModel = undefined;
         launchSettings.model = entry.id;

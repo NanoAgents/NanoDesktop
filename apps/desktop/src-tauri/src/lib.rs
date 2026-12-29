@@ -26,7 +26,8 @@ mod company;
 mod computer_use;
 #[doc(hidden)]
 pub use computer_use::{
-    HELPER_FLAG as COMPUTER_USE_HELPER_FLAG, run_helper as run_computer_use_helper,
+    BROWSER_HELPER_FLAG, HELPER_FLAG as COMPUTER_USE_HELPER_FLAG, run_browser_helper,
+    run_helper as run_computer_use_helper,
 };
 mod contributions;
 mod dto;
@@ -1139,6 +1140,13 @@ pub fn run() -> Result<(), tauri::Error> {
                     .workspace
                     .set_browser_forms(site_browser::form::factory(app.handle().clone()));
             }
+            #[cfg(any(windows, target_os = "linux"))]
+            if !safe_mode {
+                match site_browser::agent::start(app.handle().clone()) {
+                    Ok(endpoint) => state.workspace.set_browser_agent(endpoint),
+                    Err(_) => eprintln!("event=browser_agent_unavailable"),
+                }
+            }
             app.manage(state);
             let trigger_engine = orchestration_triggers::TriggerEngine::default();
             app.manage(trigger_engine.clone());
@@ -1338,6 +1346,7 @@ pub fn run() -> Result<(), tauri::Error> {
             workspace_api::composer_inputs::workspace_composer_inputs_v1,
             workspace_api::composer_inputs::workspace_composer_paste_target_v1,
             workspace_api::chat_files::workspace_chat_files_v1,
+            workspace_api::chat_files::document::workspace_chat_document_v1,
             chat_link::chat_open_link_v1,
             company::nano_company_status_v1,
             company::nano_company_save_v1,

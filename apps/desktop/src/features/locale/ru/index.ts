@@ -4,6 +4,7 @@ import { attentionRu } from './attention';
 import { boardRu } from './board';
 import { branchRu } from './branch';
 import { chatRu } from './chat';
+import { chatDocumentsRu } from './chatDocuments';
 import { chatFilesRu } from './chatFiles';
 import { chatPipelinesRu } from './chatPipelines';
 import { classicRu } from './classic';
@@ -52,6 +53,7 @@ export const featureRu: Readonly<Record<string, string>> = {
   ...branchRu,
   ...chatRu,
   ...chatFilesRu,
+  ...chatDocumentsRu,
   ...chatPipelinesRu,
   ...classicRu,
   ...dictationRu,

@@ -328,6 +328,10 @@ const scenarios = {
     current.apiErrorStatus = 401;
     current.isError = true;
   },
+  async context(current) {
+    assistant("msg-context", [{ type: "text", text: "Done." }], { message: { id: "msg-context", type: "message", role: "assistant", model: "claude-context", content: [{ type: "text", text: "Done." }], usage: { input_tokens: 10, cache_read_input_tokens: 8000, cache_creation_input_tokens: 990, output_tokens: 5 } } });
+    current.modelUsage = { "claude-context": { contextWindow: 200000 }, "claude-helper": { contextWindow: 100000 } };
+  },
   async compact() {
     send({ type: "system", subtype: "status", status: "compacting", uuid: randomUUID(), session_id: sessionId });
     send({ type: "system", subtype: "compact_boundary", compact_metadata: { trigger: "manual", pre_tokens: 1000 }, uuid: randomUUID(), session_id: sessionId });
@@ -434,7 +438,7 @@ const startRun = async (batch) => {
     ...(current.apiErrorStatus ? { api_error_status: current.apiErrorStatus } : {}),
     usage: { input_tokens: 10, output_tokens: 4, cache_read_input_tokens: 2, cache_creation_input_tokens: 1 },
     ...(!current.aborted && current.batch.length ? { user_message_uuid: current.batch.at(-1) } : {}),
-    permission_denials: [], modelUsage: {},
+    permission_denials: [], modelUsage: current.modelUsage ?? {},
   });
   for (const uuid of current.batch) lifecycle(uuid, current.aborted ? "cancelled" : "completed");
   run = null;

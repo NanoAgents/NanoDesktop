@@ -132,6 +132,7 @@ pub(super) async fn set_open<R: Runtime>(
     browser: &SiteBrowser,
     active: Option<u32>,
     open: bool,
+    take_focus: bool,
 ) -> tauri::Result<()> {
     let chrome = window
         .get_webview(CHROME)
@@ -160,6 +161,9 @@ pub(super) async fn set_open<R: Runtime>(
     };
     let was_open = browser.dock_open.swap(open, Ordering::AcqRel);
     let focus = |open| {
+        if !take_focus {
+            return;
+        }
         let _ = if open {
             chrome.set_focus()
         } else {

@@ -38,6 +38,7 @@ describe('UI Lab composer outbox', () => {
     const initial = await composer(host, { type: 'snapshot', sessionId: id });
     expect(initial).toEqual({
       protocol: 19, sessionId: id, capabilities: { steer: true, compact: true, images: true }, queue: { revision: 0, paused: false, items: [] },
+      context: { used: 172_000, size: 200_000 },
     });
     const requestId = labUuid('test:request:1');
     const queued = await composer(host, { type: 'send', sessionId: id, requestId, text: 'Summarize the diff', mode: 'prompt' });
@@ -126,6 +127,7 @@ describe('UI Lab composer outbox', () => {
     await vi.advanceTimersByTimeAsync(2_000);
     const compacted = await snapshotOf(host, id);
     expect(compacted.blocks.at(-1)).toMatchObject({ kind: 'compaction', status: 'complete' });
+    expect((await composer(host, { type: 'snapshot', sessionId: id })).context).toBeUndefined();
 
     const scheduler = sessionId(host, 'Fix flaky scheduler test');
     expect(await rejection(composer(host, { type: 'compact', sessionId: scheduler }))).toMatchObject({ code: 'QUEUE_PENDING' });

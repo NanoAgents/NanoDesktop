@@ -141,6 +141,7 @@ function publishRoot({ english = '# Changelog\n\n## [0.3.6] - 2026-12-01\n\n- Fa
   const root = mkdtempSync(join(tmpdir(), 'piui-publish-feed-'));
   const directory = join(root, 'artifacts');
   mkdirSync(directory);
+  writeFileSync(join(directory, 'NanoDesktop_0.3.6_x64-setup.exe'), 'installer');
   writeFileSync(join(directory, 'NanoDesktop_0.3.6_x64-setup.exe.sig'), 'signature\n');
   if (english !== null) writeFileSync(join(root, 'CHANGELOG.md'), english);
   if (russian !== null) writeFileSync(join(root, 'CHANGELOG.ru.md'), russian);

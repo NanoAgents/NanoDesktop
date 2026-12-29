@@ -14,19 +14,23 @@ fn main() -> Result<(), tauri::Error> {
         piui_runtime::acp_nano::GOOSE_NANO_KEY_ENV,
     );
     let mut args = std::env::args_os().skip(1);
-    if args.next().as_deref()
-        == Some(std::ffi::OsStr::new(
-            piui_desktop_lib::COMPUTER_USE_HELPER_FLAG,
-        ))
-    {
+    let flag = args.next();
+    let helper: Option<fn(u32, &std::path::Path) -> std::io::Result<()>> = match flag.as_deref() {
+        Some(flag) if *flag == *piui_desktop_lib::COMPUTER_USE_HELPER_FLAG => {
+            Some(piui_desktop_lib::run_computer_use_helper)
+        }
+        Some(flag) if *flag == *piui_desktop_lib::BROWSER_HELPER_FLAG => {
+            Some(piui_desktop_lib::run_browser_helper)
+        }
+        _ => None,
+    };
+    if let Some(helper) = helper {
         let pid = args
             .next()
             .and_then(|pid| pid.to_str()?.parse::<u32>().ok());
         let status = match (pid, args.next(), args.next()) {
-            (Some(pid), Some(lease), None) => {
-                piui_desktop_lib::run_computer_use_helper(pid, std::path::Path::new(&lease))
-            }
-            _ => Err(std::io::Error::other("Invalid Computer Use invocation.")),
+            (Some(pid), Some(lease), None) => helper(pid, std::path::Path::new(&lease)),
+            _ => Err(std::io::Error::other("Invalid helper invocation.")),
         };
         std::process::exit(i32::from(status.is_err()));
     }

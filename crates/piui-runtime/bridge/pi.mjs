@@ -683,6 +683,17 @@ export async function createPiAdapter(config, emit, _coordinatorRequest, boardRe
     catch (error) { pending.delete(id); reject(error); }
   });
 
+  // Pi assumes 128000 for a Nano mode the account gave no window.
+  const nanoWindowKnown = async (modelId) => {
+    try {
+      const { readFile } = await import("node:fs/promises");
+      const file = JSON.parse(await readFile(join(config.nano.agentDir, "models.json"), "utf8"));
+      return file.providers.nano.models.some((entry) => entry.id === modelId && entry.contextWindow > 0);
+    } catch {
+      return false;
+    }
+  };
+
   const textOf = (message) => {
     if (typeof message?.content === "string") return message.content;
     if (!Array.isArray(message?.content)) return "";
@@ -1539,7 +1550,14 @@ export async function createPiAdapter(config, emit, _coordinatorRequest, boardRe
     async composerCapabilities() {
       const latest = await request("get_state").catch(() => undefined);
       if (latest) state = latest;
-      return { steer: true, compact: true, images: acceptsImages(state.model) };
+      const stats = await request("get_session_stats").catch(() => undefined);
+      const usage = stats?.contextUsage;
+      // Without any provider usage Pi's figure is only a text-length estimate;
+      // after a compaction `tokens` is null until the next response.
+      const known = stats?.tokens?.total > 0 && Number.isSafeInteger(usage?.tokens) && usage.tokens >= 0
+        && Number.isSafeInteger(usage?.contextWindow) && usage.contextWindow > 0
+        && (!nano || await nanoWindowKnown(state.model?.id));
+      return { steer: true, compact: true, images: acceptsImages(state.model), ...(known ? { context: { used: usage.tokens, size: usage.contextWindow } } : {}) };
     },
     // Extension commands, prompt templates and skills Pi runs itself when a
     // prompt starts with `/<name>`. Native paths and locations stay here.
@@ -1593,7 +1611,8 @@ export async function createPiAdapter(config, emit, _coordinatorRequest, boardRe
           // A local slash command finishes in the acknowledgement itself.
           if (result?.disposition === "handled") {
             admittedTurns = Math.max(0, admittedTurns - 1);
-            emit({ type: "turnCompleted", outcome: "succeeded" });
+            // Inside a running turn this would retire that turn's Stop target.
+            if (status !== "running") emit({ type: "turnCompleted", outcome: "succeeded" });
           }
         }
         catch (error) { admittedTurns = Math.max(0, admittedTurns - 1); throw error; }

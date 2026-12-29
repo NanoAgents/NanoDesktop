@@ -21,7 +21,7 @@
   const offer = $derived(status?.available ?? undefined);
   const phase = $derived(status?.phase ?? 'idle');
   const working = $derived(phase === 'downloading' || phase === 'installing' || phase === 'restarting');
-  const percent = $derived(progressPercent(updates.progress));
+  const percent = $derived(phase === 'downloading' ? progressPercent(updates.progress) : undefined);
   /** Shown only while there is something to do: an offer, an install in progress or a restart. */
   const shown = $derived(updates.visible && (offer !== undefined || working || phase === 'restart-required'));
   const label = $derived.by(() => {
@@ -65,10 +65,16 @@
         class:update--working={working}
         aria-label={label}
         aria-disabled={working || undefined}
-        style:--update-progress={percent === undefined ? undefined : `${percent}%`}
         onclick={() => void activate()}
       >
         {#if phase === 'restart-required'}<RotateCcw size={14} />{:else}<Download size={14} />{/if}
+        {#if working}
+          <!-- SVG attributes rather than inline styles; an unknown size turns a short arc. -->
+          <svg class="ring" class:ring--spin={percent === undefined} viewBox="0 0 26 26" aria-hidden="true">
+            <circle class="ring__track" cx="13" cy="13" r="12" />
+            <circle class="ring__value" cx="13" cy="13" r="12" pathLength="100" stroke-dasharray="{percent ?? 25} 100" transform="rotate(-90 13 13)" />
+          </svg>
+        {/if}
       </button>
     {/snippet}
   </Tooltip>
@@ -114,12 +120,37 @@
     outline: 2px solid var(--piui-focus);
     outline-offset: 2px;
   }
-  /* Download progress as a ring; an unknown size keeps the ring full and dim. */
   .update--working {
+    position: relative;
     cursor: default;
-    background:
-      radial-gradient(closest-side, var(--piui-text) 78%, transparent 80%),
-      conic-gradient(var(--piui-accent) var(--update-progress, 100%), var(--piui-border-strong) 0);
+  }
+  .ring {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    fill: none;
+    stroke-width: 2.5;
+    pointer-events: none;
+  }
+  .ring__track {
+    stroke: var(--piui-border-strong);
+  }
+  .ring__value {
+    stroke: var(--piui-accent);
+  }
+  .ring--spin {
+    animation: update-spin 1s linear infinite;
+  }
+  @keyframes update-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ring--spin {
+      animation: none;
+    }
   }
   .muted {
     margin: 0;

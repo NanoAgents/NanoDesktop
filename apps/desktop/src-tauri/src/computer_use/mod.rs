@@ -21,10 +21,11 @@ use std::{
     collections::HashMap,
     fs, io,
     path::{Path, PathBuf},
-    sync::Mutex,
+    sync::{Mutex, OnceLock},
 };
 
 pub const HELPER_FLAG: &str = "--computer-use-mcp-v1";
+pub const BROWSER_HELPER_FLAG: &str = "--browser-mcp-v1";
 
 #[cfg(any(windows, target_os = "linux"))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -93,6 +94,8 @@ impl Target {
 #[derive(Default)]
 pub(crate) struct Grants {
     slots: Mutex<HashMap<String, Lease>>,
+    /// The built-in browser's local channel, set only where it can be used.
+    browser: OnceLock<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -102,6 +105,14 @@ struct LeaseData {
     display: Option<String>,
     #[cfg(target_os = "linux")]
     xauthority: Option<String>,
+    #[serde(default)]
+    browser: Option<BrowserAccess>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct BrowserAccess {
+    endpoint: String,
+    token: String,
 }
 
 impl LeaseData {
@@ -112,6 +123,7 @@ impl LeaseData {
             display: std::env::var("DISPLAY").ok(),
             #[cfg(target_os = "linux")]
             xauthority: std::env::var("XAUTHORITY").ok(),
+            browser: None,
         }
     }
 
@@ -135,7 +147,7 @@ impl LeaseData {
     }
 }
 
-struct Lease(PathBuf);
+struct Lease(PathBuf, Option<BrowserAccess>);
 impl Drop for Lease {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
@@ -154,8 +166,13 @@ impl Grants {
                 .write(true)
                 .create_new(true)
                 .open(&path)?;
-            let lease = Lease(path);
-            serde_json::to_writer(file, &LeaseData::capture()).map_err(io::Error::other)?;
+            let mut data = LeaseData::capture();
+            data.browser = self.browser.get().map(|endpoint| BrowserAccess {
+                endpoint: endpoint.clone(),
+                token: uuid::Uuid::new_v4().to_string(),
+            });
+            let lease = Lease(path, data.browser.clone());
+            serde_json::to_writer(file, &data).map_err(io::Error::other)?;
             slots.insert(chat.to_owned(), lease);
         }
         Ok(())
@@ -175,6 +192,41 @@ impl Grants {
         }
         slots.remove(chat);
         Ok(())
+    }
+
+    pub(crate) fn set_browser_endpoint(&self, endpoint: String) {
+        let _ = self.browser.set(endpoint);
+    }
+
+    pub(crate) fn browser_ready(&self) -> bool {
+        self.browser.get().is_some()
+    }
+
+    /// The chat that holds this browser token and has not been revoked.
+    pub(crate) fn browser_chat(&self, token: &str) -> Option<String> {
+        self.slots
+            .lock()
+            .ok()?
+            .iter()
+            .find(|(_, lease)| {
+                lease.1.as_ref().is_some_and(|access| access.token == token) && lease.0.is_file()
+            })
+            .map(|(chat, _)| chat.clone())
+    }
+
+    pub(crate) fn browser_server(&self, chat: &str) -> Option<SessionMcpServer> {
+        let slots = self.slots.lock().ok()?;
+        let lease = slots.get(chat)?;
+        lease.1.as_ref()?;
+        Some(SessionMcpServer {
+            name: crate::site_browser::agent::SERVER.into(),
+            command: process_directory(&std::env::current_exe().ok()?),
+            args: vec![
+                BROWSER_HELPER_FLAG.into(),
+                std::process::id().to_string(),
+                process_directory(&lease.0).to_str()?.to_owned(),
+            ],
+        })
     }
 
     pub(crate) fn server(&self, chat: &str) -> Option<SessionMcpServer> {
@@ -220,13 +272,11 @@ fn is_our_process(pid: u32) -> bool {
         .is_some_and(|image| Some(image) == our_image)
 }
 
-#[doc(hidden)]
-pub fn run_helper(host_pid: u32, lease: &Path) -> io::Result<()> {
+/// The lease named on a helper's command line, if this application wrote it.
+fn helper_grant(host_pid: u32, lease: &Path) -> io::Result<LeaseData> {
+    let unavailable = || io::Error::other("Computer Use is unavailable.");
     #[cfg(any(windows, target_os = "linux"))]
     {
-        use std::io::{stdin, stdout};
-        #[cfg(windows)]
-        native::initialize();
         let lease_name = lease
             .file_stem()
             .and_then(|name| name.to_str())
@@ -244,14 +294,41 @@ pub fn run_helper(host_pid: u32, lease: &Path) -> io::Result<()> {
             || lease_name.is_none()
             || !lease.is_file()
         {
-            return Err(io::Error::other("Computer Use is unavailable."));
+            return Err(unavailable());
         }
         let grant = LeaseData::load(lease)?;
         if grant.host_pid != host_pid {
-            return Err(io::Error::other("Computer Use is unavailable."));
+            return Err(unavailable());
         }
+        Ok(grant)
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = (host_pid, lease);
+        Err(unavailable())
+    }
+}
+
+#[doc(hidden)]
+pub fn run_browser_helper(host_pid: u32, lease: &Path) -> io::Result<()> {
+    let access = helper_grant(host_pid, lease)?
+        .browser
+        .ok_or_else(|| io::Error::other("The built-in browser is unavailable."))?;
+    crate::site_browser::agent::run_helper(&access.endpoint, &access.token)
+}
+
+#[doc(hidden)]
+pub fn run_helper(host_pid: u32, lease: &Path) -> io::Result<()> {
+    #[cfg(any(windows, target_os = "linux"))]
+    {
+        use std::io::{stdin, stdout};
+        #[cfg(windows)]
+        native::initialize();
+        let grant = helper_grant(host_pid, lease)?;
         #[cfg(target_os = "linux")]
         grant.setup_x11();
+        #[cfg(not(target_os = "linux"))]
+        let _ = grant;
         if !native::available() {
             return Err(io::Error::other("Computer Use is unavailable."));
         }
@@ -267,5 +344,35 @@ pub fn run_helper(host_pid: u32, lease: &Path) -> io::Result<()> {
     {
         let _ = (host_pid, lease);
         Err(io::Error::other("Computer Use is unavailable."))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn browser_access_follows_the_chat_grant() {
+        let directory = tempfile::tempdir().expect("directory");
+        let grants = Grants::default();
+        grants.enable("plain", directory.path()).expect("grant");
+        assert!(grants.browser_server("plain").is_none());
+
+        grants.set_browser_endpoint("channel".into());
+        grants.enable("chat", directory.path()).expect("grant");
+        let server = grants.browser_server("chat").expect("browser tool");
+        assert_eq!(server.args[0], BROWSER_HELPER_FLAG);
+        let token = grants.slots.lock().expect("slots")["chat"]
+            .1
+            .as_ref()
+            .expect("access")
+            .token
+            .clone();
+        assert_eq!(grants.browser_chat(&token).as_deref(), Some("chat"));
+        assert_eq!(grants.browser_chat("guess"), None);
+
+        grants.revoke("chat").expect("revoke");
+        assert_eq!(grants.browser_chat(&token), None);
+        assert!(grants.browser_server("chat").is_none());
     }
 }

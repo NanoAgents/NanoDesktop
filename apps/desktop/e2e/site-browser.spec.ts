@@ -31,3 +31,21 @@ test('opens browser chrome, navigates with the keyboard and keeps separate tabs'
   await expect(reopened.getByRole('textbox', { name: 'Website address' })).toHaveValue('');
   await reopened.close();
 });
+
+test('closes a browser tab with the middle mouse button', async ({ page, lab }) => {
+  await lab.open();
+  const [browser] = await Promise.all([
+    page.context().waitForEvent('page'),
+    lab.page.getByRole('button', { name: 'Browser', exact: true }).click(),
+  ]);
+  const address = browser.getByRole('textbox', { name: 'Website address' });
+  await address.fill('example.org');
+  await address.press('Enter');
+  await browser.getByRole('button', { name: 'New tab', exact: true }).click();
+  const closeTab = browser.getByRole('button', { name: 'Close browser tab' });
+  await expect(closeTab).toHaveCount(2);
+  await browser.getByRole('button', { name: 'example.org', exact: true }).click({ button: 'middle' });
+  await expect(closeTab).toHaveCount(1);
+  await expect(browser.getByRole('button', { name: 'New tab', exact: true }).first()).toBeVisible();
+  await browser.close();
+});
