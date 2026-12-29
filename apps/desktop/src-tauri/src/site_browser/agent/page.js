@@ -75,8 +75,23 @@
     return item;
   }
 
+  function onScreen(element) {
+    const box = element.getBoundingClientRect();
+    return box.bottom > 0 && box.right > 0 && box.top < innerHeight && box.left < innerWidth;
+  }
+
+  // Past the limit, what is on screen comes first, so scrolling reaches every element.
+  function listed() {
+    const found = all(document, SELECTOR, []).filter(visible);
+    if (found.length <= ELEMENT_LIMIT) return found;
+    const near = [];
+    const far = [];
+    for (const element of found) (onScreen(element) ? near : far).push(element);
+    return near.concat(far).slice(0, ELEMENT_LIMIT);
+  }
+
   function read() {
-    const refs = all(document, SELECTOR, []).filter(visible).slice(0, ELEMENT_LIMIT);
+    const refs = listed();
     globalThis.nanoAgent = { nonce: request.nonce, refs };
     const text = document.body?.innerText || '';
     return {
@@ -178,7 +193,9 @@
         .map((element) => [element, element.style.visibility]);
       for (const [element] of globalThis.nanoMasked) element.style.setProperty('visibility', 'hidden', 'important');
     } else {
-      for (const [element, previous] of globalThis.nanoMasked ?? []) element.style.visibility = previous;
+      // A new document has no mask: the screenshot may show its secrets.
+      if (!globalThis.nanoMasked) return fail('page-changed');
+      for (const [element, previous] of globalThis.nanoMasked) element.style.visibility = previous;
       delete globalThis.nanoMasked;
     }
     return { ok: true };

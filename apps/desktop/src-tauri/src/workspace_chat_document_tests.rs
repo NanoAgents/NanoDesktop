@@ -96,3 +96,61 @@ fn refuses_a_file_outside_the_scope() {
         Some(DocumentError::File(ChatFilesError::Unavailable))
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn creates_the_temporary_file_no_wider_than_the_original() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let root = tempfile::tempdir().expect("temp dir");
+    let path = root.path().join("a.part");
+    drop(create_temporary(&path, &fs::Permissions::from_mode(0o100_600)).expect("creates"));
+    let mode = fs::metadata(&path).expect("metadata").permissions().mode();
+    assert_eq!(mode & 0o077, 0);
+}
+
+#[cfg(windows)]
+#[test]
+fn keeps_the_access_list_of_the_original() {
+    fn icacls(path: &Path, arguments: &[&str]) -> String {
+        let output = std::process::Command::new("icacls")
+            .arg(path)
+            .args(arguments)
+            .output()
+            .expect("runs icacls");
+        assert!(output.status.success());
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    }
+    let before = docx(b"one");
+    let (_root, path, entry, scope) = setup("a.docx", &before);
+    // Only the owner, nothing inherited from the folder.
+    icacls(&path, &["/inheritance:r", "/grant:r", "*S-1-3-4:(F)"]);
+    let access = icacls(&path, &[]);
+    replace(&entry, &scope, &revision_of(&before), &docx(b"two")).expect("writes");
+    assert_eq!(icacls(&path, &[]), access);
+}
+
+#[cfg(windows)]
+#[test]
+fn keeps_the_original_when_it_cannot_be_replaced() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let before = docx(b"one");
+    let (_root, path, entry, scope) = setup("a.docx", &before);
+    // Shared for reading only, so it can be neither renamed nor deleted.
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .open(&path)
+        .expect("opens");
+    assert_eq!(
+        replace(&entry, &scope, &revision_of(&before), &docx(b"two")),
+        Err(DocumentError::File(ChatFilesError::Failed))
+    );
+    drop(held);
+    assert_eq!(fs::read(&path).expect("reads"), before);
+    assert_eq!(
+        fs::read_dir(path.parent().expect("parent"))
+            .expect("lists")
+            .count(),
+        1
+    );
+}

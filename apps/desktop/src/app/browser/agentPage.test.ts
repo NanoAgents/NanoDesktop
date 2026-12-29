@@ -28,7 +28,49 @@ function type(element: ReturnType<typeof field>, text: string): Reply {
   return JSON.parse(run(scope, () => ({}), Input, Input, class {}, { op: 'type', nonce: 'n', ref: 1, text }) as string) as Reply;
 }
 
+function run(scope: object, request: object, globals: Record<string, unknown> = {}): unknown {
+  const script = new Function('globalThis', ...Object.keys(globals), 'request', `return (${source}(request));`);
+  return JSON.parse(script(scope, ...Object.values(globals), request) as string);
+}
+
+// A column of buttons, 100px apart, in a 600px viewport scrolled to `scrollY`.
+function labels(count: number, scrollY: number): string[] {
+  const buttons = Array.from({ length: count }, (_, index) => ({
+    tagName: 'BUTTON', innerText: `b${index}`,
+    getAttribute: () => null, hasAttribute: () => false, querySelector: () => null, closest: () => null,
+    getClientRects: () => [{}],
+    getBoundingClientRect: () => ({ top: index * 100 - scrollY, bottom: index * 100 - scrollY + 40, left: 0, right: 80 }),
+  }));
+  const document = {
+    title: '', readyState: 'complete', body: { innerText: '' }, documentElement: { scrollHeight: count * 100 },
+    querySelectorAll: (selector: string) => (selector === '*' ? [] : buttons),
+  };
+  const reply = run({}, { op: 'read', nonce: 'n' }, {
+    document, location: { href: 'https://example.org/' }, getComputedStyle: () => ({}), scrollY, innerHeight: 600, innerWidth: 800,
+  }) as { elements: { label: string }[] };
+  return reply.elements.map((element) => element.label);
+}
+
 describe('agent page script', () => {
+  it('keeps the page order when every element fits', () => {
+    expect(labels(10, 500)).toEqual(Array.from({ length: 10 }, (_, index) => `b${index}`));
+  });
+
+  it('lists what is on screen first on a long page', () => {
+    const listed = labels(400, 35_000);
+    expect(listed).toHaveLength(300);
+    expect(listed.slice(0, 7)).toEqual(['b350', 'b351', 'b352', 'b353', 'b354', 'b355', 'b0']);
+    expect(listed).not.toContain('b399');
+  });
+
+  it('confirms the mask only in the document that was masked', () => {
+    const scope = {};
+    const globals = { document: { querySelectorAll: () => [] } };
+    expect(run(scope, { op: 'unmask' }, globals)).toEqual({ ok: false, error: 'page-changed' });
+    run(scope, { op: 'mask' }, globals);
+    expect(run(scope, { op: 'unmask' }, globals)).toEqual({ ok: true });
+  });
+
   it('fills an ordinary field', () => {
     const element = field({ type: 'text' });
     expect(type(element, 'Anna')).toEqual({ ok: true });

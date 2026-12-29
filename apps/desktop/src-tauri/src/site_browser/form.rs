@@ -323,6 +323,7 @@ impl Handoff {
             "ru",
             Some(LinkTarget {
                 url,
+                gate: None,
                 document: Some(document.clone()),
             }),
         )

@@ -96,10 +96,12 @@ impl World {
         Ok(Self { context })
     }
 
+    /// `still_valid` is asked on the WebView thread; a refusal runs nothing.
     pub(super) async fn run<R: Runtime>(
         self,
         view: &Webview<R>,
         request: &Value,
+        still_valid: impl Fn() -> bool + Send + 'static,
     ) -> Result<Value, &'static str> {
         let reply = devtools(
             view,
@@ -110,7 +112,7 @@ impl World {
                 "returnByValue": true,
                 "silent": true,
             }),
-            || true,
+            still_valid,
         )
         .await
         .map_err(|_| "page-changed")?;
@@ -120,6 +122,32 @@ impl World {
             .and_then(|text| serde_json::from_str(text).ok())
             .ok_or("page-changed")
     }
+}
+
+/// Loads an address if `still_valid` holds on the WebView thread.
+pub(super) fn navigate<R: Runtime>(
+    view: &Webview<R>,
+    url: tauri::Url,
+    still_valid: impl Fn() -> bool + Send + 'static,
+) -> tauri::Result<()> {
+    view.with_webview(move |platform| {
+        if !still_valid() {
+            return;
+        }
+        #[cfg(windows)]
+        // The dispatcher runs this call on the controller's UI thread.
+        unsafe {
+            if let Ok(core) = platform.controller().CoreWebView2() {
+                let url = webview2_com::CoTaskMemPWSTR::from(url.as_str());
+                let _ = core.Navigate(*url.as_ref().as_pcwstr());
+            }
+        }
+        #[cfg(target_os = "linux")]
+        {
+            use webkit2gtk::WebViewExt;
+            platform.inner().load_uri(url.as_str());
+        }
+    })
 }
 
 #[cfg(windows)]
@@ -144,10 +172,12 @@ impl World {
         Ok(Self {})
     }
 
+    /// `still_valid` is asked on the WebView thread; a refusal runs nothing.
     pub(super) async fn run<R: Runtime>(
         self,
         view: &Webview<R>,
         request: &Value,
+        still_valid: impl Fn() -> bool + Send + 'static,
     ) -> Result<Value, &'static str> {
         use gtk::gio;
         use javascriptcore::ValueExt;
@@ -156,6 +186,9 @@ impl World {
         let script = expression(request);
         let (send, receiver) = oneshot::channel();
         view.with_webview(move |platform| {
+            if send.is_closed() || !still_valid() {
+                return;
+            }
             platform.inner().evaluate_javascript(
                 &script,
                 Some(WORLD),

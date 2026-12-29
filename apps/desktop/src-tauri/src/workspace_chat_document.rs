@@ -123,7 +123,7 @@ fn load(
     Ok((bytes, opened.canonical, permissions))
 }
 
-/// Replaces a `.docx` whose bytes still have `revision`, through a sibling temporary file and a rename.
+/// Replaces a `.docx` whose bytes still have `revision`, through a sibling temporary file.
 fn replace(
     entry: &Entry,
     scope: &FileScope,
@@ -161,11 +161,8 @@ fn swap(
     data: &[u8],
 ) -> Result<String, DocumentError> {
     use std::io::Write as _;
-    let mut output = fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(temporary)
-        .map_err(|_| ChatFilesError::Failed)?;
+    let mut output =
+        create_temporary(temporary, &permissions).map_err(|_| ChatFilesError::Failed)?;
     output
         .write_all(data)
         .and_then(|()| output.sync_all())
@@ -177,8 +174,63 @@ fn swap(
     if !same_path(&current_path, path) || revision_of(&current) != revision {
         return Err(DocumentError::Changed);
     }
-    fs::rename(temporary, path).map_err(|_| ChatFilesError::Failed)?;
+    swap_in(temporary, path).map_err(|_| ChatFilesError::Failed)?;
     Ok(revision_of(data))
+}
+
+/// On Unix the file never has wider permissions than the original, not even
+/// while it is written.
+fn create_temporary(path: &Path, permissions: &fs::Permissions) -> io::Result<fs::File> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
+        options.mode(permissions.mode() & 0o777);
+    }
+    #[cfg(not(unix))]
+    let _ = permissions;
+    options.open(path)
+}
+
+/// `ReplaceFileW` keeps the DACL of the replaced file; a rename would take the
+/// folder's. The backup name is what keeps the original whole if it fails
+/// halfway.
+#[cfg(windows)]
+fn swap_in(temporary: &Path, path: &Path) -> io::Result<()> {
+    use std::os::windows::ffi::OsStrExt as _;
+    use windows_sys::Win32::Storage::FileSystem::ReplaceFileW;
+
+    let wide =
+        |path: &Path| -> Vec<u16> { path.as_os_str().encode_wide().chain(Some(0)).collect() };
+    let backup = temporary.with_extension("bak");
+    let (replaced, replacement, saved) = (wide(path), wide(temporary), wide(&backup));
+    // SAFETY: the three paths are NUL-terminated UTF-16 buffers that outlive
+    // the call; the two reserved pointers are null. No pointer is retained.
+    let done = unsafe {
+        ReplaceFileW(
+            replaced.as_ptr(),
+            replacement.as_ptr(),
+            saved.as_ptr(),
+            0,
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    if done == 0 {
+        let error = io::Error::last_os_error();
+        if !path.exists() {
+            let _ = fs::rename(&backup, path);
+        }
+        return Err(error);
+    }
+    let _ = fs::remove_file(&backup);
+    Ok(())
+}
+
+#[cfg(not(windows))]
+fn swap_in(temporary: &Path, path: &Path) -> io::Result<()> {
+    fs::rename(temporary, path)
 }
 
 async fn blocking<T: Send + 'static>(

@@ -86,6 +86,22 @@ impl Owned {
     }
 }
 
+/// Load numbers of a tab after a load event: (started, finished). Started is
+/// ahead only while a document loads, even after a load that only finished.
+pub(super) fn after_load_event((started, done): (u64, u64), finished: bool) -> (u64, u64) {
+    if finished {
+        (started, started.max(done + 1))
+    } else {
+        (started.max(done) + 1, done)
+    }
+}
+
+/// A snapshot shows the masked document only if the tab was loaded and no load
+/// event arrived during it.
+fn same_document(before: (u64, u64), after: (u64, u64)) -> bool {
+    before.0 <= before.1 && before == after
+}
+
 pub(crate) fn run_helper(endpoint: &str, token: &str) -> io::Result<()> {
     mcp::serve(io::stdin().lock(), io::stdout().lock(), |arguments| {
         let request = json!({"token": token, "call": arguments});
@@ -129,7 +145,7 @@ mod host {
     use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
     use super::page::{self, World};
-    use super::{Call, Direction, Owned, mcp};
+    use super::{Call, Direction, Owned, mcp, same_document};
     use crate::site_browser::{self as browser, SiteBrowser};
     use crate::state::HostState;
 
@@ -247,7 +263,12 @@ mod host {
         let Ok(call) = serde_json::from_value::<Call>(request["call"].clone()) else {
             return mcp::failure("Invalid browser arguments.");
         };
-        let outcome = run(app, &chat, call).await;
+        // Asked again on the WebView thread, right before anything acts.
+        let allowed = {
+            let (app, token) = (app.clone(), token.to_owned());
+            move || granted(&app, &token).is_some()
+        };
+        let outcome = run(app, &chat, call, allowed).await;
         if granted(app, token).is_none() {
             return mcp::failure(OFF);
         }
@@ -275,7 +296,12 @@ mod host {
         json!({"type":"text", "text": value.to_string()})
     }
 
-    async fn run(app: &AppHandle, chat: &str, call: Call) -> Result<Vec<Value>, &'static str> {
+    async fn run(
+        app: &AppHandle,
+        chat: &str,
+        call: Call,
+        allowed: impl Fn() -> bool + Send + 'static,
+    ) -> Result<Vec<Value>, &'static str> {
         let site = app.state::<SiteBrowser>();
         match call {
             Call::Open { url, new_tab } => {
@@ -286,12 +312,13 @@ mod host {
                 let tab = match current {
                     Some(tab) => {
                         let before = site.loads(tab);
-                        view(app, tab)?.navigate(url).map_err(|_| "page-closed")?;
+                        page::navigate(&view(app, tab)?, url, allowed)
+                            .map_err(|_| "page-closed")?;
                         site.settle(tab, before, Duration::from_secs(5)).await;
                         tab
                     }
                     None => {
-                        let tab = browser::open_agent_tab(app, &site, url)
+                        let tab = browser::open_agent_tab(app, &site, url, allowed)
                             .await
                             .map_err(|_| "The built-in browser is unavailable.")?;
                         {
@@ -329,7 +356,8 @@ mod host {
             Call::Click { tab, r#ref } => {
                 let tab = owned(&site, chat, tab, &site.live_tabs().await)?;
                 let before = site.loads(tab);
-                act(app, &site, tab, json!({"op":"click","ref":r#ref})).await?;
+                let request = json!({"op":"click","ref":r#ref});
+                act(app, &site, tab, request, allowed).await?;
                 site.settle(tab, before, Duration::from_millis(600)).await;
                 Ok(vec![text(json!({"performed": true, "tab": tab}))])
             }
@@ -342,7 +370,7 @@ mod host {
                 let tab = owned(&site, chat, tab, &site.live_tabs().await)?;
                 let before = site.loads(tab);
                 let request = json!({"op":"type","ref":r#ref,"text":value,"submit":submit});
-                act(app, &site, tab, request).await?;
+                act(app, &site, tab, request, allowed).await?;
                 if submit {
                     site.settle(tab, before, Duration::from_millis(600)).await;
                 }
@@ -359,13 +387,14 @@ mod host {
                     _ => "down",
                 };
                 let request = json!({"op":"scroll","ref":r#ref,"direction":direction});
-                act(app, &site, tab, request).await?;
+                act(app, &site, tab, request, allowed).await?;
                 Ok(vec![text(json!({"performed": true, "tab": tab}))])
             }
             Call::Back { tab } => {
                 let tab = owned(&site, chat, tab, &site.live_tabs().await)?;
                 let before = site.loads(tab);
-                browser::move_history(&view(app, tab)?, false).map_err(|_| "page-closed")?;
+                browser::move_history(&view(app, tab)?, false, allowed)
+                    .map_err(|_| "page-closed")?;
                 site.settle(tab, before, Duration::from_secs(1)).await;
                 read(app, &site, tab).await
             }
@@ -377,10 +406,21 @@ mod host {
                     );
                 }
                 let view = view(app, tab)?;
+                let before = site.loads(tab);
                 let world = World::create(&view).await?;
-                world.run(&view, &json!({"op":"mask"})).await?;
-                let image = page::screenshot(&view).await;
-                let _ = world.run(&view, &json!({"op":"unmask"})).await;
+                let mask = json!({"op":"mask"});
+                let image = match world.run(&view, &mask, || true).await {
+                    Ok(_) => page::screenshot(&view).await,
+                    Err(code) => Err(code),
+                };
+                // Always restore. It also confirms the masked document is still there.
+                let unmask = json!({"op":"unmask"});
+                let restored = world.run(&view, &unmask, || true).await;
+                if !same_document(before, site.loads(tab))
+                    || !restored.is_ok_and(|reply| reply["ok"] == true)
+                {
+                    return Err("page-changed");
+                }
                 Ok(vec![
                     json!({"type":"image","mimeType":"image/png","data": image?}),
                 ])
@@ -420,9 +460,8 @@ mod host {
         let view = view(app, tab)?;
         let world = World::create(&view).await?;
         let nonce = uuid::Uuid::new_v4().to_string();
-        let mut page = world
-            .run(&view, &json!({"op":"read","nonce":nonce}))
-            .await?;
+        let request = json!({"op":"read","nonce":nonce});
+        let mut page = world.run(&view, &request, || true).await?;
         lock(&site.agent.reads)?.insert(tab, (world, nonce));
         if let Some(object) = page.as_object_mut() {
             object.remove("ok");
@@ -437,13 +476,14 @@ mod host {
         site: &SiteBrowser,
         tab: u32,
         mut request: Value,
+        allowed: impl Fn() -> bool + Send + 'static,
     ) -> Result<(), &'static str> {
         let (world, nonce) = lock(&site.agent.reads)?
             .get(&tab)
             .cloned()
             .ok_or("Read the page first.")?;
         request["nonce"] = nonce.into();
-        let reply = world.run(&view(app, tab)?, &request).await?;
+        let reply = world.run(&view(app, tab)?, &request, allowed).await?;
         if reply["ok"].as_bool() == Some(true) {
             return Ok(());
         }
@@ -491,6 +531,22 @@ mod tests {
         ] {
             assert!(parse(value.clone()).is_err(), "{value}");
         }
+    }
+
+    #[test]
+    fn a_snapshot_needs_one_loaded_document_throughout() {
+        let loaded = after_load_event(after_load_event((0, 0), false), true);
+        assert!(same_document((0, 0), (0, 0)));
+        assert!(same_document(loaded, loaded));
+        let next = after_load_event(loaded, false);
+        assert!(!same_document(loaded, next));
+        assert!(!same_document(next, next));
+        assert!(!same_document(next, after_load_event(next, true)));
+        // A cancelled navigation only finishes; the next load still shows as one.
+        let cancelled = after_load_event(loaded, true);
+        assert!(!same_document(loaded, cancelled));
+        let loading = after_load_event(cancelled, false);
+        assert!(!same_document(loading, loading));
     }
 
     #[test]

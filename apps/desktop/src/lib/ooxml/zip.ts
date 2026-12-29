@@ -2,9 +2,13 @@
  * A bounded zip reader and writer for Office files. The input is untrusted: entry count and unpacked sizes are
  * limited, inflating stops at the declared size, and nothing is ever written by entry name.
  */
+import { CHAT_DOCUMENT_MAX_BYTES } from '../../../../../contracts/chat-documents-v1';
+
 export const MAX_ZIP_ENTRIES = 4_000;
 export const MAX_ENTRY_BYTES = 32 * 1024 * 1024;
 export const MAX_TOTAL_BYTES = 128 * 1024 * 1024;
+// A stream may emit everything one input chunk unpacks to before it is read; deflate grows about 1000 times.
+export const INFLATE_PIECE_BYTES = 1024;
 
 export interface ZipEntry {
   name: string;
@@ -32,6 +36,7 @@ export function readZip(bytes: Uint8Array): Map<string, ZipEntry> {
   if (count > MAX_ZIP_ENTRIES || at >= bytes.length) throw broken();
   const entries = new Map<string, ZipEntry>();
   let total = 0;
+  let packedTotal = 0;
   for (let index = 0; index < count; index += 1) {
     if (at + 46 > bytes.length || view.getUint32(at, true) !== 0x02014b50) throw broken();
     const flags = view.getUint16(at + 8, true);
@@ -44,8 +49,10 @@ export function readZip(bytes: Uint8Array): Map<string, ZipEntry> {
     const local = view.getUint32(at + 42, true);
     const name = new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + nameLength));
     total += size;
+    // Entries that share their bytes would multiply them on rewrite.
+    packedTotal += packedSize;
     // Encrypted entries and other methods (zip64 sizes are over the limits anyway) are refused.
-    if (flags & 1 || (method !== 0 && method !== 8) || size > MAX_ENTRY_BYTES || total > MAX_TOTAL_BYTES || entries.has(name)) throw broken();
+    if (flags & 1 || (method !== 0 && method !== 8) || size > MAX_ENTRY_BYTES || total > MAX_TOTAL_BYTES || packedTotal > bytes.length || entries.has(name)) throw broken();
     if (local + 30 > bytes.length || view.getUint32(local, true) !== 0x04034b50) throw broken();
     const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
     if (start + packedSize > bytes.length) throw broken();
@@ -55,14 +62,15 @@ export function readZip(bytes: Uint8Array): Map<string, ZipEntry> {
   return entries;
 }
 
-async function transform(bytes: Uint8Array, stream: GenericTransformStream, limit: number): Promise<Uint8Array> {
-  const source = new ReadableStream({
-    start(controller) {
-      controller.enqueue(new Uint8Array(bytes));
-      controller.close();
-    },
-  });
-  const reader = source.pipeThrough(stream as ReadableWritablePair<Uint8Array, Uint8Array>).getReader();
+async function transform(bytes: Uint8Array, stream: GenericTransformStream, limit: number, piece: number): Promise<Uint8Array> {
+  const { readable, writable } = stream as ReadableWritablePair<Uint8Array, Uint8Array>;
+  const writer = writable.getWriter();
+  const reader = readable.getReader();
+  // Runs beside the reads: a write settles only as the output is taken. A stream error reaches `read` too.
+  void (async () => {
+    for (let at = 0; at < bytes.length; at += piece) await writer.write(new Uint8Array(bytes.subarray(at, at + piece)));
+    await writer.close();
+  })().catch(() => undefined);
   const chunks: Uint8Array[] = [];
   let length = 0;
   for (;;) {
@@ -89,7 +97,9 @@ function concat(chunks: readonly Uint8Array[]): Uint8Array {
 }
 
 export async function unzipEntry(entry: ZipEntry): Promise<Uint8Array> {
-  const data = entry.method === 0 ? entry.packed : await transform(entry.packed, new DecompressionStream('deflate-raw'), entry.size);
+  const data = entry.method === 0
+    ? entry.packed
+    : await transform(entry.packed, new DecompressionStream('deflate-raw'), entry.size, INFLATE_PIECE_BYTES);
   if (data.length !== entry.size) throw broken();
   return data;
 }
@@ -145,6 +155,7 @@ function pack(entries: readonly ZipEntry[]): Uint8Array {
   view.setUint16(10, entries.length, true);
   view.setUint32(12, directory.length, true);
   view.setUint32(16, offset, true);
+  if (offset + directory.length + end.length > CHAT_DOCUMENT_MAX_BYTES) throw broken();
   return concat([...locals, directory, end]);
 }
 
@@ -166,7 +177,7 @@ export async function rewriteZip(entries: ReadonlyMap<string, ZipEntry>, replace
       method: 8,
       crc: crc32(data),
       size: data.length,
-      packed: await transform(data, new CompressionStream('deflate-raw'), MAX_ENTRY_BYTES * 2),
+      packed: await transform(data, new CompressionStream('deflate-raw'), MAX_ENTRY_BYTES * 2, data.length),
     });
   }
   return pack(out);

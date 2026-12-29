@@ -5,9 +5,7 @@ pub(crate) mod agent;
 pub(crate) mod form;
 
 use std::path::{Path, PathBuf};
-#[cfg(any(windows, target_os = "linux"))]
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use serde::{Deserialize, Serialize};
 use tauri::webview::{NewWindowResponse, WebviewBuilder};
@@ -333,8 +331,15 @@ fn watch_address<R: Runtime>(view: &Webview<R>) -> tauri::Result<()> {
     })
 }
 
-fn move_history<R: Runtime>(view: &Webview<R>, forward: bool) -> tauri::Result<()> {
+fn move_history<R: Runtime>(
+    view: &Webview<R>,
+    forward: bool,
+    still_valid: impl Fn() -> bool + Send + 'static,
+) -> tauri::Result<()> {
     view.with_webview(move |platform| {
+        if !still_valid() {
+            return;
+        }
         #[cfg(windows)]
         // The dispatcher runs this call on the controller's UI thread.
         unsafe {
@@ -425,10 +430,17 @@ async fn create_site_view<R: Runtime>(
     let download_app = popup_app.clone();
     #[cfg(windows)]
     let (navigation_document, loaded_document) = (target.document.clone(), target.document);
+    let (gate, first_load) = (target.gate, AtomicBool::new(true));
     let builder = WebviewBuilder::new(tab_label(tab), WebviewUrl::External(target.url))
         .data_directory(profile.to_owned())
         .devtools(false)
         .on_navigation(move |url| {
+            // This runs on the WebView thread; only the opening load is gated.
+            if first_load.swap(false, Ordering::AcqRel)
+                && gate.as_ref().is_some_and(|allowed| !allowed())
+            {
+                return false;
+            }
             #[cfg(windows)]
             if let Some(document) = &navigation_document {
                 document.on_navigation(url);
@@ -444,10 +456,8 @@ async fn create_site_view<R: Runtime>(
             if let Some(browser) = view.app_handle().try_state::<SiteBrowser>() {
                 browser.loads.send_modify(|loads| {
                     let count = loads.entry(tab).or_default();
-                    match event.event() {
-                        tauri::webview::PageLoadEvent::Started => count.0 += 1,
-                        tauri::webview::PageLoadEvent::Finished => count.1 += 1,
-                    }
+                    let finished = event.event() == tauri::webview::PageLoadEvent::Finished;
+                    *count = agent::after_load_event(*count, finished);
                 });
             }
             if event.event() == tauri::webview::PageLoadEvent::Finished {
@@ -578,6 +588,7 @@ async fn open_agent_tab<R: Runtime>(
     app: &AppHandle<R>,
     browser: &SiteBrowser,
     url: Url,
+    allowed: impl Fn() -> bool + Send + 'static,
 ) -> Result<u32, SiteBrowserError> {
     let mut tabs = browser.tabs.lock().await;
     let window = app
@@ -586,7 +597,11 @@ async fn open_agent_tab<R: Runtime>(
     ensure_toolbar(&window, browser, &mut tabs).await?;
     let was_open = browser.dock_open.load(Ordering::Acquire);
     dock::set_open(&window, browser, tabs.active, true, false).await?;
-    match open_link_tab(browser, &mut tabs, &window, url.into()).await {
+    let target = LinkTarget {
+        gate: Some(Box::new(allowed)),
+        ..url.into()
+    };
+    match open_link_tab(browser, &mut tabs, &window, target).await {
         Ok(tab) => {
             signal(app, CHANGED);
             Ok(tab)
@@ -610,6 +625,8 @@ async fn open_browser<R: Runtime>(
 
 struct LinkTarget {
     url: Url,
+    /// Asked before the first load of an agent's tab.
+    gate: Option<Box<dyn Fn() -> bool + Send>>,
     #[cfg(windows)]
     document: Option<std::sync::Arc<form::Document>>,
 }
@@ -618,6 +635,7 @@ impl From<Url> for LinkTarget {
     fn from(url: Url) -> Self {
         Self {
             url,
+            gate: None,
             #[cfg(windows)]
             document: None,
         }
@@ -791,8 +809,8 @@ pub async fn site_browser_action_v1<R: Runtime>(
                 }
             }
         }
-        SiteBrowserAction::Back { tab } => move_history(&get_view(tab)?, false)?,
-        SiteBrowserAction::Forward { tab } => move_history(&get_view(tab)?, true)?,
+        SiteBrowserAction::Back { tab } => move_history(&get_view(tab)?, false, || true)?,
+        SiteBrowserAction::Forward { tab } => move_history(&get_view(tab)?, true, || true)?,
         SiteBrowserAction::Reload { tab } => get_view(tab)?.reload()?,
         SiteBrowserAction::External { tab, language } => {
             let url = get_view(tab)?.url()?;
