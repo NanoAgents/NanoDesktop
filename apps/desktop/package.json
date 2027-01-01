@@ -1,6 +1,6 @@
 {
   "name": "@piui/desktop",
-  "version": "0.3.51",
+  "version": "0.3.52",
   "private": true,
   "description": "Nano Desktop Tauri and Svelte desktop application",
   "license": "MIT",
