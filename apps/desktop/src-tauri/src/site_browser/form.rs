@@ -322,6 +322,7 @@ impl Handoff {
             &browser,
             "ru",
             Some(LinkTarget {
+                private: false,
                 url,
                 gate: None,
                 document: Some(document.clone()),

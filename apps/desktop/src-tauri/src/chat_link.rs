@@ -127,7 +127,7 @@ impl Drop for DialogTurn<'_> {
 
 static DIALOG_OPEN: AtomicBool = AtomicBool::new(false);
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub(crate) fn browser_confirmation_turn() -> Option<DialogTurn<'static>> {
     DialogTurn::acquire(&DIALOG_OPEN)
 }

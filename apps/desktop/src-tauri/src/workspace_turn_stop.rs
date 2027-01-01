@@ -83,6 +83,10 @@ pub(super) async fn stop_turn(
         }
         Err(_) => return Ok(receipt(StopTurnOutcome::Unknown)),
     }
+    // Invalidate pending profile dialogs before waiting for a native ACK.
+    if let Some(lease) = &state.browser_lease {
+        lease.interrupt(Some(request.turn_id));
+    }
     // The runner still checks and reserves this ID synchronously at the
     // adapter. A native completion between the two requests is harmless.
     let outcome = match runtime.interrupt_turn_v1(request.turn_id).await {

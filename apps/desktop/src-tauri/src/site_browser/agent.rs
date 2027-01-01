@@ -17,7 +17,7 @@ pub(crate) use host::{Tabs, start};
 
 pub(crate) const SERVER: &str = "nano-browser";
 
-pub(crate) const INSTRUCTION: &str = "Websites: open and operate them with the browser tool of nano-browser, which works in your own tab of Nano's built-in browser. Use computer_use only for programs on this computer, or when the person explicitly asks for their own browser. Never enter passwords, payment details or verification codes; ask the person to do that in the tab.";
+pub(crate) const INSTRUCTION: &str = "Websites: open and operate them with the browser tool of nano-browser, which works in your own tab of Nano's built-in browser. Never launch Chrome or Playwright as a substitute. Public sites open privately. For saved logins such as Wordstat use open with signedIn=true, wait for the person's confirmation, then work in that tab. Respect denial. Use computer_use only for programs on this computer, or when the person explicitly asks for their own browser. Never enter passwords, payment details or verification codes; ask the person to do that in the tab.";
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -33,6 +33,8 @@ enum Call {
         url: String,
         #[serde(default, rename = "newTab")]
         new_tab: bool,
+        #[serde(default, rename = "signedIn")]
+        signed_in: bool,
     },
     Tabs {},
     Read {
@@ -66,10 +68,17 @@ enum Call {
 #[derive(Default)]
 struct Owned {
     tabs: Vec<u32>,
+    shared: Vec<u32>,
     current: Option<u32>,
 }
 
 impl Owned {
+    fn reusable_private(&self, live: &[u32]) -> Option<u32> {
+        self.resolve(None, live)
+            .ok()
+            .filter(|tab| !self.shared.contains(tab))
+    }
+
     fn resolve(&self, requested: Option<u32>, live: &[u32]) -> Result<u32, &'static str> {
         let tab = requested
             .or(self.current)
@@ -249,7 +258,7 @@ mod host {
     }
 
     /// The chat this token was granted to, only while its access still holds.
-    fn granted(app: &AppHandle, token: &str) -> Option<String> {
+    fn granted(app: &AppHandle, token: &str) -> Option<(String, u64, uuid::Uuid)> {
         let state = app.try_state::<HostState>()?;
         state.workspace.browser_agent_chat(&state, token)
     }
@@ -257,19 +266,20 @@ mod host {
     async fn answer(app: &AppHandle, request: &Value) -> Value {
         const OFF: &str = "Browser access was turned off.";
         let token = request["token"].as_str().unwrap_or_default();
-        let Some(chat) = granted(app, token) else {
+        let Some(grant) = granted(app, token) else {
             return mcp::failure(OFF);
         };
         let Ok(call) = serde_json::from_value::<Call>(request["call"].clone()) else {
             return mcp::failure("Invalid browser arguments.");
         };
-        // Asked again on the WebView thread, right before anything acts.
+        // A restart or Stop detaches all previous tabs, including signed-in ones.
+        let owner = format!("{token}:{}", grant.1);
         let allowed = {
-            let (app, token) = (app.clone(), token.to_owned());
-            move || granted(&app, &token).is_some()
+            let (app, token, expected) = (app.clone(), token.to_owned(), grant.clone());
+            move || granted(&app, &token).as_ref() == Some(&expected)
         };
-        let outcome = run(app, &chat, call, allowed).await;
-        if granted(app, token).is_none() {
+        let outcome = run(app, &owner, &grant.0, call, allowed).await;
+        if granted(app, token).as_ref() != Some(&grant) {
             return mcp::failure(OFF);
         }
         match outcome {
@@ -296,19 +306,113 @@ mod host {
         json!({"type":"text", "text": value.to_string()})
     }
 
+    async fn confirm_profile(app: &AppHandle, id: &str, origin: &str) -> Result<(), &'static str> {
+        let _turn = crate::chat_link::browser_confirmation_turn()
+            .ok_or("Another confirmation is pending.")?;
+        let (title, _) = app
+            .state::<HostState>()
+            .workspace
+            .session_title(id)
+            .ok_or("Chat closed.")?;
+        let title: String = title
+            .chars()
+            .filter(|c| {
+                !c.is_control() && !matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+            })
+            .take(64)
+            .collect();
+        let ru = ["LC_ALL", "LC_MESSAGES", "LANG"]
+            .iter()
+            .filter_map(std::env::var_os)
+            .find(|v| !v.is_empty())
+            .is_some_and(|v| v.to_string_lossy().starts_with("ru"));
+        let (heading, question) = if ru {
+            (
+                "Встроенный браузер",
+                "Разрешить агенту открыть вкладку с сохранёнными входами? В ней агент сможет читать данные и действовать от вашего имени на всех сайтах профиля, не только на начальном сайте. Закройте вкладку, чтобы прекратить доступ.",
+            )
+        } else {
+            (
+                "Built-in browser",
+                "Allow the agent to open a tab with saved sign-ins? In this tab it can read data and act as you on all sites in the profile, not just the starting site. Close the tab to end access.",
+            )
+        };
+        let text = format!("{question}\n\n{origin}\n{title} ({id})");
+        #[cfg(target_os = "linux")]
+        let confirmed = matches!(
+            rfd::AsyncMessageDialog::new()
+                .set_title(heading)
+                .set_description(text)
+                .set_buttons(rfd::MessageButtons::YesNo)
+                .show()
+                .await,
+            rfd::MessageDialogResult::Yes
+        );
+        #[cfg(windows)]
+        let confirmed = {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{
+                IDYES, MB_DEFBUTTON2, MB_ICONQUESTION, MB_YESNO, MessageBoxW,
+            };
+            let window = app
+                .get_window(browser::WINDOW)
+                .ok_or("Window unavailable.")?;
+            let (send, receive) = tokio::sync::oneshot::channel();
+            app.run_on_main_thread(move || {
+                let Ok(owner) = window.hwnd() else {
+                    return;
+                };
+                let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<_>>();
+                // SAFETY: the owner lives on this thread; both strings are NUL-terminated through the call.
+                let answer = unsafe {
+                    MessageBoxW(
+                        owner.0,
+                        wide(&text).as_ptr(),
+                        wide(heading).as_ptr(),
+                        MB_YESNO | MB_DEFBUTTON2 | MB_ICONQUESTION,
+                    )
+                };
+                let _ = send.send(answer == IDYES);
+            })
+            .map_err(|_| "Window unavailable.")?;
+            receive.await.unwrap_or(false)
+        };
+        if confirmed {
+            Ok(())
+        } else {
+            Err("Saved profile access denied. Do not retry or use another browser.")
+        }
+    }
+
     async fn run(
         app: &AppHandle,
         chat: &str,
+        session_id: &str,
         call: Call,
         allowed: impl Fn() -> bool + Send + 'static,
     ) -> Result<Vec<Value>, &'static str> {
         let site = app.state::<SiteBrowser>();
         match call {
-            Call::Open { url, new_tab } => {
+            Call::Open {
+                url,
+                new_tab,
+                signed_in,
+            } => {
                 let url = browser::address(&url, app.config().build.dev_url.as_ref())
                     .map_err(|_| "Only http and https website addresses can be opened.")?;
-                let live = site.live_tabs().await;
-                let current = owned(&site, chat, None, &live).ok().filter(|_| !new_tab);
+                let current = if signed_in {
+                    confirm_profile(app, session_id, &url.origin().ascii_serialization()).await?;
+                    if !allowed() {
+                        return Err("Browser access expired.");
+                    }
+                    None
+                } else if new_tab {
+                    None
+                } else {
+                    let live = site.live_tabs().await;
+                    lock(&site.agent.chats)?
+                        .get(chat)
+                        .and_then(|tabs| tabs.reusable_private(&live))
+                };
                 let tab = match current {
                     Some(tab) => {
                         let before = site.loads(tab);
@@ -318,13 +422,16 @@ mod host {
                         tab
                     }
                     None => {
-                        let tab = browser::open_agent_tab(app, &site, url, allowed)
+                        let tab = browser::open_agent_tab(app, &site, url, !signed_in, allowed)
                             .await
                             .map_err(|_| "The built-in browser is unavailable.")?;
                         {
                             let mut chats = lock(&site.agent.chats)?;
                             let owned = chats.entry(chat.to_owned()).or_default();
                             owned.tabs.push(tab);
+                            if signed_in {
+                                owned.shared.push(tab);
+                            }
                             owned.current = Some(tab);
                         }
                         site.settle(tab, (0, 0), Duration::from_secs(5)).await;
@@ -513,7 +620,18 @@ mod tests {
         let parse = |value: Value| serde_json::from_value::<Call>(value);
         assert!(matches!(
             parse(json!({"action":"open","url":"example.org","newTab":true})),
-            Ok(Call::Open { new_tab: true, .. })
+            Ok(Call::Open {
+                new_tab: true,
+                signed_in: false,
+                ..
+            })
+        ));
+        assert!(matches!(
+            parse(json!({"action":"open","url":"example.org","signedIn":true})),
+            Ok(Call::Open {
+                signed_in: true,
+                ..
+            })
         ));
         assert!(matches!(
             parse(json!({"action":"type","ref":2,"text":"a","submit":true})),
@@ -524,6 +642,8 @@ mod tests {
             })
         ));
         for value in [
+            json!({"action":"open","url":"example.org","signedIn":"true"}),
+            json!({"action":"read","signedIn":true}),
             json!({"action":"eval","script":"1"}),
             json!({"action":"read","url":"https://example.org"}),
             json!({"action":"click"}),
@@ -553,8 +673,10 @@ mod tests {
     fn an_agent_reaches_only_its_own_open_tabs() {
         let owned = Owned {
             tabs: vec![2, 4],
+            shared: vec![4],
             current: Some(4),
         };
+        assert_eq!(owned.reusable_private(&[2, 4]), None);
         assert_eq!(owned.resolve(None, &[1, 2, 4]), Ok(4));
         assert_eq!(owned.resolve(Some(2), &[1, 2, 4]), Ok(2));
         assert!(owned.resolve(Some(1), &[1, 2, 4]).is_err());

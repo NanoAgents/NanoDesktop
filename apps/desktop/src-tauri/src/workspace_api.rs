@@ -982,6 +982,7 @@ impl LiveBoard {
 }
 
 struct LiveState {
+    browser_lease: Option<crate::computer_use::BrowserLease>,
     composer_gate: tokio::sync::Mutex<()>,
     composer_notify: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
     composer_waiting: Mutex<Option<u64>>,
@@ -1351,6 +1352,7 @@ struct StartedRuntime {
 
 /// A started native runtime that no command can reach yet.
 struct SpawnedStart {
+    browser_lease: Option<crate::computer_use::BrowserLease>,
     reservation: StartReservation,
     record: PersistedSession,
     runtime: Arc<NativeRuntime>,
@@ -1600,10 +1602,22 @@ impl WorkspaceHost {
     }
 
     /// Checked on every browser tool call, not only when access was granted.
-    pub(crate) fn browser_agent_chat(&self, state: &HostState, token: &str) -> Option<String> {
-        let chat = self.inner.computer_use.browser_chat(token)?;
+    pub(crate) fn browser_agent_chat(
+        &self,
+        state: &HostState,
+        token: &str,
+    ) -> Option<(String, u64, uuid::Uuid)> {
+        let (chat, generation, turn) =
+            lock(&self.inner.live).ok()?.iter().find_map(|(id, slot)| {
+                let lease = slot.state.browser_lease.as_ref()?;
+                let turn = (*slot.state.turn_v1.lock().ok()?)?;
+                if turn.phase != NativeTurnPhaseV1::Active || !lease.accepts(token) {
+                    return None;
+                }
+                Some((id.clone(), lease.generation(turn.id)?, turn.id))
+            })?;
         let record = self.record(&chat).ok()?;
-        desktop_access_allowed(state, &record).then_some(chat)
+        desktop_access_allowed(state, &record).then_some((chat, generation, turn))
     }
 
     pub(crate) fn set_interactive_answers(&self, enabled: bool) {
@@ -1708,6 +1722,7 @@ impl WorkspaceHost {
         if !active(published) && !active(native) {
             return Ok(());
         }
+        state.interrupt_browser();
         runtime
             .interrupt()
             .await
@@ -2482,6 +2497,7 @@ impl WorkspaceHost {
         let plain_transferred_native = transferred_native.is_some();
         let plain_transferred_claude =
             plain_transferred_native && record.harness == HarnessKind::ClaudeCode;
+        let mut browser_lease = None;
         let plugin_mcp_servers = if sidekick || record.nano_connector || plain_transferred_native {
             Vec::new()
         } else {
@@ -2492,12 +2508,26 @@ impl WorkspaceHost {
                     .computer_use
                     .server(&record.id)
                     .filter(|_| crate::computer_use::available());
-                let browser = self.inner.computer_use.browser_server(&record.id);
-                for server in desktop.into_iter().chain(browser) {
+                if let Some(server) = desktop {
                     if servers.len() >= piui_runtime::workspace_runtime::MAX_SESSION_MCP_SERVERS {
                         return Err(WorkspaceError::not_supported());
                     }
                     servers.push(server);
+                }
+                // Optional built-in tool: never displace a configured server or break older Pi.
+                if servers.len() < piui_runtime::workspace_runtime::MAX_SESSION_MCP_SERVERS
+                    && !servers.iter().any(|server| {
+                        matches!(server.name.as_str(), "nano-browser" | "nano_browser")
+                    })
+                    && (record.harness != HarnessKind::Pi
+                        || piui_runtime::workspace_runtime::installed_pi_takes_session_mcp())
+                    && let Some((server, lease)) = self
+                        .inner
+                        .computer_use
+                        .browser_server(&self.inner.native_root)
+                {
+                    servers.push(server);
+                    browser_lease = Some(lease);
                 }
             }
             servers
@@ -2539,10 +2569,7 @@ impl WorkspaceHost {
         if browser_form.is_some() && !plain_transferred_native {
             host_tools.push(HostTool::BrowserForm);
         }
-        if plugin_mcp_servers
-            .iter()
-            .any(|server| server.name == crate::site_browser::agent::SERVER)
-        {
+        if browser_lease.is_some() {
             instructions =
                 merge_instructions(instructions, Some(crate::site_browser::agent::INSTRUCTION));
         }
@@ -2769,6 +2796,7 @@ impl WorkspaceHost {
                 settings_notice,
                 managed_profile,
             }) => Ok(SpawnedStart {
+                browser_lease,
                 reservation,
                 record,
                 runtime,
@@ -2822,6 +2850,7 @@ impl WorkspaceHost {
             ));
         }
         let SpawnedStart {
+            browser_lease,
             reservation,
             record,
             runtime,
@@ -2854,6 +2883,7 @@ impl WorkspaceHost {
         };
         notices.extend(settings_notice);
         let state = Arc::new(LiveState {
+            browser_lease,
             composer_gate: tokio::sync::Mutex::new(()),
             composer_notify: Mutex::new(None),
             composer_waiting: Mutex::new(None),
@@ -3172,6 +3202,7 @@ impl WorkspaceHost {
             .live_runtime(session_id)?
             .ok_or_else(WorkspaceError::closed)?;
         let _admission = state.composer_gate.lock().await;
+        state.interrupt_browser();
         let revoked = self.inner.computer_use.revoke(session_id);
         #[cfg(windows)]
         if let Some(form) = &state.browser_form {
@@ -4586,7 +4617,7 @@ pub fn workspace_computer_use_v1(
     let host = &state.workspace;
     let record = host.record(&session_id)?;
     let grants = &host.inner.computer_use;
-    let available = (crate::computer_use::available() || grants.browser_ready())
+    let available = crate::computer_use::available()
         && (record.harness != HarnessKind::Pi
             || piui_runtime::workspace_runtime::installed_pi_takes_session_mcp())
         && desktop_access_allowed(state.inner(), &record);
@@ -5865,6 +5896,12 @@ struct SnapshotPlace {
 }
 
 impl LiveState {
+    fn interrupt_browser(&self) {
+        if let Some(lease) = &self.browser_lease {
+            lease.interrupt(self.turn_v1.lock().ok().and_then(|turn| turn.map(|t| t.id)));
+        }
+    }
+
     fn snapshot_place(&self) -> SnapshotPlace {
         SnapshotPlace {
             revision: self.revision.load(Ordering::Acquire),
@@ -9293,6 +9330,50 @@ mod native_host_tests {
     }
 
     #[tokio::test]
+    async fn browser_is_automatic_without_a_desktop_grant() {
+        let root = test_root("automatic-browser");
+        let host = WorkspaceHost::open(&root).expect("workspace host");
+        host.set_browser_agent("test-channel".into());
+        let directory = project_directory(&root);
+        let captured = Arc::new(Mutex::new(Vec::new()));
+        let starts = Arc::clone(&captured);
+        install_test_spawner(&host, move |config| {
+            starts
+                .lock()
+                .expect("starts")
+                .push((config.plugin_mcp_servers, config.instructions));
+            async { Err(piui_runtime::workspace_runtime::NativeRuntimeError::Protocol) }
+        });
+        for (mode, expected) in [
+            (PermissionMode::Native, true),
+            (PermissionMode::ReadOnly, false),
+        ] {
+            let mut request = chat_request("project", "browser");
+            request.harness = HarnessKind::ClaudeCode;
+            request.permission_mode = mode;
+            assert!(
+                host.launch_session(&directory, request, Arc::new(|_| {}))
+                    .await
+                    .is_err()
+            );
+            let (servers, instructions) = captured.lock().expect("starts").pop().expect("start");
+            assert_eq!(servers.len(), usize::from(expected));
+            if expected {
+                assert_eq!(servers[0].name, crate::site_browser::agent::SERVER);
+                assert!(!std::path::Path::new(&servers[0].args[2]).exists());
+            }
+            assert_eq!(
+                instructions
+                    .unwrap_or_default()
+                    .contains(crate::site_browser::agent::INSTRUCTION),
+                expected
+            );
+        }
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[tokio::test]
     async fn interactive_answers_reach_only_enabled_direct_non_hermes_chats() {
         let root = test_root("interactive-answer-instructions");
         let host = WorkspaceHost::open(&root).expect("workspace host");
@@ -10263,6 +10344,82 @@ mod native_host_tests {
     fn cleanup(host: Arc<HostState>, root: PathBuf) {
         drop(host);
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[tokio::test]
+    async fn browser_access_requires_a_live_turn_and_stop_detaches_tabs() {
+        use super::turn_stop::{StopTurnRequestV1, stop_turn};
+        let root = test_root("browser-turn-stop");
+        let host = HostState::open(&root, false).expect("host");
+        host.workspace.set_browser_agent("test-channel".into());
+        let captured = Arc::new(Mutex::new(None));
+        let capture = captured.clone();
+        install_test_spawner(&host.workspace, move |mut config| {
+            let server = config.plugin_mcp_servers.pop().expect("browser server");
+            assert_eq!(server.name, crate::site_browser::agent::SERVER);
+            let data: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(&server.args[2]).expect("test lease"))
+                    .expect("lease data");
+            *capture.lock().expect("capture") = Some(
+                data["browser"]["token"]
+                    .as_str()
+                    .expect("test token")
+                    .to_owned(),
+            );
+            NativeRuntime::spawn_test_adapter(config, TEST_ADAPTER)
+        });
+        let mut create = create_command(&host.personal_workspace.project_id, "Browser");
+        if let WorkspaceCommand::CreateSession { harness, .. } = &mut create {
+            *harness = HarnessKind::ClaudeCode;
+        }
+        let id = session_of(dispatch(&host, create).await).session.id;
+        let token = captured
+            .lock()
+            .expect("capture")
+            .take()
+            .expect("test lease");
+        let access = || host.workspace.browser_agent_chat(&host, &token);
+        assert!(access().is_none());
+        for generation in 0..2 {
+            dispatch(
+                &host,
+                WorkspaceCommand::Send {
+                    session_id: id.clone(),
+                    text: "hold-for-targeted-stop".into(),
+                    mode: PromptMode::Prompt,
+                },
+            )
+            .await
+            .expect("send");
+            let turn = session_of(
+                dispatch(
+                    &host,
+                    WorkspaceCommand::Snapshot {
+                        session_id: id.clone(),
+                    },
+                )
+                .await,
+            )
+            .session
+            .turn_v1
+            .expect("active");
+            assert_eq!(access(), Some((id.clone(), generation, turn.id)));
+            stop_turn(
+                &host,
+                StopTurnRequestV1 {
+                    session_id: id.clone(),
+                    turn_id: turn.id,
+                    command_id: uuid::Uuid::new_v4(),
+                },
+            )
+            .await
+            .expect("stop");
+            assert!(access().is_none());
+        }
+        host.workspace.close_session(&id).await.expect("close");
+        assert!(access().is_none());
+        drop(host);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[tokio::test]

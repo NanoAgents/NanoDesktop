@@ -431,10 +431,23 @@ async fn create_site_view<R: Runtime>(
     #[cfg(windows)]
     let (navigation_document, loaded_document) = (target.document.clone(), target.document);
     let (gate, first_load) = (target.gate, AtomicBool::new(true));
+    // A public agent tab must never fall back to the signed-in profile, even
+    // on WebView2 versions without InPrivate controller options.
+    let private = target
+        .private
+        .then(|| tempfile::Builder::new().prefix("nano-public-").tempdir())
+        .transpose()
+        .map_err(|_| SiteBrowserError::OperationFailed)?;
+    let directory = private
+        .as_ref()
+        .map_or(profile, |dir| dir.path())
+        .to_owned();
     let builder = WebviewBuilder::new(tab_label(tab), WebviewUrl::External(target.url))
-        .data_directory(profile.to_owned())
+        .data_directory(directory)
+        .incognito(target.private)
         .devtools(false)
         .on_navigation(move |url| {
+            let _keep_directory_alive = &private;
             // This runs on the WebView thread; only the opening load is gated.
             if first_load.swap(false, Ordering::AcqRel)
                 && gate.as_ref().is_some_and(|allowed| !allowed())
@@ -588,6 +601,7 @@ async fn open_agent_tab<R: Runtime>(
     app: &AppHandle<R>,
     browser: &SiteBrowser,
     url: Url,
+    private: bool,
     allowed: impl Fn() -> bool + Send + 'static,
 ) -> Result<u32, SiteBrowserError> {
     let mut tabs = browser.tabs.lock().await;
@@ -598,6 +612,7 @@ async fn open_agent_tab<R: Runtime>(
     let was_open = browser.dock_open.load(Ordering::Acquire);
     dock::set_open(&window, browser, tabs.active, true, false).await?;
     let target = LinkTarget {
+        private,
         gate: Some(Box::new(allowed)),
         ..url.into()
     };
@@ -625,6 +640,7 @@ async fn open_browser<R: Runtime>(
 
 struct LinkTarget {
     url: Url,
+    private: bool,
     /// Asked before the first load of an agent's tab.
     gate: Option<Box<dyn Fn() -> bool + Send>>,
     #[cfg(windows)]
@@ -635,6 +651,7 @@ impl From<Url> for LinkTarget {
     fn from(url: Url) -> Self {
         Self {
             url,
+            private: false,
             gate: None,
             #[cfg(windows)]
             document: None,

@@ -147,7 +147,34 @@ impl LeaseData {
     }
 }
 
-struct Lease(PathBuf, Option<BrowserAccess>);
+struct Lease(PathBuf);
+
+/// Held by one live runtime, never by the desktop permission map.
+pub(crate) struct BrowserLease {
+    file: Lease,
+    token: String,
+    stop: Mutex<(u64, Option<uuid::Uuid>)>,
+}
+
+impl BrowserLease {
+    pub(crate) fn accepts(&self, token: &str) -> bool {
+        self.token == token && self.file.0.is_file()
+    }
+
+    pub(crate) fn generation(&self, turn: uuid::Uuid) -> Option<u64> {
+        let (generation, stopped) = *self.stop.lock().ok()?;
+        (stopped != Some(turn)).then_some(generation)
+    }
+
+    pub(crate) fn interrupt(&self, turn: Option<uuid::Uuid>) {
+        if let Ok(mut stop) = self.stop.lock() {
+            stop.0 = stop.0.saturating_add(1);
+            if turn.is_some() {
+                stop.1 = turn;
+            }
+        }
+    }
+}
 impl Drop for Lease {
     fn drop(&mut self) {
         let _ = fs::remove_file(&self.0);
@@ -166,12 +193,8 @@ impl Grants {
                 .write(true)
                 .create_new(true)
                 .open(&path)?;
-            let mut data = LeaseData::capture();
-            data.browser = self.browser.get().map(|endpoint| BrowserAccess {
-                endpoint: endpoint.clone(),
-                token: uuid::Uuid::new_v4().to_string(),
-            });
-            let lease = Lease(path, data.browser.clone());
+            let data = LeaseData::capture();
+            let lease = Lease(path);
             serde_json::to_writer(file, &data).map_err(io::Error::other)?;
             slots.insert(chat.to_owned(), lease);
         }
@@ -198,35 +221,45 @@ impl Grants {
         let _ = self.browser.set(endpoint);
     }
 
-    pub(crate) fn browser_ready(&self) -> bool {
-        self.browser.get().is_some()
-    }
-
-    /// The chat that holds this browser token and has not been revoked.
-    pub(crate) fn browser_chat(&self, token: &str) -> Option<String> {
-        self.slots
-            .lock()
-            .ok()?
-            .iter()
-            .find(|(_, lease)| {
-                lease.1.as_ref().is_some_and(|access| access.token == token) && lease.0.is_file()
-            })
-            .map(|(chat, _)| chat.clone())
-    }
-
-    pub(crate) fn browser_server(&self, chat: &str) -> Option<SessionMcpServer> {
-        let slots = self.slots.lock().ok()?;
-        let lease = slots.get(chat)?;
-        lease.1.as_ref()?;
-        Some(SessionMcpServer {
+    pub(crate) fn browser_server(
+        &self,
+        directory: &Path,
+    ) -> Option<(SessionMcpServer, BrowserLease)> {
+        let endpoint = self.browser.get()?.clone();
+        let token = uuid::Uuid::new_v4().to_string();
+        let data = LeaseData {
+            host_pid: std::process::id(),
+            #[cfg(target_os = "linux")]
+            display: None,
+            #[cfg(target_os = "linux")]
+            xauthority: None,
+            browser: Some(BrowserAccess {
+                endpoint,
+                token: token.clone(),
+            }),
+        };
+        let path = directory.join(format!("browser-{}.lease", uuid::Uuid::new_v4()));
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let file = options.open(&path).ok()?;
+        let lease = BrowserLease {
+            file: Lease(path),
+            token,
+            stop: Default::default(),
+        };
+        serde_json::to_writer(file, &data).ok()?;
+        let server = SessionMcpServer {
             name: crate::site_browser::agent::SERVER.into(),
             command: process_directory(&std::env::current_exe().ok()?),
             args: vec![
                 BROWSER_HELPER_FLAG.into(),
                 std::process::id().to_string(),
-                process_directory(&lease.0).to_str()?.to_owned(),
+                process_directory(&lease.file.0).to_str()?.to_owned(),
             ],
-        })
+        };
+        Some((server, lease))
     }
 
     pub(crate) fn server(&self, chat: &str) -> Option<SessionMcpServer> {
@@ -273,14 +306,14 @@ fn is_our_process(pid: u32) -> bool {
 }
 
 /// The lease named on a helper's command line, if this application wrote it.
-fn helper_grant(host_pid: u32, lease: &Path) -> io::Result<LeaseData> {
+fn helper_grant(host_pid: u32, lease: &Path, browser: bool) -> io::Result<LeaseData> {
     let unavailable = || io::Error::other("Computer Use is unavailable.");
     #[cfg(any(windows, target_os = "linux"))]
     {
         let lease_name = lease
             .file_stem()
             .and_then(|name| name.to_str())
-            .and_then(|name| name.strip_prefix("computer-use-"))
+            .and_then(|name| name.strip_prefix(if browser { "browser-" } else { "computer-use-" }))
             .and_then(|name| uuid::Uuid::parse_str(name).ok());
         if !is_our_process(host_pid)
             || !lease.is_absolute()
@@ -297,21 +330,21 @@ fn helper_grant(host_pid: u32, lease: &Path) -> io::Result<LeaseData> {
             return Err(unavailable());
         }
         let grant = LeaseData::load(lease)?;
-        if grant.host_pid != host_pid {
+        if grant.host_pid != host_pid || grant.browser.is_some() != browser {
             return Err(unavailable());
         }
         Ok(grant)
     }
     #[cfg(not(any(windows, target_os = "linux")))]
     {
-        let _ = (host_pid, lease);
+        let _ = (host_pid, lease, browser);
         Err(unavailable())
     }
 }
 
 #[doc(hidden)]
 pub fn run_browser_helper(host_pid: u32, lease: &Path) -> io::Result<()> {
-    let access = helper_grant(host_pid, lease)?
+    let access = helper_grant(host_pid, lease, true)?
         .browser
         .ok_or_else(|| io::Error::other("The built-in browser is unavailable."))?;
     crate::site_browser::agent::run_helper(&access.endpoint, &access.token)
@@ -324,7 +357,7 @@ pub fn run_helper(host_pid: u32, lease: &Path) -> io::Result<()> {
         use std::io::{stdin, stdout};
         #[cfg(windows)]
         native::initialize();
-        let grant = helper_grant(host_pid, lease)?;
+        let grant = helper_grant(host_pid, lease, false)?;
         #[cfg(target_os = "linux")]
         grant.setup_x11();
         #[cfg(not(target_os = "linux"))]
@@ -352,27 +385,28 @@ mod tests {
     use super::*;
 
     #[test]
-    fn browser_access_follows_the_chat_grant() {
+    fn browser_lease_is_independent_and_expires_with_runtime() {
         let directory = tempfile::tempdir().expect("directory");
         let grants = Grants::default();
-        grants.enable("plain", directory.path()).expect("grant");
-        assert!(grants.browser_server("plain").is_none());
-
+        assert!(grants.browser_server(directory.path()).is_none());
         grants.set_browser_endpoint("channel".into());
-        grants.enable("chat", directory.path()).expect("grant");
-        let server = grants.browser_server("chat").expect("browser tool");
+        let (server, lease) = grants.browser_server(directory.path()).expect("browser");
         assert_eq!(server.args[0], BROWSER_HELPER_FLAG);
-        let token = grants.slots.lock().expect("slots")["chat"]
-            .1
-            .as_ref()
-            .expect("access")
-            .token
-            .clone();
-        assert_eq!(grants.browser_chat(&token).as_deref(), Some("chat"));
-        assert_eq!(grants.browser_chat("guess"), None);
-
+        assert!(grants.server("chat").is_none());
+        assert!(!lease.accepts("guess"));
+        grants.enable("chat", directory.path()).expect("desktop");
+        assert_ne!(
+            grants.server("chat").expect("desktop").args[2],
+            server.args[2]
+        );
         grants.revoke("chat").expect("revoke");
-        assert_eq!(grants.browser_chat(&token), None);
-        assert!(grants.browser_server("chat").is_none());
+        assert!(lease.accepts(&lease.token));
+        let turn = uuid::Uuid::new_v4();
+        assert_eq!(lease.generation(turn), Some(0));
+        lease.interrupt(Some(turn));
+        assert_eq!(lease.generation(turn), None);
+        assert_eq!(lease.generation(uuid::Uuid::new_v4()), Some(1));
+        drop(lease);
+        assert!(!Path::new(&server.args[2]).exists());
     }
 }
