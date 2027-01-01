@@ -170,7 +170,7 @@ jobs:
         run: |
           bash tools/ci-apt.sh \
             build-essential file libayatana-appindicator3-dev librsvg2-dev \
-            libssl-dev libwebkit2gtk-4.1-dev libxdo-dev
+            libssl-dev libwebkit2gtk-4.1-dev libxdo-dev xvfb xauth
       - if: matrix.lint
         run: cargo fmt --all -- --check
       - if: matrix.lint
@@ -186,6 +186,10 @@ jobs:
         run: mv "/c/Program Files/WindowsPowerShell/Modules" "/c/Program Files/WindowsPowerShell/Modules.off"
       - if: matrix.tests
         run: cargo test ${{ matrix.tests }}
+      - if: matrix.tests && runner.os == 'Linux'
+        name: Native WebKitGTK browser actions and screenshot
+        timeout-minutes: 10
+        run: xvfb-run -a cargo test --workspace --lib browser_world_survives_actions_but_not_navigation -- --ignored --test-threads=1
 
   tauri-windows:
     name: Tauri WebView2 E2E (Windows)

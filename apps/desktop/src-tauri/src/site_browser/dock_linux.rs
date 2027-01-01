@@ -118,6 +118,7 @@ fn attach_native(view: &webkit2gtk::WebView, toolbar: bool) -> tauri::Result<()>
         view.set_height_request(CHROME_HEIGHT as i32);
         dock.pack_start(view, false, false, 0);
     } else {
+        super::agent::page::retain_world(view)?;
         dock.pack_end(view, true, true, 0);
     }
     Ok(())

@@ -164,8 +164,14 @@ mod host {
     #[derive(Default)]
     pub(crate) struct Tabs {
         chats: Mutex<HashMap<String, Owned>>,
-        /// Script world and nonce of each tab's latest read.
-        reads: Mutex<HashMap<u32, (World, String)>>,
+        reads: Mutex<HashMap<u32, PageRead>>,
+    }
+
+    #[derive(Clone)]
+    struct PageRead {
+        world: World,
+        nonce: String,
+        loads: (u64, u64),
     }
 
     /// Opens the local channel and returns its address for the helper.
@@ -568,8 +574,19 @@ mod host {
         let world = World::create(&view).await?;
         let nonce = uuid::Uuid::new_v4().to_string();
         let request = json!({"op":"read","nonce":nonce});
+        let loads = site.loads(tab);
         let mut page = world.run(&view, &request, || true).await?;
-        lock(&site.agent.reads)?.insert(tab, (world, nonce));
+        if loads != site.loads(tab) {
+            return Err("page-changed");
+        }
+        lock(&site.agent.reads)?.insert(
+            tab,
+            PageRead {
+                world,
+                nonce,
+                loads,
+            },
+        );
         if let Some(object) = page.as_object_mut() {
             object.remove("ok");
             object.insert("tab".into(), tab.into());
@@ -585,12 +602,24 @@ mod host {
         mut request: Value,
         allowed: impl Fn() -> bool + Send + 'static,
     ) -> Result<(), &'static str> {
-        let (world, nonce) = lock(&site.agent.reads)?
+        let PageRead {
+            world,
+            nonce,
+            loads,
+        } = lock(&site.agent.reads)?
             .get(&tab)
             .cloned()
             .ok_or("Read the page first.")?;
+        if loads != site.loads(tab) {
+            return Err("stale");
+        }
         request["nonce"] = nonce.into();
-        let reply = world.run(&view(app, tab)?, &request, allowed).await?;
+        let handle = app.clone();
+        let reply = world
+            .run(&view(app, tab)?, &request, move || {
+                allowed() && handle.state::<SiteBrowser>().loads(tab) == loads
+            })
+            .await?;
         if reply["ok"].as_bool() == Some(true) {
             return Ok(());
         }

@@ -8,6 +8,10 @@ Nano Desktop is currently a developer preview. Versions before 1.0 may change wi
 
 No changes yet.
 
+## [0.3.53] - 2027-01-01
+
+- Fixed the built-in browser on Linux losing element references and screenshot masks between commands. Agents can type, click and take screenshots after reading a page without a false “page changed” error. Navigation still invalidates old references.
+
 ## [0.3.52] - 2027-01-01
 
 - In ordinary trusted Pi and Claude Code chats on Windows and Linux, agents can open sites in the built-in browser without permission to control your desktop.
@@ -908,7 +912,8 @@ PiUI is now a desktop workbench for native agent harnesses and multi-agent pipel
 - Added cache-first session discovery, bounded transcript rendering, explicit project trust, personal chats, and typed local Pi RPC streaming.
 - Added safe rebuildable indexing, versioned host contracts, extension manifest validation, fake runtime scenarios, and platform/security foundations.
 
-[Unreleased]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.52...HEAD
+[Unreleased]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.53...HEAD
+[0.3.53]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.52...v0.3.53
 [0.3.52]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.51...v0.3.52
 [0.3.38]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.37...v0.3.38
 [0.3.37]: https://github.com/NanoAgents/NanoDesktop/compare/v0.3.36...v0.3.37

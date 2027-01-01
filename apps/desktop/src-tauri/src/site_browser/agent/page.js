@@ -201,6 +201,17 @@
     return { ok: true };
   }
 
+  // Back/Forward may restore the entire isolated world from the page cache.
+  // Retire its handles before suspension, including for the first document
+  // if the world was registered after document-start.
+  if (!globalThis.nanoPageGuard && typeof globalThis.addEventListener === 'function') {
+    globalThis.nanoPageGuard = true;
+    globalThis.addEventListener('pagehide', () => {
+      delete globalThis.nanoAgent;
+      if (globalThis.nanoMasked) mask(false);
+    }, true);
+  }
+
   function act() {
     if (request.op === 'read') return read();
     if (request.op === 'mask' || request.op === 'unmask') return mask(request.op === 'mask');

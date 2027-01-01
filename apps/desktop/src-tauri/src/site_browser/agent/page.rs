@@ -166,6 +166,32 @@ pub(super) async fn screenshot<R: Runtime>(view: &Webview<R>) -> Result<String, 
         .ok_or("capture-failed")
 }
 
+/// WebKitGTK can discard an evaluate-only world between calls. Registering a
+/// no-op user script retains the named world for this view without exposing
+/// refs to the site. Navigation still creates a fresh document global.
+#[cfg(target_os = "linux")]
+pub(in crate::site_browser) fn retain_world(view: &webkit2gtk::WebView) -> tauri::Result<()> {
+    use webkit2gtk::{
+        UserContentInjectedFrames, UserContentManagerExt, UserScript, UserScriptInjectionTime,
+        WebViewExt,
+    };
+    let manager = view
+        .user_content_manager()
+        .ok_or(tauri::Error::WebviewNotFound)?;
+    manager.add_script(&UserScript::for_world(
+        "void 0",
+        UserContentInjectedFrames::TopFrame,
+        UserScriptInjectionTime::Start,
+        WORLD,
+        &[],
+        &[],
+    ));
+    Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod native_tests;
+
 #[cfg(target_os = "linux")]
 impl World {
     pub(super) async fn create<R: Runtime>(_view: &Webview<R>) -> Result<Self, &'static str> {
